@@ -1,0 +1,122 @@
+import supabase from '../../utils/supabase';
+
+//ROLE: Database access layer
+
+export async function createUser(attrs: { email: string; user_id: string }) {
+  const { data, error } = await supabase
+    .from('users')
+    .insert([attrs]) // insert 1 new row
+    .select() // ask Supabase to send back the new row's columns
+    .single(); // "I know it's exactly one row—give me the object directly"
+  if (error) throw error;
+  return data;
+}
+
+export async function updateUser(attrs: {
+  user_id: string;
+  username: string;
+  birthdate: string;
+  photo_url: string;
+}) {
+  const { data, error } = await supabase
+    .from('users')
+    .update({
+      username: attrs.username,
+      birthdate: attrs.birthdate,
+      photo_url: attrs.photo_url,
+    })
+    .eq('user_id', attrs.user_id) // Match by user_id
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function getUser(userId: string) {
+  const { data, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('❌ Error fetching user:', error.message, error.details);
+    throw error;
+  }
+
+  if (!data) {
+    console.log('❌ No user found with ID:', userId);
+    return null;
+  }
+
+  return data;
+}
+
+export async function updateUserProfile(attrs: {
+  user_id: string;
+  email?: string;
+  username?: string;
+  birthdate?: string;
+  photo_url?: string;
+  timezone?: string;
+  location_latitude?: number;
+  location_longitude?: number;
+  location_city?: string;
+  location_country?: string;
+  anniversary_date?: string;
+}) {
+  console.log('📝 Updating user profile with attrs:', attrs);
+
+  const updateFields: any = {};
+
+  if (attrs.email?.trim()) updateFields.email = attrs.email.trim();
+  if (attrs.username?.trim()) updateFields.username = attrs.username.trim();
+  if (attrs.birthdate?.trim()) updateFields.birthdate = attrs.birthdate.trim();
+  if (attrs.photo_url?.trim()) updateFields.photo_url = attrs.photo_url.trim();
+  if (attrs.timezone?.trim()) updateFields.timezone = attrs.timezone.trim();
+
+  if (attrs.location_latitude !== undefined) {
+    updateFields.location_latitude = attrs.location_latitude;
+  }
+
+  if (attrs.location_longitude !== undefined) {
+    updateFields.location_longitude = attrs.location_longitude;
+  }
+
+  if (attrs.location_city?.trim()) {
+    updateFields.location_city = attrs.location_city.trim();
+  }
+
+  if (attrs.location_country?.trim()) {
+    updateFields.location_country = attrs.location_country.trim();
+  }
+
+  if (attrs.anniversary_date?.trim()) {
+    updateFields.anniversary_date = attrs.anniversary_date.trim();
+  }
+
+  console.log('📝 Update fields to be applied:', updateFields);
+
+  const { data, error } = await supabase
+    .from('users')
+    .upsert(
+      {
+        user_id: attrs.user_id,
+        ...updateFields,
+      },
+      {
+        onConflict: 'user_id',
+      },
+    )
+    .select()
+    .single();
+
+  if (error) {
+    console.error('❌ Error updating user profile:', error);
+    throw error;
+  }
+
+  console.log('✅ User profile updated successfully:', data);
+  return data;
+}

@@ -1,0 +1,76 @@
+import { NextFunction, Request, Response } from "express";
+
+import * as notesService from "../services/notesService";
+
+export async function fetchNote(
+  req: Request<{ roomId: string }, {}, {}, { userId?: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const roomId = req.params.roomId?.trim();
+    const userId = req.query.userId?.trim();
+
+    if (!roomId || !userId) {
+      res
+        .status(400)
+        .json({ error: "Missing required roomId or userId parameter" });
+      return;
+    }
+
+    const note = await notesService.fetchNote({
+      room_id: roomId,
+      requester_user_id: userId,
+    });
+    res.status(200).json({ data: note });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function saveNote(
+  req: Request<{ roomId: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const roomId = req.params.roomId?.trim();
+    const authorUserId =
+      typeof req.body.author_user_id === "string"
+        ? req.body.author_user_id.trim()
+        : "";
+    const legacyMessage =
+      typeof req.body.message === "string" ? req.body.message.trim() : "";
+    const requestedTitle =
+      typeof req.body.title === "string" ? req.body.title.trim() : "";
+    const title = requestedTitle || (legacyMessage ? "Recado para nós" : "");
+    const description =
+      typeof req.body.description === "string"
+        ? req.body.description.trim() || null
+        : legacyMessage || null;
+
+    if (!roomId || !authorUserId || !title) {
+      res
+        .status(400)
+        .json({ error: "A room, author, and title are required" });
+      return;
+    }
+
+    if (title.length > 120 || (description?.length ?? 0) > 500) {
+      res
+        .status(400)
+        .json({ error: "Title must be 120 characters or fewer and description 500 characters or fewer" });
+      return;
+    }
+
+    const note = await notesService.saveNote({
+      room_id: roomId,
+      author_user_id: authorUserId,
+      title,
+      description,
+    });
+    res.status(200).json({ data: note });
+  } catch (error) {
+    next(error);
+  }
+}

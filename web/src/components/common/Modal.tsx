@@ -1,0 +1,122 @@
+import {
+  type MouseEvent,
+  type PropsWithChildren,
+  type ReactNode,
+  useEffect,
+  useRef
+} from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import { X } from 'lucide-react';
+
+interface ModalProps extends PropsWithChildren {
+  isOpen: boolean;
+  onClose: () => void;
+  title: string;
+  description?: string;
+  footer?: ReactNode;
+  overlay?: ReactNode;
+  size?: 'sm' | 'md' | 'lg';
+}
+
+const focusableSelector =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function Modal({
+  isOpen,
+  onClose,
+  title,
+  description,
+  footer,
+  overlay,
+  size = 'md',
+  children
+}: ModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const frame = window.requestAnimationFrame(() => {
+      panelRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus();
+    });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab' || !panelRef.current) return;
+
+      const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>(focusableSelector));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
+  }, [isOpen, onClose]);
+
+  const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) onClose();
+  };
+
+  return createPortal(
+    <AnimatePresence>
+      {isOpen ? (
+        <motion.div
+          className="modal-backdrop"
+          onMouseDown={closeFromBackdrop}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+        >
+          <motion.div
+            ref={panelRef}
+            className={`modal-card modal-card--${size}${overlay ? ' has-local-overlay' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-title"
+            aria-describedby={description ? 'modal-description' : undefined}
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+          >
+            <header className="modal-card__header">
+              <div>
+                <h2 id="modal-title">{title}</h2>
+                {description ? <p id="modal-description">{description}</p> : null}
+              </div>
+              <button className="icon-button" type="button" onClick={onClose} aria-label="Fechar">
+                <X size={20} />
+              </button>
+            </header>
+            <div className="modal-card__body">{children}</div>
+            {footer ? <footer className="modal-card__footer">{footer}</footer> : null}
+            {overlay ? <div className="modal-card__overlay">{overlay}</div> : null}
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
+    document.body
+  );
+}

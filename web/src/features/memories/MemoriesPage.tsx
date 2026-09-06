@@ -1,0 +1,344 @@
+import { Bookmark, Download, Heart, ImageOff, Images, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+
+import { Avatar } from '../../components/common/Avatar';
+import { ContentSkeleton } from '../../components/common/ContentSkeleton';
+import { EmptyState, ErrorState } from '../../components/common/PageStatus';
+import { PageHeader } from '../../components/common/PageHeader';
+import { PhotoViewer } from '../../components/modals/PhotoViewer';
+import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
+import { getCloudinaryImageUrl } from '../../services/posts';
+import type { CouplePost } from '../../types/domain';
+import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { useMemories } from './useMemories';
+
+function MemoryCard({ post, authorName, authorPhoto, currentUserId, onOpen, onInteraction }: {
+  post: CouplePost;
+  authorName: string;
+  authorPhoto?: string | null;
+  currentUserId?: string | null;
+  onOpen: () => void;
+  onInteraction: (postId: string, liked: boolean, favorited: boolean) => void;
+}) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const [aspectRatio, setAspectRatio] = useState(1);
+  const createdAt = new Date(post.created_at);
+  const interaction = post.interactions?.find((item) => item.user_id === currentUserId);
+  const isLiked = interaction?.liked ?? false;
+  const isFavorited = interaction?.favorited ?? false;
+  const likeCount = post.interactions?.filter((item) => item.liked).length ?? 0;
+  return (
+    <TapCard className="memory-card">
+      <article>
+        <header className="memory-card__header">
+          <Avatar src={authorPhoto} name={authorName} size="sm" />
+          <div>
+            <strong>{authorName}</strong>
+            <span>Compartilhado com seu amor</span>
+          </div>
+          <time dateTime={post.created_at}>
+            {Number.isNaN(createdAt.getTime())
+              ? ''
+              : createdAt.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })}
+          </time>
+        </header>
+        <button className="memory-card__photo" type="button" onClick={onOpen} aria-label={`Abrir memória: ${post.caption}`}>
+          {!imageFailed ? (
+            <img
+              src={getCloudinaryImageUrl(post.media_url)}
+              alt={post.caption}
+              loading="lazy"
+              style={{ aspectRatio }}
+              onLoad={(event) => {
+                const image = event.currentTarget;
+                if (!image.naturalWidth || !image.naturalHeight) return;
+                setAspectRatio(Math.max(0.86, Math.min(1.55, image.naturalWidth / image.naturalHeight)));
+              }}
+              onError={() => setImageFailed(true)}
+            />
+          ) : (
+            <span><ImageOff size={28} /> Foto indisponível</span>
+          )}
+        </button>
+        <div className="memory-card__footer">
+          <p className="memory-card__caption" title={post.caption}>{post.caption}</p>
+          <div className="memory-card__interactions">
+            <button
+              type="button"
+              className={isLiked ? 'is-active' : ''}
+              aria-label={isLiked ? 'Remover curtida' : 'Curtir memória'}
+              aria-pressed={isLiked}
+              onClick={() => onInteraction(post.id, !isLiked, isFavorited)}
+            >
+              <Heart size={20} fill={isLiked ? 'currentColor' : 'none'} />
+            </button>
+            <span aria-label={`${likeCount} curtida${likeCount === 1 ? '' : 's'}`}>{likeCount}</span>
+            <button
+              type="button"
+              className={isFavorited ? 'is-active' : ''}
+              aria-label={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+              aria-pressed={isFavorited}
+              onClick={() => onInteraction(post.id, isLiked, !isFavorited)}
+            >
+              <Bookmark size={20} fill={isFavorited ? 'currentColor' : 'none'} />
+            </button>
+          </div>
+        </div>
+      </article>
+    </TapCard>
+  );
+}
+
+function MemoryDeleteControls({ post, currentUserId, requesterName, onRequest, onRespond }: {
+  post: CouplePost;
+  currentUserId?: string | null;
+  requesterName: string;
+  onRequest: () => Promise<void>;
+  onRespond: (decision: 'approve' | 'reject') => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [isWorking, setIsWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const request = post.delete_request;
+
+  const run = async (action: () => Promise<void>) => {
+    setIsWorking(true);
+    setError(null);
+    try {
+      await action();
+      setConfirming(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Não foi possível atualizar a solicitação.');
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  if (request?.status === 'pending' && request.requested_by === currentUserId) {
+    return (
+      <div className="memory-delete-status" role="status">
+        <strong>Solicitação de exclusão enviada.</strong>
+        <span>Aguardando a outra pessoa confirmar.</span>
+      </div>
+    );
+  }
+
+  if (request?.status === 'pending') {
+    return (
+      <div className="memory-delete-decision">
+        <p><strong>{requesterName}</strong> quer apagar esta memória.</p>
+        {error ? <span role="alert">{error}</span> : null}
+        <div>
+          <button type="button" disabled={isWorking} onClick={() => void run(() => onRespond('reject'))}>Manter memória</button>
+          <button className="is-destructive" type="button" disabled={isWorking} onClick={() => void run(() => onRespond('approve'))}>Apagar</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (confirming) {
+    return (
+      <div className="memory-delete-confirm">
+        <p>A exclusão só acontecerá se a outra pessoa também aprovar.</p>
+        {error ? <span role="alert">{error}</span> : null}
+        <div>
+          <button type="button" disabled={isWorking} onClick={() => setConfirming(false)}>Cancelar</button>
+          <button className="is-destructive" type="button" disabled={isWorking} onClick={() => void run(onRequest)}>Enviar solicitação</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <button className="memory-delete-trigger" type="button" onClick={() => setConfirming(true)}>
+      <Trash2 size={16} /> Apagar memória
+    </button>
+  );
+}
+
+const extensionByMime: Record<string, string> = {
+  'image/avif': 'avif',
+  'image/gif': 'gif',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp'
+};
+
+function downloadExtension(url: string, mime: string) {
+  const fromMime = extensionByMime[mime.toLowerCase()];
+  if (fromMime) return fromMime;
+  try {
+    const match = new URL(url).pathname.match(/\.([a-z0-9]{2,5})$/i);
+    if (match) return match[1].toLowerCase();
+  } catch {
+    // The fetch below will surface an invalid URL to the user.
+  }
+  return 'jpg';
+}
+
+function MemoryViewerActions({ post, currentUserId, requesterName, onRequest, onRespond }: {
+  post: CouplePost;
+  currentUserId?: string | null;
+  requesterName: string;
+  onRequest: () => Promise<void>;
+  onRespond: (decision: 'approve' | 'reject') => Promise<void>;
+}) {
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const downloadOriginal = async () => {
+    setIsDownloading(true);
+    setDownloadError(null);
+    try {
+      const response = await fetch(post.media_url);
+      if (!response.ok) throw new Error('download-failed');
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const created = new Date(post.created_at);
+      const date = Number.isNaN(created.getTime()) ? 'foto' : created.toISOString().slice(0, 10);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `memoria-love-jt-${date}.${downloadExtension(post.media_url, blob.type)}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch {
+      setDownloadError('Não foi possível baixar a imagem. Tente novamente.');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  return (
+    <div className="memory-viewer-actions">
+      <button className="memory-download-trigger" type="button" disabled={isDownloading} onClick={() => void downloadOriginal()}>
+        <Download size={16} /> {isDownloading ? 'Baixando…' : 'Baixar imagem'}
+      </button>
+      <MemoryDeleteControls
+        post={post}
+        currentUserId={currentUserId}
+        requesterName={requesterName}
+        onRequest={onRequest}
+        onRespond={onRespond}
+      />
+      {downloadError ? <p className="memory-download-error" role="alert">{downloadError}</p> : null}
+    </div>
+  );
+}
+
+export function MemoriesPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, partner, userId } = useSessionBootstrap();
+  const memories = useMemories();
+  const requestedId = (location.state as { photoId?: string } | null)?.photoId;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'all' | 'favorites'>('all');
+
+  useEffect(() => {
+    if (requestedId && memories.items.length) {
+      setSelectedId(memories.items.some((post) => post.id === requestedId) ? requestedId : null);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.pathname, memories.items, navigate, requestedId]);
+
+  const authors = useMemo(
+    () => new Map([
+      [user?.user_id, { name: user?.username ?? 'Você', photo: user?.photo_url }],
+      [partner?.user_id, { name: partner?.username ?? 'Seu amor', photo: partner?.photo_url }]
+    ]),
+    [partner, user]
+  );
+  const visibleItems = useMemo(
+    () => filter === 'favorites'
+      ? memories.items.filter((post) => post.interactions?.some(
+          (interaction) => interaction.user_id === userId && interaction.favorited
+        ))
+      : memories.items,
+    [filter, memories.items, userId]
+  );
+  const selected = memories.items.find((post) => post.id === selectedId) ?? null;
+
+  return (
+    <PageTransition>
+      <div className="app-page memories-page">
+        <PageHeader
+          eyebrow="SÓ PARA VOCÊS DOIS"
+          title="Memórias"
+          action={
+            <Link className="button button--primary button--compact" to="/app/memories/new">
+              <Plus size={18} /> <span>Nova</span>
+            </Link>
+          }
+        />
+        <div className={`memories-filter${filter === 'favorites' ? ' is-favorites' : ''}`} role="group" aria-label="Filtrar memórias">
+          <span className="memories-filter__indicator" aria-hidden="true" />
+          <button type="button" className={filter === 'all' ? 'is-active' : ''} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Todas</button>
+          <button type="button" className={filter === 'favorites' ? 'is-active' : ''} aria-pressed={filter === 'favorites'} onClick={() => setFilter('favorites')}>Favoritas</button>
+        </div>
+
+        <div className={`memories-filter-content memories-filter-content--${filter}`}>
+          {memories.status === 'loading' ? (
+            <ContentSkeleton variant="memories" label="Carregando suas memórias…" />
+          ) : memories.status === 'error' ? (
+            <ErrorState message={memories.error ?? undefined} onRetry={() => void memories.refresh()} />
+          ) : memories.items.length === 0 ? (
+            <EmptyState
+              icon={Images}
+              title="Sua história começa aqui"
+              description="A primeira foto de vocês vai transformar este espaço."
+              action={<Link className="button button--primary" to="/app/memories/new"><Plus size={17} /> Criar memória</Link>}
+            />
+          ) : visibleItems.length === 0 ? (
+            <EmptyState compact icon={Bookmark} title="Nenhuma favorita ainda" description="Toque no marcador de uma memória para encontrá-la aqui." />
+          ) : (
+            <div className="memories-feed">
+              {visibleItems.map((post) => {
+                const author = authors.get(post.author_user_id) ?? { name: 'Seu amor', photo: null };
+                return (
+                  <MemoryCard
+                    key={post.id}
+                    post={post}
+                    authorName={author.name}
+                    authorPhoto={author.photo}
+                    currentUserId={userId}
+                    onOpen={() => setSelectedId(post.id)}
+                    onInteraction={(postId, liked, favorited) => void memories.setInteraction(postId, liked, favorited)}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {memories.status === 'ready' ? (
+          <button className="refresh-button" type="button" onClick={() => void memories.refresh()} disabled={memories.isRefreshing}>
+            <RefreshCw className={memories.isRefreshing ? 'spin' : ''} size={16} />
+            {memories.isRefreshing ? 'Atualizando…' : 'Atualizar memórias'}
+          </button>
+        ) : null}
+
+        <PhotoViewer
+          isOpen={Boolean(selected)}
+          imageUrl={selected?.media_url ?? ''}
+          alt={selected?.caption ?? 'Memória do casal'}
+          onClose={() => setSelectedId(null)}
+          actions={selected ? (
+            <MemoryViewerActions
+              key={selected.id}
+              post={selected}
+              currentUserId={userId}
+              requesterName={authors.get(selected.delete_request?.requested_by)?.name ?? 'Seu amor'}
+              onRequest={() => memories.requestDeletion(selected.id)}
+              onRespond={(decision) => memories.respondToDeletion(selected.delete_request!.id, decision)}
+            />
+          ) : null}
+        />
+      </div>
+    </PageTransition>
+  );
+}

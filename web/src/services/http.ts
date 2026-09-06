@@ -1,0 +1,109 @@
+export type TokenProvider = () => Promise<string | null>;
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly details: unknown;
+  readonly isNetworkError: boolean;
+
+  constructor(message: string, options?: { status?: number; details?: unknown; isNetworkError?: boolean }) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = options?.status ?? 0;
+    this.details = options?.details;
+    this.isNetworkError = options?.isNetworkError ?? false;
+  }
+}
+
+function getMessage(payload: unknown, fallback: string) {
+  if (payload && typeof payload === 'object') {
+    const candidate = payload as Record<string, unknown>;
+    if (typeof candidate.error === 'string' && candidate.error.trim()) return candidate.error;
+    if (typeof candidate.message === 'string' && candidate.message.trim()) return candidate.message;
+  }
+  return fallback;
+}
+
+export class ApiClient {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly getToken: TokenProvider
+  ) {}
+
+  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const token = await this.getToken();
+    const isFormData = init.body instanceof FormData;
+    const headers = new Headers(init.headers);
+    if (!isFormData && init.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (!headers.has('Accept')) headers.set('Accept', 'application/json');
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, { ...init, headers });
+    } catch (error) {
+      throw new ApiError('Não foi possível conectar ao servidor do Love JT.', {
+        details: error,
+        isNetworkError: true
+      });
+    }
+
+    const text = response.status === 204 ? '' : await response.text();
+    let payload: unknown = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        if (response.ok) {
+          throw new ApiError('O servidor retornou uma resposta inválida.', {
+            status: response.status,
+            details: text
+          });
+        }
+      }
+    }
+
+    if (!response.ok) {
+      throw new ApiError(getMessage(payload, `Erro ${response.status} ao acessar o servidor.`), {
+        status: response.status,
+        details: payload
+      });
+    }
+
+    return payload as T;
+  }
+
+  get<T>(path: string) {
+    return this.request<T>(path, { method: 'GET' });
+  }
+
+  post<T>(path: string, body?: unknown) {
+    return this.request<T>(path, {
+      method: 'POST',
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  }
+
+  put<T>(path: string, body?: unknown) {
+    return this.request<T>(path, {
+      method: 'PUT',
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  }
+
+  patch<T>(path: string, body?: unknown) {
+    return this.request<T>(path, {
+      method: 'PATCH',
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  }
+
+  delete<T>(path: string) {
+    return this.request<T>(path, { method: 'DELETE' });
+  }
+}
+
+export interface ApiEnvelope<T> {
+  data: T;
+}

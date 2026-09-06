@@ -1,0 +1,110 @@
+export interface AppUser {
+  user_id: string;
+  email: string;
+  username?: string | null;
+  birthdate?: string | null;
+  photo_url?: string | null;
+  timezone?: string | null;
+  location_latitude?: number | null;
+  location_longitude?: number | null;
+  location_city?: string | null;
+  location_country?: string | null;
+  /** Legacy source retained by the backend. Shared UI must use Room.relationship_start_date. */
+  anniversary_date?: string | null;
+  created_at: string;
+}
+
+export interface Room {
+  room_id: string;
+  user_1: string | null;
+  user_2?: string | null;
+  filled: boolean;
+  relationship_start_date?: string | null;
+  created_at?: string;
+}
+
+export interface CouplePost {
+  id: string;
+  room_id: string;
+  author_user_id: string;
+  caption: string;
+  media_url: string;
+  cloudinary_public_id?: string | null;
+  created_at: string;
+  updated_at: string;
+  interactions?: CouplePostInteraction[];
+  delete_request?: CouplePostDeleteRequest | null;
+}
+
+export interface CouplePostInteraction {
+  post_id: string;
+  user_id: string;
+  liked: boolean;
+  favorited: boolean;
+  updated_at: string;
+}
+
+export interface CouplePostDeleteRequest {
+  id: string;
+  post_id: string;
+  room_id: string;
+  requested_by: string;
+  status: 'pending' | 'approved' | 'rejected';
+  responded_by: string | null;
+  created_at: string;
+  responded_at: string | null;
+}
+
+export interface CoupleNote {
+  id: string;
+  room_id: string;
+  author_user_id: string;
+  title: string;
+  description: string | null;
+  message: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  room_id: string;
+  user_1: string;
+  user_2: string;
+  title: string;
+  start_time: string;
+  start_timezone: string;
+  end_time: string;
+  end_timezone: string;
+}
+
+export interface CreateEventInput {
+  room_id: string;
+  author_user_id: string;
+  title: string;
+  start_time: string;
+  start_timezone: string;
+  end_time: string;
+  end_timezone: string;
+}
+
+export interface CreatePostInput {
+  room_id: string;
+  author_user_id: string;
+  caption: string;
+  media_url: string;
+  cloudinary_public_id?: string;
+}
+
+export interface UpdateProfileInput {
+  username?: string;
+  birthdate?: string;
+  photo_url?: string;
+  timezone?: string;
+  location_latitude?: number;
+  location_longitude?: number;
+  location_city?: string;
+  location_country?: string;
+}
+
+export type ResourceStatus = 'idle' | 'loading' | 'ready' | 'error';
