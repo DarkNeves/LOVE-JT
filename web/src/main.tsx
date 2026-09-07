@@ -4,7 +4,7 @@ import { registerSW } from 'virtual:pwa-register';
 
 import { App } from './App';
 import { ConfigurationScreen } from './components/common/ConfigurationScreen';
-import { env, missingRequiredConfiguration } from './config/env';
+import { missingRequiredConfiguration } from './config/env';
 import './styles/tokens.css';
 import './styles/global.css';
 import './styles/components.css';
