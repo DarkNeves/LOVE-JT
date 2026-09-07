@@ -83,8 +83,8 @@ app.use("/notes", authMiddleware, NotesRouter);
 app.use("/notifications", authMiddleware, PushNotificationsRouter);
 app.use("/youtube", authMiddleware, YouTubeRouter);
 app.use("/rooms", authMiddleware, PlaybackCommandRouter);
-app.use("/chat", ChatRouter);
-app.get("/cloudinary-sign", (_req, res) => {
+app.use("/chat", authMiddleware, ChatRouter);
+app.get("/cloudinary-sign", authMiddleware, (_req, res) => {
   const timestamp = Math.floor(Date.now() / 1000);
   const signature = cloudinary.utils.api_sign_request(
     { timestamp },

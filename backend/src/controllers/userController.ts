@@ -1,18 +1,21 @@
 import * as userService from '../services/userService';
-import { Request, Response, NextFunction } from 'express';
-import { SignUpBody, OnboardBody, FetchUserQuery } from '../types/users';
+import { Response, NextFunction } from 'express';
+import { SignUpBody, OnboardBody, FetchUserQuery, UpdateProfileBody } from '../types/users';
+import type { AuthenticatedRequest } from '../middleware/auth';
+import * as roomService from '../services/roomService';
 
 // Sign Up
 export async function signUp(
-  req: Request<{}, {}, SignUpBody>,
+  req: AuthenticatedRequest<{}, {}, SignUpBody>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
     const { email, user_id } = req.body;
+    const authenticatedUserId = req.user?.id;
     console.log('Signing up user with data:', req.body);
 
-    if (!email || !user_id) {
+    if (!email || !user_id || user_id !== authenticatedUserId) {
       res.status(400).json({ error: 'Missing required fields for signup' });
       return;
     }
@@ -26,7 +29,7 @@ export async function signUp(
 
 // Onboard
 export async function onboard(
-  req: Request<{}, {}, OnboardBody>,
+  req: AuthenticatedRequest<{ userId: string }, {}, OnboardBody>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
@@ -44,18 +47,19 @@ export async function onboard(
       location_country,
       anniversary_date,
     } = req.body;
+    const authenticatedUserId = req.user?.id;
 
     const trimmedName = typeof name === 'string' ? name.trim() : '';
     const trimmedBirthdate = typeof birthdate === 'string' ? birthdate.trim() : '';
 
     console.log('Onboarding user with data:', req.body);
-    if (!user_id || !trimmedName || !trimmedBirthdate) {
+    if (!authenticatedUserId || user_id !== authenticatedUserId || req.params.userId !== authenticatedUserId || !trimmedName || !trimmedBirthdate) {
       res.status(400).json({ error: 'Missing required fields for onboarding' });
       return;
     }
 
     const updatedUser = await userService.onboardUser({
-      user_id,
+      user_id: authenticatedUserId,
       email: typeof email === 'string' && email.trim() ? email.trim() : undefined,
       username: trimmedName,
       birthdate: trimmedBirthdate,
@@ -85,16 +89,26 @@ export async function onboard(
 
 // Fetch User
 export async function fetchUser(
-  req: Request<{ userId: string }, {}, {}, FetchUserQuery>,
+  req: AuthenticatedRequest<{ userId: string }, {}, {}, FetchUserQuery>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
     const { userId } = req.params;
+    const authenticatedUserId = req.user?.id;
 
-    if (!userId) {
+    if (!userId || !authenticatedUserId) {
       res.status(400).json({ error: 'Missing required userId to fetch user' });
       return;
+    }
+
+    if (userId !== authenticatedUserId) {
+      const room = await roomService.fetchRoom(authenticatedUserId);
+      const isPartner = room && [room.user_1, room.user_2].includes(userId);
+      if (!isPartner) {
+        res.status(403).json({ error: 'You can only view your own profile or your partner profile' });
+        return;
+      }
     }
 
     const user = await userService.fetchUser({ userId });
@@ -112,13 +126,18 @@ export async function fetchUser(
 
 // Update Profile
 export async function updateProfile(
-  req: Request<{ userId: string }>,
+  req: AuthenticatedRequest<{ userId: string }, {}, UpdateProfileBody>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
     console.log('req.body in controller:', req.body);
     const { userId } = req.params;
+    const authenticatedUserId = req.user?.id;
+    if (!authenticatedUserId || userId !== authenticatedUserId) {
+      res.status(403).json({ error: 'You can only update your own profile' });
+      return;
+    }
     const {
       username,
       birthdate,

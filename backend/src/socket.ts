@@ -1,37 +1,51 @@
 import { Server, Socket } from 'socket.io';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import * as chatService from './services/chatService';
+import {
+  createAuthenticatedSupabaseClient,
+  runWithSupabaseClient,
+  supabaseAuth
+} from '../utils/supabase';
 
 interface AuthenticatedSocket extends Socket {
   data: {
     userId?: string;
+    supabase?: SupabaseClient;
   };
 }
 
 export default function socketHandler(io: Server) {
   console.log('🔌 Socket Handler initialized');
 
+  io.use(async (socket, next) => {
+    const token = typeof socket.handshake.auth?.accessToken === 'string'
+      ? socket.handshake.auth.accessToken.trim()
+      : '';
+    if (!token) return next(new Error('Autenticação necessária.'));
+
+    const { data, error } = await supabaseAuth.auth.getUser(token);
+    if (error || !data.user) return next(new Error('Sessão inválida ou expirada.'));
+
+    const authenticatedSocket = socket as AuthenticatedSocket;
+    authenticatedSocket.data.userId = data.user.id;
+    authenticatedSocket.data.supabase = createAuthenticatedSupabaseClient(token);
+    next();
+  });
+
   io.on('connection', (socket: AuthenticatedSocket) => {
     console.log(`👤 User connected: ${socket.id}`); // Socket ID
 
-    // Get user information from socket auth or query
-    const user_socket_id =
-      socket.handshake.auth?.userId || (socket.handshake.query?.userId as string); // Use user_id from Clerk auth as userId
-
-    if (user_socket_id) {
-      socket.data.userId = user_socket_id;
-      console.log(`✅ User ${user_socket_id} authenticated with socket ${socket.id}`);
-    } else {
-      console.warn(`⚠️ Socket ${socket.id} connected without user authentication`);
-    }
+    const user_socket_id = socket.data.userId!;
+    console.log(`✅ User ${user_socket_id} authenticated with socket ${socket.id}`);
 
     // Online
-    socket.on('user-online', ({ room_id, user_id }) => {
-      if (!room_id || !user_id) return;
+    socket.on('user-online', ({ room_id }) => {
+      if (!room_id) return;
 
-      console.log(`✅ User ${user_id} is online in room ${room_id}`);
+      console.log(`✅ User ${user_socket_id} is online in room ${room_id}`);
 
       // Tell the *other* user in the room that this user is online
-      socket.to(room_id).emit('partner-online', { userId: user_id });
+      socket.to(room_id).emit('partner-online', { userId: user_socket_id });
     });
 
     // Join chat room
@@ -65,7 +79,6 @@ export default function socketHandler(io: Server) {
         const {
           room_id,
           content,
-          sender_id,
           media_paths,
           created_at,
           is_edited,
@@ -85,18 +98,15 @@ export default function socketHandler(io: Server) {
           return;
         }
 
-        if (!sender_id) {
-          socket.emit('error', { message: 'sender_id is required' });
-          return;
-        }
+        const sender_id = user_socket_id;
 
-        io.to(room_id).emit('receive-message', messageData);
+        io.to(room_id).emit('receive-message', { ...messageData, sender_id });
         console.log(`✅ Message sent successfully in room ${room_id}`);
 
         console.log(`📝 Sending message in room ${room_id} by user ${sender_id}`);
 
         // Save message to database
-        const savedMessage = await chatService.sendMessage({
+        await runWithSupabaseClient(socket.data.supabase!, () => chatService.sendMessage({
           message_id: messageData.message_id,
           room_id,
           content,
@@ -107,7 +117,7 @@ export default function socketHandler(io: Server) {
           is_edited,
           is_read,
           reaction,
-        });
+        }));
 
         // Broadcast message to all users in the room (including sender)
       } catch (error) {
@@ -144,7 +154,7 @@ export default function socketHandler(io: Server) {
           return;
         }
 
-        const updatedMessage = await chatService.editMessage({ message_id, newInput });
+        await runWithSupabaseClient(socket.data.supabase!, () => chatService.editMessage({ message_id, newInput }));
 
         console.log(`✏️ Editing message ${message_id} in room ${room_id}`);
         io.to(room_id).emit('message-edited', data);
@@ -177,7 +187,7 @@ export default function socketHandler(io: Server) {
         console.log(`🗑️ Deleting message ${message_id} from room ${room_id}`);
 
         // Delete message from database
-        await chatService.deleteMessage(message_id);
+        await runWithSupabaseClient(socket.data.supabase!, () => chatService.deleteMessage(message_id));
 
         // Broadcast message deletion to all users in the room
         io.to(room_id).emit('message-deleted', {

@@ -3,10 +3,21 @@ import * as spotifyService from '../services/spotifyService';
 import { logger } from '../utils/logger';
 import { AuthenticatedRequest } from '../middleware/auth';
 
+interface PlayTrackBody {
+  track_uri: string;
+}
+
+interface SetVolumeBody {
+  volume: number;
+}
+
 // Create room Spotify track
-export async function createRoomTrack(req: AuthenticatedRequest, res: Response): Promise<void> {
+export async function createRoomTrack(
+  req: AuthenticatedRequest<Request['params'], unknown, spotifyService.CreateRoomSpotifyTrackRequest>,
+  res: Response,
+): Promise<void> {
   try {
-    const request = req.body as spotifyService.CreateRoomSpotifyTrackRequest;
+    const request = req.body;
     const accessToken = req.headers['x-spotify-access-token'] as string;
 
     logger.spotify.info('Creating room Spotify track:', {
@@ -84,7 +95,10 @@ export async function getRoomTrack(req: AuthenticatedRequest, res: Response): Pr
 }
 
 // Update room Spotify track
-export async function updateRoomTrack(req: AuthenticatedRequest, res: Response): Promise<void> {
+export async function updateRoomTrack(
+  req: AuthenticatedRequest<Request['params'], unknown, spotifyService.UpdateRoomSpotifyTrackRequest>,
+  res: Response,
+): Promise<void> {
   try {
     const userId = req.user?.id;
     if (!userId) {
@@ -95,7 +109,7 @@ export async function updateRoomTrack(req: AuthenticatedRequest, res: Response):
       return;
     }
 
-    const request = req.body as spotifyService.UpdateRoomSpotifyTrackRequest;
+    const request = req.body;
 
     logger.spotify.info('Updating room Spotify track:', {
       userId,
@@ -167,7 +181,7 @@ export async function deleteRoomTrack(req: AuthenticatedRequest, res: Response):
 
 // Delete room Spotify track by room ID
 export async function deleteRoomTrackByRoomId(
-  req: AuthenticatedRequest,
+  req: AuthenticatedRequest<{ room_id: string }>,
   res: Response,
 ): Promise<void> {
   try {
@@ -301,7 +315,10 @@ export async function exchangeCodeForToken(req: Request, res: Response): Promise
 }
 
 // Play Spotify track
-export async function playTrack(req: AuthenticatedRequest, res: Response): Promise<void> {
+export async function playTrack(
+  req: AuthenticatedRequest<Request['params'], unknown, PlayTrackBody>,
+  res: Response,
+): Promise<void> {
   try {
     const userId = req.user?.id;
     if (!userId) {
@@ -438,7 +455,10 @@ export async function skipToPrevious(req: AuthenticatedRequest, res: Response): 
 }
 
 // Set playback volume
-export async function setVolume(req: AuthenticatedRequest, res: Response): Promise<void> {
+export async function setVolume(
+  req: AuthenticatedRequest<Request['params'], unknown, SetVolumeBody>,
+  res: Response,
+): Promise<void> {
   try {
     const userId = req.user?.id;
     if (!userId) {

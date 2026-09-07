@@ -1,11 +1,12 @@
-import { useClerk } from '@clerk/clerk-react';
 import {
+  CalendarDays,
   CalendarHeart,
   Camera,
   Check,
   Clipboard,
   HeartHandshake,
   LogOut,
+  MonitorDown,
   Palette,
   RefreshCw,
   Save,
@@ -16,25 +17,20 @@ import { type ChangeEvent, type FormEvent, useEffect, useMemo, useState } from '
 
 import { Avatar } from '../../components/common/Avatar';
 import { Button } from '../../components/common/Button';
+import { LoveDatePicker } from '../../components/common/LoveDatePicker';
 import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import type { UpdateProfileInput } from '../../types/domain';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
-import { formatDateOnly, localDateInputValue, parseDateOnly } from '../../utils/date';
+import { formatDateOnly, formatDateOnlyNumeric, localDateInputValue, parseDateOnly } from '../../utils/date';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { usePwaInstall } from '../pwa/PwaInstallProvider';
+import { useSupabaseAuth } from '../auth/SupabaseAuthProvider';
 
 function birthdateDisplay(value?: string | null) {
-  const parsed = parseDateOnly(value);
-  return parsed
-    ? `${String(parsed.day).padStart(2, '0')}/${String(parsed.month).padStart(2, '0')}/${parsed.year}`
-    : '';
-}
-
-function formatBirthdateInput(value: string) {
-  const digits = value.replace(/\D/g, '').slice(0, 8);
-  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join('/');
+  return formatDateOnlyNumeric(value) ?? '';
 }
 
 function birthdateStorage(value: string) {
@@ -45,7 +41,7 @@ function birthdateStorage(value: string) {
 }
 
 export function ProfilePage() {
-  const { signOut } = useClerk();
+  const { signOut } = useSupabaseAuth();
   const { users, rooms, cloudinary } = useAppServices();
   const {
     userId,
@@ -57,6 +53,7 @@ export function ProfilePage() {
     setResolvedRoom
   } = useSessionBootstrap();
   const { presetId, setPreset, presets } = useLoveTheme();
+  const { canInstall, showIosInstructions, install } = usePwaInstall();
 
   const [name, setName] = useState(user?.username ?? '');
   const [birthdate, setBirthdate] = useState(() => birthdateDisplay(user?.birthdate));
@@ -73,6 +70,7 @@ export function ProfilePage() {
   const [copied, setCopied] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [relationshipError, setRelationshipError] = useState<string | null>(null);
+  const [datePicker, setDatePicker] = useState<'birthdate' | 'relationship' | null>(null);
 
   const previewUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => {
@@ -96,6 +94,7 @@ export function ProfilePage() {
     setBirthdate(birthdateDisplay(user?.birthdate));
     setPhoto(null);
     setProfileError(null);
+    setDatePicker(null);
     setIsEditing(false);
   };
 
@@ -123,6 +122,7 @@ export function ProfilePage() {
         setResolvedUser(updated);
       }
       setPhoto(null);
+      setDatePicker(null);
       setIsEditing(false);
     } catch (reason) {
       setProfileError(reason instanceof Error ? reason.message : 'Não foi possível atualizar seu perfil.');
@@ -255,19 +255,31 @@ export function ProfilePage() {
               <span>Nome</span>
               <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} disabled={!isEditing} required />
             </label>
-            <label className="field">
+            <div className="field">
               <span>Data de nascimento</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={birthdate}
-                onChange={(event) => setBirthdate(formatBirthdateInput(event.target.value))}
-                placeholder="dd/mm/aaaa"
-                maxLength={10}
+              <button
+                className="event-picker-trigger"
+                type="button"
+                aria-expanded={datePicker === 'birthdate'}
                 disabled={!isEditing}
-                required
-              />
-            </label>
+                onClick={() => setDatePicker('birthdate')}
+              >
+                <CalendarDays size={17} />
+                {birthdate || 'dd/mm/aaaa'}
+              </button>
+              {datePicker === 'birthdate' ? (
+                <div className="date-picker-field__panel">
+                  <LoveDatePicker
+                    value={birthdateStorage(birthdate) ?? ''}
+                    max={localDateInputValue(new Date())}
+                    title="Escolha sua data de nascimento"
+                    quickNavigation
+                    onChange={(value) => setBirthdate(birthdateDisplay(value))}
+                    onClose={() => setDatePicker(null)}
+                  />
+                </div>
+              ) : null}
+            </div>
             <label className="field">
               <span>E-mail</span>
               <input value={user?.email ?? ''} disabled readOnly />
@@ -292,20 +304,35 @@ export function ProfilePage() {
 
         <section className="profile-section">
           <header><span><CalendarHeart /></span><div><h2>Nosso relacionamento</h2><p>A data compartilhada que alimenta “Nosso tempo”.</p></div></header>
-          <form className="form-row form-row--save" onSubmit={saveRelationship}>
-            <label className="field">
-              <span>Início do relacionamento</span>
-              <input
-                type="date"
-                value={relationshipDate}
-                max={localDateInputValue(new Date())}
-                onChange={(event) => setRelationshipDate(event.target.value)}
-                required
-              />
-            </label>
-            <Button type="submit" variant="secondary" isLoading={isSavingRelationship} disabled={relationshipDate === (room?.relationship_start_date ?? '')}>
-              Atualizar
-            </Button>
+          <form className="form-stack" onSubmit={saveRelationship}>
+            <div className="form-row form-row--save">
+              <div className="field">
+                <span>Início do relacionamento</span>
+                <button
+                  className="event-picker-trigger"
+                  type="button"
+                  aria-expanded={datePicker === 'relationship'}
+                  onClick={() => setDatePicker('relationship')}
+                >
+                  <CalendarDays size={17} />
+                  {formatDateOnlyNumeric(relationshipDate) ?? 'Escolher data'}
+                </button>
+              </div>
+              <Button type="submit" variant="secondary" isLoading={isSavingRelationship} disabled={relationshipDate === (room?.relationship_start_date ?? '')}>
+                Atualizar
+              </Button>
+            </div>
+            {datePicker === 'relationship' ? (
+              <div className="date-picker-field__panel">
+                <LoveDatePicker
+                  value={relationshipDate}
+                  max={localDateInputValue(new Date())}
+                  title="Escolha o início do relacionamento"
+                  onChange={setRelationshipDate}
+                  onClose={() => setDatePicker(null)}
+                />
+              </div>
+            ) : null}
           </form>
           {relationshipError ? <p className="form-error" role="alert">{relationshipError}</p> : null}
         </section>
@@ -354,10 +381,23 @@ export function ProfilePage() {
           </div>
         </section>
 
+        {canInstall || showIosInstructions ? (
+          <section className="profile-section install-section">
+            <header><span><MonitorDown /></span><div><h2>Instalar Love JT</h2><p>Tenha o espaço de vocês sempre à mão.</p></div></header>
+            {canInstall ? (
+              <Button variant="secondary" icon={<MonitorDown size={17} />} onClick={() => void install()}>
+                Instalar Love JT
+              </Button>
+            ) : (
+              <p className="install-section__instructions">Para instalar: Compartilhar → Adicionar à Tela de Início</p>
+            )}
+          </section>
+        ) : null}
+
         <section className="profile-section profile-section--account">
           <header><span><HeartHandshake /></span><div><h2>Conta</h2><p>{memberSince ? `No Love JT desde ${memberSince}.` : 'Sua conta Love JT.'}</p></div></header>
           <div className="account-actions">
-            <Button variant="secondary" icon={<LogOut size={17} />} onClick={() => void signOut({ redirectUrl: '/login' })}>Sair da conta</Button>
+            <Button variant="secondary" icon={<LogOut size={17} />} onClick={() => void signOut()}>Sair da conta</Button>
             <Button
               variant="danger"
               icon={<UsersRound size={17} />}

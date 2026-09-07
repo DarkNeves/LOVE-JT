@@ -15,6 +15,7 @@ import { MemoryComposerPage } from '../features/memories/MemoryComposerPage';
 import { SharedNotePage } from '../features/notes/SharedNotePage';
 import { ProfilePage } from '../features/profile/ProfilePage';
 import { NotFoundPage } from './NotFoundPage';
+import { useSupabaseAuth } from '../features/auth/SupabaseAuthProvider';
 
 function isAuthPath(pathname: string) {
   return (
@@ -29,9 +30,12 @@ function isAuthPath(pathname: string) {
 export function AppRouter() {
   const location = useLocation();
   const { status } = useSessionBootstrap();
+  const { status: authStatus } = useSupabaseAuth();
   const pathname = location.pathname;
 
-  if (status === 'clerk-loading' || status === 'loading') return <BootstrapScreen />;
+  if (authStatus === 'loading' || status === 'auth-loading') return <BootstrapScreen />;
+  if (pathname === '/reset-password') return <PasswordRecoveryPage />;
+  if (status === 'loading') return <BootstrapScreen />;
   if (status === 'error') return <BootstrapErrorScreen />;
 
   if (status === 'signed-out' && !isAuthPath(pathname)) {

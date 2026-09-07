@@ -15,7 +15,7 @@ export async function fetchPosts(
 ): Promise<void> {
   try {
     const roomId = req.query.roomId?.trim();
-    const userId = req.query.userId?.trim();
+    const userId = (req as AuthenticatedRequest).user?.id;
     const requestedLimit = Number(req.query.limit ?? 40);
 
     if (!roomId || !userId) {
@@ -48,10 +48,7 @@ export async function createPost(
   try {
     const roomId =
       typeof req.body.room_id === "string" ? req.body.room_id.trim() : "";
-    const authorUserId =
-      typeof req.body.author_user_id === "string"
-        ? req.body.author_user_id.trim()
-        : "";
+    const authorUserId = (req as AuthenticatedRequest).user?.id ?? "";
     const caption =
       typeof req.body.caption === "string" ? req.body.caption.trim() : "";
     const mediaUrl =
@@ -101,7 +98,7 @@ export async function updatePostInteraction(
 ): Promise<void> {
   try {
     const postId = req.params.postId?.trim();
-    const userId = typeof req.body.user_id === "string" ? req.body.user_id.trim() : "";
+    const userId = (req as AuthenticatedRequest).user?.id ?? "";
     const { liked, favorited } = req.body;
 
     if (!postId || !userId || typeof liked !== "boolean" || typeof favorited !== "boolean") {

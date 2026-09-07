@@ -90,6 +90,12 @@ export function formatDateOnly(value?: string | null, options?: Intl.DateTimeFor
   }).format(new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day)));
 }
 
+export function formatDateOnlyNumeric(value?: string | null) {
+  const parsed = parseDateOnly(value);
+  if (!parsed) return null;
+  return `${String(parsed.day).padStart(2, '0')}/${String(parsed.month).padStart(2, '0')}/${parsed.year}`;
+}
+
 export function formatEventDate(value: string, timezone?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return { dateLabel: 'Data indisponível', timeLabel: '' };

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import * as chatService from '../services/chatService';
+import type { AuthenticatedRequest } from '../middleware/auth';
 
 export async function fetchMessages(
   req: Request<{
@@ -53,7 +54,6 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
       message_id,
       room_id,
       content,
-      sender_id,
       created_at,
       media_paths,
       is_sent,
@@ -61,7 +61,8 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
       is_edited,
       reaction,
     } = req.body;
-    if (!room_id || (!content && !media_paths)) {
+    const sender_id = (req as AuthenticatedRequest).user?.id;
+    if (!sender_id || !room_id || (!content && !media_paths)) {
       res.status(400).json({ error: 'Missing field/params: room_id or content or media_paths' });
       return;
     }

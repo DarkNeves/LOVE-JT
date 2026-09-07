@@ -3,8 +3,17 @@ import { NextFunction, Response } from "express";
 import { AuthenticatedRequest } from "../middleware/auth";
 import * as pushNotificationsService from "../services/pushNotificationsService";
 
+interface RegisterPushTokenBody {
+  expo_push_token?: string;
+  platform?: string;
+}
+
+interface UnregisterPushTokenBody {
+  expo_push_token?: string;
+}
+
 export async function registerPushToken(
-  req: AuthenticatedRequest,
+  req: AuthenticatedRequest<{}, unknown, RegisterPushTokenBody>,
   res: Response,
   next: NextFunction
 ): Promise<void> {
@@ -37,7 +46,7 @@ export async function registerPushToken(
 }
 
 export async function unregisterPushToken(
-  req: AuthenticatedRequest,
+  req: AuthenticatedRequest<{}, unknown, UnregisterPushTokenBody>,
   res: Response,
   next: NextFunction
 ): Promise<void> {

@@ -1,4 +1,3 @@
-import { useClerk } from '@clerk/clerk-react';
 import { Check, Clipboard, HeartHandshake, LogOut, RefreshCw, UsersRound } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 
@@ -13,9 +12,10 @@ import {
   savePendingRoomCleanup
 } from '../../services/rooms';
 import { useSessionBootstrap } from './SessionBootstrapProvider';
+import { useSupabaseAuth } from './SupabaseAuthProvider';
 
 export function PairingPage() {
-  const { signOut } = useClerk();
+  const { signOut } = useSupabaseAuth();
   const { rooms } = useAppServices();
   const { userId, user, room, refresh } = useSessionBootstrap();
   const [inviteCode, setInviteCode] = useState(room?.room_id ?? '');
@@ -208,7 +208,7 @@ export function PairingPage() {
             <Button variant="ghost" type="button" isLoading={isRefreshing} icon={<RefreshCw size={17} />} onClick={() => void manualRefresh()}>
               Verificar novamente
             </Button>
-            <Button variant="ghost" type="button" icon={<LogOut size={17} />} onClick={() => void signOut({ redirectUrl: '/login' })}>
+            <Button variant="ghost" type="button" icon={<LogOut size={17} />} onClick={() => void signOut()}>
               Sair
             </Button>
           </div>

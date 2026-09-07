@@ -1,4 +1,3 @@
-import { useAuth, useUser } from '@clerk/clerk-react';
 import {
   createContext,
   type PropsWithChildren,
@@ -19,9 +18,10 @@ import {
   readPendingRoomCleanup
 } from '../../services/rooms';
 import type { AppUser, Room } from '../../types/domain';
+import { useSupabaseAuth } from './SupabaseAuthProvider';
 
 export type BootstrapStatus =
-  | 'clerk-loading'
+  | 'auth-loading'
   | 'signed-out'
   | 'loading'
   | 'needs-profile'
@@ -39,14 +39,16 @@ interface BootstrapState {
 
 interface SessionBootstrapValue extends BootstrapState {
   userId: string | null;
-  clerkEmail: string;
+  authEmail: string;
+  authName: string;
+  isInitialBootstrap: boolean;
   refresh: (options?: { silent?: boolean }) => Promise<void>;
   setResolvedUser: (user: AppUser) => void;
   setResolvedRoom: (room: Room | null) => void;
 }
 
 const initialState: BootstrapState = {
-  status: 'clerk-loading',
+  status: 'auth-loading',
   user: null,
   room: null,
   partner: null,
@@ -54,6 +56,17 @@ const initialState: BootstrapState = {
 };
 
 const SessionBootstrapContext = createContext<SessionBootstrapValue | null>(null);
+
+function withBootstrapTimeout<T>(request: Promise<T>) {
+  let timeoutId = 0;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = window.setTimeout(
+      () => reject(new Error('O servidor demorou mais do que o esperado para responder.')),
+      30_000
+    );
+  });
+  return Promise.race([request, timeout]).finally(() => window.clearTimeout(timeoutId));
+}
 
 export function hasCompleteProfile(user: AppUser | null) {
   return Boolean(
@@ -64,22 +77,25 @@ export function hasCompleteProfile(user: AppUser | null) {
 }
 
 export function SessionBootstrapProvider({ children }: PropsWithChildren) {
-  const { isLoaded, isSignedIn, userId } = useAuth();
-  const { user: clerkUser } = useUser();
+  const { status: authStatus, user: authUser } = useSupabaseAuth();
   const { users, rooms } = useAppServices();
   const [state, setState] = useState<BootstrapState>(initialState);
+  const [isInitialBootstrap, setIsInitialBootstrap] = useState(true);
   const requestIdRef = useRef(0);
 
-  const clerkEmail =
-    clerkUser?.primaryEmailAddress?.emailAddress ?? clerkUser?.emailAddresses[0]?.emailAddress ?? '';
+  const userId = authUser?.id ?? null;
+  const authEmail = authUser?.email ?? '';
+  const authName = typeof authUser?.user_metadata?.full_name === 'string'
+    ? authUser.user_metadata.full_name
+    : '';
 
   const refresh = useCallback(async (options?: { silent?: boolean }) => {
     const requestId = ++requestIdRef.current;
-    if (!isLoaded) {
+    if (authStatus === 'loading') {
       setState(initialState);
       return;
     }
-    if (!isSignedIn || !userId) {
+    if (authStatus !== 'signed-in' || !userId) {
       setState({ status: 'signed-out', user: null, room: null, partner: null, error: null });
       return;
     }
@@ -88,9 +104,10 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
       setState((current) => ({ ...current, status: 'loading', error: null }));
     }
     try {
-      const appUser = await users.get(userId);
+      const appUser = await withBootstrapTimeout(users.get(userId));
       if (requestId !== requestIdRef.current) return;
       if (!hasCompleteProfile(appUser)) {
+        setIsInitialBootstrap(false);
         setState({ status: 'needs-profile', user: appUser, room: null, partner: null, error: null });
         return;
       }
@@ -104,6 +121,7 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
       const room = await rooms.getForUser(userId);
       if (requestId !== requestIdRef.current) return;
       if (!isValidPairedRoom(room, userId)) {
+        setIsInitialBootstrap(false);
         setState({ status: 'needs-room', user: appUser, room, partner: null, error: null });
         return;
       }
@@ -111,17 +129,19 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
       const partnerId = getPartnerId(room, userId);
       const partner = partnerId ? await users.get(partnerId).catch(() => null) : null;
       if (requestId !== requestIdRef.current) return;
+      setIsInitialBootstrap(false);
       setState({ status: 'ready', user: appUser, room, partner, error: null });
     } catch (error) {
       if (requestId !== requestIdRef.current) return;
       if (options?.silent) return;
+      setIsInitialBootstrap(false);
       setState((current) => ({
         ...current,
         status: 'error',
         error: error instanceof Error ? error.message : 'Não foi possível preparar o Love JT.'
       }));
     }
-  }, [isLoaded, isSignedIn, rooms, userId, users]);
+  }, [authStatus, rooms, userId, users]);
 
   useEffect(() => {
     void refresh();
@@ -159,22 +179,24 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
   }, [refresh, setResolvedRoom, state.room?.room_id, state.status, userId]);
 
   useEffect(() => {
-    if (!isSignedIn || !['ready', 'needs-room'].includes(state.status)) return;
+    if (authStatus !== 'signed-in' || !['ready', 'needs-room'].includes(state.status)) return;
     const revalidateOnFocus = () => void refresh({ silent: true });
     window.addEventListener('focus', revalidateOnFocus);
     return () => window.removeEventListener('focus', revalidateOnFocus);
-  }, [isSignedIn, refresh, state.status]);
+  }, [authStatus, refresh, state.status]);
 
   const value = useMemo<SessionBootstrapValue>(
     () => ({
       ...state,
       userId: userId ?? null,
-      clerkEmail,
+      authEmail,
+      authName,
+      isInitialBootstrap,
       refresh,
       setResolvedUser,
       setResolvedRoom
     }),
-    [clerkEmail, refresh, setResolvedRoom, setResolvedUser, state, userId]
+    [authEmail, authName, isInitialBootstrap, refresh, setResolvedRoom, setResolvedUser, state, userId]
   );
 
   return <SessionBootstrapContext.Provider value={value}>{children}</SessionBootstrapContext.Provider>;

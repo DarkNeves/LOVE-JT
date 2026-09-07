@@ -129,6 +129,7 @@ export function HomePage() {
           <RefreshCw className={data.isRefreshing ? 'spin' : ''} size={16} />
           {data.isRefreshing ? 'Atualizando…' : 'Atualizar início'}
         </button>
+
       </div>
     </PageTransition>
   );

@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 
 import * as notesService from "../services/notesService";
+import type { AuthenticatedRequest } from "../middleware/auth";
 
 export async function fetchNote(
   req: Request<{ roomId: string }, {}, {}, { userId?: string }>,
@@ -9,7 +10,7 @@ export async function fetchNote(
 ): Promise<void> {
   try {
     const roomId = req.params.roomId?.trim();
-    const userId = req.query.userId?.trim();
+    const userId = (req as AuthenticatedRequest).user?.id;
 
     if (!roomId || !userId) {
       res
@@ -35,10 +36,7 @@ export async function saveNote(
 ): Promise<void> {
   try {
     const roomId = req.params.roomId?.trim();
-    const authorUserId =
-      typeof req.body.author_user_id === "string"
-        ? req.body.author_user_id.trim()
-        : "";
+    const authorUserId = (req as AuthenticatedRequest).user?.id ?? "";
     const legacyMessage =
       typeof req.body.message === "string" ? req.body.message.trim() : "";
     const requestedTitle =

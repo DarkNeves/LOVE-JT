@@ -1,7 +1,7 @@
-import { useAuth } from '@clerk/clerk-react';
 import { createContext, type PropsWithChildren, useContext, useMemo } from 'react';
 
 import { env } from '../config/env';
+import { useSupabaseAuth } from '../features/auth/SupabaseAuthProvider';
 import { createCalendarService, type CalendarService } from './calendar';
 import { createCloudinaryService, type CloudinaryService } from './cloudinary';
 import { ApiClient } from './http';
@@ -22,9 +22,9 @@ export interface AppServices {
 const ServicesContext = createContext<AppServices | null>(null);
 
 export function AppServicesProvider({ children }: PropsWithChildren) {
-  const { getToken } = useAuth();
+  const { getAccessToken } = useSupabaseAuth();
   const services = useMemo(() => {
-    const api = new ApiClient(env.apiBaseUrl, () => getToken());
+    const api = new ApiClient(env.apiBaseUrl, getAccessToken);
     return {
       users: createUserService(api),
       rooms: createRoomService(api),
@@ -33,7 +33,7 @@ export function AppServicesProvider({ children }: PropsWithChildren) {
       calendar: createCalendarService(api),
       cloudinary: createCloudinaryService(api)
     };
-  }, [getToken]);
+  }, [getAccessToken]);
 
   return <ServicesContext.Provider value={services}>{children}</ServicesContext.Provider>;
 }

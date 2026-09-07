@@ -8,11 +8,16 @@ import { CreatePlaybackCommandInput } from '../models/playbackCommandModel';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { logger } from '../utils/logger';
 
+type CreatePlaybackCommandBody = Pick<
+  CreatePlaybackCommandInput,
+  'command' | 'track_uri' | 'position_ms' | 'volume' | 'requested_at'
+>;
+
 /**
  * Create a new playback command
  */
 export async function createPlaybackCommand(
-  req: AuthenticatedRequest,
+  req: AuthenticatedRequest<{ room_id: string }, unknown, CreatePlaybackCommandBody>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {

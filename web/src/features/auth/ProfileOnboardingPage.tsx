@@ -1,20 +1,19 @@
-import { useUser } from '@clerk/clerk-react';
-import { Camera, Heart, MapPin, UserRound, X } from 'lucide-react';
+import { CalendarDays, Camera, Heart, MapPin, UserRound, X } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useState } from 'react';
 
 import { Avatar } from '../../components/common/Avatar';
 import { Brand } from '../../components/common/Brand';
 import { Button } from '../../components/common/Button';
+import { LoveDatePicker } from '../../components/common/LoveDatePicker';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
-import { localDateInputValue } from '../../utils/date';
+import { formatDateOnlyNumeric, localDateInputValue } from '../../utils/date';
 import { useSessionBootstrap } from './SessionBootstrapProvider';
 
 export function ProfileOnboardingPage() {
-  const { user: clerkUser } = useUser();
   const { users, cloudinary } = useAppServices();
-  const { userId, user, clerkEmail, refresh } = useSessionBootstrap();
-  const [name, setName] = useState(user?.username ?? clerkUser?.fullName ?? '');
+  const { userId, user, authEmail, authName, refresh } = useSessionBootstrap();
+  const [name, setName] = useState(user?.username ?? authName);
   const [birthdate, setBirthdate] = useState(user?.birthdate ?? '');
   const [relationshipDate, setRelationshipDate] = useState(user?.anniversary_date ?? '');
   const [photo, setPhoto] = useState<File | null>(null);
@@ -27,6 +26,7 @@ export function ProfileOnboardingPage() {
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [datePicker, setDatePicker] = useState<'birthdate' | 'relationship' | null>(null);
 
   const previewUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => {
@@ -71,7 +71,7 @@ export function ProfileOnboardingPage() {
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
       await users.onboard({
         user_id: userId,
-        email: clerkEmail || user?.email,
+        email: authEmail || user?.email,
         name: name.trim(),
         birthdate,
         photo_url: photoUrl ?? undefined,
@@ -132,26 +132,54 @@ export function ProfileOnboardingPage() {
                 required
               />
             </label>
-            <label className="field">
+            <div className="field">
               <span>Data de nascimento</span>
-              <input
-                type="date"
-                value={birthdate}
-                max={localDateInputValue(new Date())}
-                onChange={(event) => setBirthdate(event.target.value)}
-                required
-              />
-            </label>
-            <label className="field">
+              <button
+                className="event-picker-trigger"
+                type="button"
+                aria-expanded={datePicker === 'birthdate'}
+                onClick={() => setDatePicker('birthdate')}
+              >
+                <CalendarDays size={17} />
+                {formatDateOnlyNumeric(birthdate) ?? 'dd/mm/aaaa'}
+              </button>
+              {datePicker === 'birthdate' ? (
+                <div className="date-picker-field__panel">
+                  <LoveDatePicker
+                    value={birthdate}
+                    max={localDateInputValue(new Date())}
+                    title="Escolha sua data de nascimento"
+                    quickNavigation
+                    onChange={setBirthdate}
+                    onClose={() => setDatePicker(null)}
+                  />
+                </div>
+              ) : null}
+            </div>
+            <div className="field">
               <span><Heart size={16} /> Quando a história de vocês começou? <small>Opcional</small></span>
-              <input
-                type="date"
-                value={relationshipDate}
-                max={localDateInputValue(new Date())}
-                onChange={(event) => setRelationshipDate(event.target.value)}
-              />
+              <button
+                className="event-picker-trigger"
+                type="button"
+                aria-expanded={datePicker === 'relationship'}
+                onClick={() => setDatePicker('relationship')}
+              >
+                <CalendarDays size={17} />
+                {formatDateOnlyNumeric(relationshipDate) ?? 'Escolher data'}
+              </button>
+              {datePicker === 'relationship' ? (
+                <div className="date-picker-field__panel">
+                  <LoveDatePicker
+                    value={relationshipDate}
+                    max={localDateInputValue(new Date())}
+                    title="Escolha o início da história"
+                    onChange={setRelationshipDate}
+                    onClose={() => setDatePicker(null)}
+                  />
+                </div>
+              ) : null}
               <small>Esta data será levada para o espaço do casal quando ele for criado.</small>
-            </label>
+            </div>
 
             <div className="optional-location">
               <div>

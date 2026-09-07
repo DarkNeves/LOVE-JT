@@ -142,7 +142,10 @@
   min-height: 42px;
   align-items: center;
   gap: 7px;
+  padding: 0;
   color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
   font-size: 0.8rem;
   font-weight: 500;
 }
@@ -369,7 +372,14 @@
 .field input:focus,
 .field textarea:focus,
 .field select:focus,
-.invite-code input:focus { border-color: var(--color-primary-muted); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 10%, transparent); }
+.invite-code input:focus { border-color: var(--color-primary); box-shadow: none; }
+.field input:focus-visible,
+.field textarea:focus-visible,
+.field select:focus-visible,
+.invite-code input:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 12%, transparent);
+}
 .field input:disabled { color: var(--text-muted); background: #f7f2f2; cursor: not-allowed; }
 
 .character-count { justify-self: end; color: var(--text-soft) !important; }
@@ -531,14 +541,22 @@
 .auth-intro h1 { max-width: 490px; margin-top: 9px; color: var(--text-strong); font-size: clamp(2rem, 4.3vw, 3.8rem); letter-spacing: -0.065em; line-height: 1.06; }
 .auth-intro > div > p:last-child { max-width: 470px; margin-top: 18px; color: var(--text-muted); font-size: 0.87rem; line-height: 1.8; }
 .auth-help-link { width: fit-content; color: var(--color-primary); font-size: 0.78rem; font-weight: 600; }
-.auth-clerk { min-width: 0; }
-.auth-clerk > div { width: 100%; }
-.clerk-card-box { width: 100% !important; box-shadow: none !important; }
-.clerk-card { width: 100% !important; padding: 30px !important; background: var(--surface) !important; border: 1px solid var(--border) !important; border-radius: 28px !important; box-shadow: var(--shadow-card) !important; }
-.clerk-title { color: var(--text-strong) !important; font-weight: 600 !important; }
-.clerk-subtitle { color: var(--text-muted) !important; }
-.clerk-primary-button { min-height: 46px !important; box-shadow: none !important; }
-.clerk-link { color: var(--color-primary) !important; }
+.auth-panel { min-width: 0; }
+.auth-card { width: 100%; padding: 30px; background: var(--surface); border: 1px solid var(--border); border-radius: 28px; box-shadow: var(--shadow-card); }
+.auth-card__header { margin-bottom: 24px; text-align: center; }
+.auth-card__header > span,
+.auth-confirmation > span { display: grid; width: 44px; height: 44px; margin: 0 auto 13px; color: var(--color-primary); background: var(--color-primary-soft); border-radius: 15px; place-items: center; }
+.auth-card__header svg,
+.auth-confirmation svg { width: 21px; }
+.auth-card__header h2,
+.auth-confirmation h2 { color: var(--text-strong); font-size: 1.3rem; letter-spacing: -0.04em; }
+.auth-card__header p,
+.auth-confirmation > p:not(.eyebrow) { margin-top: 6px; color: var(--text-muted); font-size: 0.7rem; line-height: 1.6; }
+.auth-form-link { justify-self: end; margin-top: -7px; color: var(--color-primary); font-size: 0.67rem; font-weight: 600; }
+.auth-switch { margin-top: 20px; color: var(--text-muted); font-size: 0.7rem; text-align: center; }
+.auth-switch a { color: var(--color-primary); font-weight: 600; }
+.auth-confirmation { text-align: center; }
+.auth-confirmation > .button { width: 100%; margin-top: 24px; }
 
 .auth-recovery__card { text-align: left; }
 .auth-recovery__card .form-stack { margin-top: 24px; }
@@ -547,6 +565,24 @@
 .bootstrap-screen { justify-items: center; }
 .bootstrap-screen > .brand { margin-bottom: 14px; }
 .bootstrap-screen > .button { margin-top: -24px; }
+
+.server-wake-screen {
+  justify-items: center;
+  text-align: center;
+  animation: wake-screen-in 220ms ease-out both;
+}
+.server-wake-screen > .brand { position: absolute; top: max(28px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); }
+.server-wake-screen__heart { position: relative; display: grid; width: 92px; height: 92px; color: var(--color-primary); place-items: center; }
+.server-wake-screen__heart span { position: absolute; inset: 9px; border: 1px solid color-mix(in srgb, var(--color-primary) 24%, transparent); border-radius: 50%; animation: wake-connection 2s ease-out infinite; }
+.server-wake-screen__heart svg { width: 42px; height: 42px; animation: wake-heart 1.8s ease-in-out infinite; }
+.server-wake-screen__copy { max-width: 370px; margin-top: 22px; }
+.server-wake-screen__copy h1 { color: var(--text-strong); font-size: clamp(1.45rem, 6vw, 2rem); letter-spacing: -0.045em; line-height: 1.2; }
+.server-wake-screen__copy p { margin-top: 11px; color: var(--text-muted); font-size: 0.78rem; animation: wake-copy 2.8s ease-in-out infinite; }
+
+@keyframes wake-screen-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wake-heart { 0%, 100% { opacity: 0.88; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.06); } }
+@keyframes wake-connection { 0% { opacity: 0.55; transform: scale(0.72); } 75%, 100% { opacity: 0; transform: scale(1.15); } }
+@keyframes wake-copy { 0%, 100% { opacity: 0.68; transform: translateY(2px); } 50% { opacity: 1; transform: translateY(0); } }
 
 .onboarding-layout { width: min(100%, 720px); min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
 .onboarding-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
@@ -635,7 +671,7 @@
   .auth-intro { min-height: auto; gap: 28px; padding: 0; }
   .auth-intro h1 { font-size: clamp(1.9rem, 9vw, 2.8rem); }
   .auth-help-link { display: none; }
-  .auth-clerk { width: 100%; }
+  .auth-panel { width: 100%; }
   .pairing-grid { grid-template-columns: 1fr; }
   .pairing-option > p { min-height: 0; }
 }
@@ -648,7 +684,7 @@
   .modal-card__footer .button { min-width: 0; padding-inline: 13px; }
   .configuration-card,
   .auth-recovery__card { padding: 25px 21px; border-radius: 24px; }
-  .clerk-card { padding: 22px 18px !important; border-radius: 23px !important; }
+  .auth-card { padding: 22px 18px; border-radius: 23px; }
   .onboarding-card { border-radius: 25px; }
   .optional-location { grid-template-columns: 1fr; }
   .optional-location .button { width: 100%; }

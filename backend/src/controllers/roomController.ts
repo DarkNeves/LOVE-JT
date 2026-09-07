@@ -7,7 +7,7 @@ import {
   JoinRoomBody,
   DeleteRoomParams,
 } from "../types/rooms";
-import { error } from "console";
+import type { AuthenticatedRequest } from "../middleware/auth";
 
 // Create Room
 export async function createRoom(
@@ -17,8 +17,9 @@ export async function createRoom(
 ): Promise<void> {
   try {
     const { room_id, user_1 } = req.body;
+    const authenticatedUserId = (req as AuthenticatedRequest).user?.id;
 
-    if (!room_id || !user_1) {
+    if (!room_id || !user_1 || user_1 !== authenticatedUserId) {
       res.status(400).json({ error: "Missing required fields" });
       return;
     }
@@ -63,8 +64,9 @@ export async function joinRoom(
 ): Promise<void> {
   try {
     const { room_id, user_id } = req.body;
+    const authenticatedUserId = (req as AuthenticatedRequest).user?.id;
 
-    if (!room_id || !user_id) {
+    if (!room_id || !user_id || user_id !== authenticatedUserId) {
       res.status(400).json({ error: "Missing required fields" });
       return;
     }
@@ -84,14 +86,15 @@ export async function joinRoom(
 
 // Delete Room
 export async function deleteRoom(
-  req: Request<DeleteRoomParams>,
+  req: AuthenticatedRequest<DeleteRoomParams>,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
     const { room_id } = req.params;
+    const authenticatedUserId = req.user?.id;
 
-    if (!room_id) {
+    if (!room_id || !authenticatedUserId) {
       res.status(400).json({ error: "Missing required room_id parameter" });
       return;
     }
@@ -99,6 +102,11 @@ export async function deleteRoom(
     const exists = await roomService.checkRoom({ room_id });
     if (!exists) {
       res.status(404).json({ error: "(delete) room not found" });
+      return;
+    }
+    const room = await roomService.getRoomById(room_id);
+    if (room.user_1 !== authenticatedUserId && room.user_2 !== authenticatedUserId) {
+      res.status(403).json({ error: "User is not a member of this room" });
       return;
     }
 
@@ -116,8 +124,9 @@ export async function fetchRoom(
 ): Promise<void> {
   try {
     const { user_id } = req.params;
+    const authenticatedUserId = (req as AuthenticatedRequest).user?.id;
 
-    if (!user_id) {
+    if (!user_id || user_id !== authenticatedUserId) {
       res.status(400).json({ error: "Missing required user_id parameter" });
       return;
     }
@@ -145,7 +154,7 @@ export async function fetchRoom(
 
 export async function fetchRoomByUserId(req: any, res: any) {
   try {
-    const user_id = req.query.user_id;
+    const user_id = req.user?.id;
     if (!user_id) {
       return res.status(400).json({ error: "missing required fields" });
     }
@@ -164,7 +173,8 @@ export async function updateRoom(
   try {
     const { room_id } = req.params;
     const { user_id } = req.body;
-    if (!room_id || !user_id) {
+    const authenticatedUserId = (req as AuthenticatedRequest).user?.id;
+    if (!room_id || !user_id || user_id !== authenticatedUserId) {
       res.status(400).json({ error: "Missing room_id or user_id" });
       return;
     }
@@ -184,6 +194,7 @@ export async function updateRelationshipStartDate(
     const roomId = req.params.room_id;
     const userId =
       typeof req.body.user_id === "string" ? req.body.user_id.trim() : "";
+    const authenticatedUserId = (req as AuthenticatedRequest).user?.id;
     const relationshipStartDate =
       typeof req.body.relationship_start_date === "string"
         ? req.body.relationship_start_date.trim()
@@ -198,6 +209,7 @@ export async function updateRelationshipStartDate(
     if (
       !roomId ||
       !userId ||
+      userId !== authenticatedUserId ||
       !/^\d{4}-\d{2}-\d{2}$/.test(relationshipStartDate) ||
       Number.isNaN(parsedDate.getTime()) ||
       !isRealCalendarDate
@@ -233,7 +245,8 @@ export async function updatePlaybackState(
 ): Promise<void> {
   try {
     const { room_id } = req.params;
-    const { playback_state, user_id } = req.body;
+    const { playback_state } = req.body;
+    const user_id = (req as AuthenticatedRequest).user?.id;
 
     if (!room_id || !playback_state || !user_id) {
       res.status(400).json({ error: "Missing required fields" });

@@ -1,23 +1,7 @@
-import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 
-import { env } from '../config/env';
 import type { CouplePostDeleteRequest, Room } from '../types/domain';
-
-let realtimeClient: SupabaseClient | null | undefined;
-
-export function getRealtimeClient() {
-  if (realtimeClient !== undefined) return realtimeClient;
-  if (!env.supabaseUrl || !env.supabaseAnonKey) {
-    realtimeClient = null;
-    return realtimeClient;
-  }
-  realtimeClient = createClient(env.supabaseUrl, env.supabaseAnonKey, {
-    realtime: { params: { eventsPerSecond: 10 } },
-    db: { schema: 'public' },
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
-  });
-  return realtimeClient;
-}
+import { supabase } from './supabase';
 
 interface RoomSubscriptionOptions {
   name: string;
@@ -38,8 +22,7 @@ interface RoomSubscriptionOptions {
 }
 
 export function subscribeToRoomChanges(options: RoomSubscriptionOptions) {
-  const client = getRealtimeClient();
-  if (!client) return () => undefined;
+  const client = supabase;
 
   let channel: RealtimeChannel = client.channel(`${options.name}-${options.roomId}`);
   if (options.posts) {

@@ -1,37 +1,58 @@
-import { useSignIn } from '@clerk/clerk-react';
 import { ArrowLeft, KeyRound, Mail } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { Brand } from '../../components/common/Brand';
 import { Button } from '../../components/common/Button';
 import { PageTransition } from '../../components/motion/LoveMotion';
-
-type RecoveryStep = 'email' | 'reset';
+import { supabase } from '../../services/supabase';
+import { useSupabaseAuth } from './SupabaseAuthProvider';
 
 export function PasswordRecoveryPage() {
-  const { isLoaded, signIn, setActive } = useSignIn();
+  const { session, isPasswordRecovery } = useSupabaseAuth();
+  const location = useLocation();
   const navigate = useNavigate();
-  const [step, setStep] = useState<RecoveryStep>('email');
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isReturning, setIsReturning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [emailSent, setEmailSent] = useState(false);
+  const isReset = location.pathname === '/reset-password';
+
+  const returnToSignIn = async () => {
+    setIsReturning(true);
+    setError(null);
+    try {
+      if (isPasswordRecovery) {
+        const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+        if (signOutError) throw signOutError;
+      }
+      setEmailSent(false);
+      setPassword('');
+      setPasswordConfirmation('');
+      navigate('/login', { replace: true });
+    } catch {
+      setError('Não foi possível voltar para a entrada. Tente novamente.');
+    } finally {
+      setIsReturning(false);
+    }
+  };
 
   const requestCode = async (event: FormEvent) => {
     event.preventDefault();
-    if (!isLoaded || !signIn || !email.trim()) return;
+    if (!email.trim()) return;
     setIsSubmitting(true);
     setError(null);
     try {
-      await signIn.create({
-        identifier: email.trim(),
-        strategy: 'reset_password_email_code'
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/reset-password`
       });
-      setStep('reset');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Não foi possível enviar o código.');
+      if (resetError) throw resetError;
+      setEmailSent(true);
+    } catch {
+      setError('Não foi possível enviar o link. Confira o e-mail e tente novamente.');
     } finally {
       setIsSubmitting(false);
     }
@@ -39,27 +60,19 @@ export function PasswordRecoveryPage() {
 
   const resetPassword = async (event: FormEvent) => {
     event.preventDefault();
-    if (!isLoaded || !signIn || !setActive || !code.trim() || !password) return;
+    if (!session || !password) return;
+    if (password !== passwordConfirmation) {
+      setError('As senhas não coincidem.');
+      return;
+    }
     setIsSubmitting(true);
     setError(null);
     try {
-      const result = await signIn.attemptFirstFactor({
-        strategy: 'reset_password_email_code',
-        code: code.trim(),
-        password
-      });
-      if (result.status === 'complete' && result.createdSessionId) {
-        await setActive({ session: result.createdSessionId });
-        navigate('/', { replace: true });
-        return;
-      }
-      if (result.status === 'needs_second_factor') {
-        navigate('/login', { replace: true });
-        return;
-      }
-      setError('Ainda falta uma etapa de verificação. Volte para entrar e concluir.');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Não foi possível atualizar a senha.');
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
+      navigate('/', { replace: true });
+    } catch {
+      setError('Não foi possível atualizar a senha. Solicite um novo link e tente novamente.');
     } finally {
       setIsSubmitting(false);
     }
@@ -71,65 +84,68 @@ export function PasswordRecoveryPage() {
         <section className="auth-recovery__card">
           <Brand />
           <span className="auth-recovery__icon" aria-hidden="true">
-            {step === 'email' ? <Mail /> : <KeyRound />}
+            {isReset ? <KeyRound /> : <Mail />}
           </span>
           <p className="eyebrow">RECUPERAR ACESSO</p>
-          <h1>{step === 'email' ? 'Vamos encontrar sua conta' : 'Crie uma nova senha'}</h1>
+          <h1>{isReset ? 'Crie uma nova senha' : 'Vamos encontrar sua conta'}</h1>
           <p>
-            {step === 'email'
-              ? 'Enviaremos um código de verificação para o seu e-mail.'
-              : `Digite o código enviado para ${email}.`}
+            {isReset
+              ? 'Escolha uma senha segura para voltar ao espaço de vocês.'
+              : emailSent
+                ? 'Confira seu e-mail e abra o link enviado para continuar.'
+                : 'Enviaremos um link seguro para redefinir sua senha.'}
           </p>
-          <form className="form-stack" onSubmit={step === 'email' ? requestCode : resetPassword}>
-            {step === 'email' ? (
-              <label className="field">
-                <span>E-mail</span>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  autoComplete="email"
-                  required
-                />
-              </label>
-            ) : (
-              <>
+          {!emailSent || isReset ? (
+            <form className="form-stack" onSubmit={isReset ? resetPassword : requestCode}>
+              {!isReset ? (
                 <label className="field">
-                  <span>Código</span>
+                  <span>E-mail</span>
                   <input
-                    inputMode="numeric"
-                    value={code}
-                    onChange={(event) => setCode(event.target.value)}
-                    autoComplete="one-time-code"
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    autoComplete="email"
                     required
                   />
                 </label>
-                <label className="field">
-                  <span>Nova senha</span>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                  />
-                </label>
-              </>
-            )}
-            {error ? <p className="form-error" role="alert">{error}</p> : null}
-            <Button fullWidth type="submit" isLoading={isSubmitting}>
-              {step === 'email' ? 'Enviar código' : 'Atualizar senha'}
-            </Button>
-          </form>
-          {step === 'reset' ? (
-            <button className="text-button" type="button" onClick={() => setStep('email')}>
-              Usar outro e-mail
-            </button>
+              ) : (
+                <>
+                  <label className="field">
+                    <span>Nova senha</span>
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      autoComplete="new-password"
+                      minLength={8}
+                      required
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Confirmar nova senha</span>
+                    <input
+                      type="password"
+                      value={passwordConfirmation}
+                      onChange={(event) => setPasswordConfirmation(event.target.value)}
+                      autoComplete="new-password"
+                      minLength={8}
+                      required
+                    />
+                  </label>
+                </>
+              )}
+              {error ? <p className="form-error" role="alert">{error}</p> : null}
+              <Button fullWidth type="submit" isLoading={isSubmitting} disabled={isReset && !session}>
+                {isReset ? 'Atualizar senha' : 'Enviar link'}
+              </Button>
+              {isReset && !session && !isPasswordRecovery ? (
+                <p className="form-error" role="alert">Este link é inválido ou expirou. Solicite um novo link.</p>
+              ) : null}
+            </form>
           ) : null}
-          <Link className="back-link" to="/login">
+          <button className="back-link" type="button" disabled={isReturning} onClick={() => void returnToSignIn()}>
             <ArrowLeft size={16} /> Voltar para entrar
-          </Link>
+          </button>
         </section>
       </main>
     </PageTransition>

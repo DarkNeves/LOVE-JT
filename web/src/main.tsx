@@ -1,6 +1,5 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ClerkProvider } from '@clerk/clerk-react';
 import { registerSW } from 'virtual:pwa-register';
 
 import { App } from './App';
@@ -24,15 +23,6 @@ root.render(
   <StrictMode>
     {missingRequiredConfiguration.length > 0 ? (
       <ConfigurationScreen missing={missingRequiredConfiguration} />
-    ) : (
-      <ClerkProvider
-        publishableKey={env.clerkPublishableKey}
-        afterSignOutUrl="/login"
-        signInFallbackRedirectUrl="/"
-        signUpFallbackRedirectUrl="/"
-      >
-        <App />
-      </ClerkProvider>
-    )}
+    ) : <App />}
   </StrictMode>
 );

@@ -20,3 +20,15 @@ export interface OnboardBody {
 export interface FetchUserQuery {
   userId: string;
 }
+
+export interface UpdateProfileBody {
+  username?: string;
+  birthdate?: string;
+  photo_url?: string;
+  timezone?: string;
+  location_latitude?: number;
+  location_longitude?: number;
+  location_city?: string;
+  location_country?: string;
+  anniversary_date?: string;
+}

@@ -1,11 +1,11 @@
 import * as calendarService from "../services/calendarService";
+import type { AuthenticatedRequest } from "../middleware/auth";
 
 export async function fetchUpcomingEvents(req: any, res: any) {
   try {
     const roomId =
       typeof req.query.roomId === "string" ? req.query.roomId.trim() : "";
-    const userId =
-      typeof req.query.userId === "string" ? req.query.userId.trim() : "";
+    const userId = (req as AuthenticatedRequest).user?.id ?? "";
     const requestedLimit = Number(req.query.limit ?? 3);
     const requestedFrom =
       typeof req.query.from === "string"
@@ -41,7 +41,7 @@ export async function fetchUpcomingEvents(req: any, res: any) {
 
 export async function checkRefreshToken(req: any, res: any) {
   try {
-    const user_id = req.query.user_id;
+    const user_id = req.user?.id;
     if (!user_id) {
       return res.status(400).json({ error: "Missing required field: user_id" });
     }
@@ -57,12 +57,13 @@ export async function checkRefreshToken(req: any, res: any) {
 
 export async function updateRefreshToken(req: any, res: any) {
   try {
-    if (!req.body.user_id || !req.body.refresh_token) {
+    const user_id = req.user?.id;
+    if (!user_id || !req.body.refresh_token) {
       return res
         .status(400)
         .json({ error: "missing required fields to update refresh token" });
     }
-    const response = await calendarService.updateRefreshToken(req.body);
+    const response = await calendarService.updateRefreshToken({ ...req.body, user_id });
     if (!response) {
       return res
         .status(400)
@@ -78,7 +79,7 @@ export async function updateRefreshToken(req: any, res: any) {
 
 export async function fetchRefreshToken(req: any, res: any) {
   try {
-    const user_id = req.query.user_id;
+    const user_id = req.user?.id;
     const response = await calendarService.fetchRefreshToken({ user_id });
     if (!response) {
       return res.status(400).json({ error: "error fetching refresh token" });
@@ -93,10 +94,7 @@ export async function createEvent(req: any, res: any) {
   try {
     const roomId =
       typeof req.body.room_id === "string" ? req.body.room_id.trim() : "";
-    const authorUserId =
-      typeof req.body.author_user_id === "string"
-        ? req.body.author_user_id.trim()
-        : "";
+    const authorUserId = (req as AuthenticatedRequest).user?.id ?? "";
     const title =
       typeof req.body.title === "string" ? req.body.title.trim() : "";
     const start = new Date(req.body.start_time);

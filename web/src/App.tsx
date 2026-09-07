@@ -5,17 +5,23 @@ import { SessionBootstrapProvider } from './features/auth/SessionBootstrapProvid
 import { AppServicesProvider } from './services/AppServicesProvider';
 import { LoveThemeProvider } from './theme/LoveThemeProvider';
 import { AppRouter } from './router/AppRouter';
+import { PwaInstallProvider } from './features/pwa/PwaInstallProvider';
+import { SupabaseAuthProvider } from './features/auth/SupabaseAuthProvider';
 
 export function App() {
   return (
     <BrowserRouter>
       <LoveThemeProvider>
-        <AppServicesProvider>
-          <SessionBootstrapProvider>
-            <NetworkStatus />
-            <AppRouter />
-          </SessionBootstrapProvider>
-        </AppServicesProvider>
+        <PwaInstallProvider>
+          <SupabaseAuthProvider>
+            <AppServicesProvider>
+              <SessionBootstrapProvider>
+                <NetworkStatus />
+                <AppRouter />
+              </SessionBootstrapProvider>
+            </AppServicesProvider>
+          </SupabaseAuthProvider>
+        </PwaInstallProvider>
       </LoveThemeProvider>
     </BrowserRouter>
   );
