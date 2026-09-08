@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Heart, ImagePlus, RotateCcw, Send, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Heart, ImagePlus, Pencil, RotateCcw, Send, X } from 'lucide-react';
 import {
   type ChangeEvent,
   type FormEvent,
@@ -73,6 +73,7 @@ function FramingPreview({
   disabled,
   onChange,
   onRemove,
+  onEdit,
   onNaturalAspect,
   interactive = true
 }: {
@@ -82,6 +83,7 @@ function FramingPreview({
   disabled: boolean;
   onChange: (framing: MemoryFraming) => void;
   onRemove?: () => void;
+  onEdit?: () => void;
   onNaturalAspect: (aspectRatio: number) => void;
   interactive?: boolean;
 }) {
@@ -329,16 +331,19 @@ function FramingPreview({
           }}
         />
         {interactive ? <span className="memory-framing__hint">Arraste · use dois dedos para ampliar</span> : null}
-        {onRemove ? (
-          <button
-            type="button"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={onRemove}
-            aria-label="Remover foto"
-            disabled={disabled}
-          >
-            <X size={18} />
-          </button>
+        {onRemove || onEdit ? (
+          <div className="memory-image-actions">
+            {onEdit ? (
+              <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={onEdit} aria-label="Editar foto" disabled={disabled}>
+                <Pencil size={17} />
+              </button>
+            ) : null}
+            {onRemove ? (
+              <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={onRemove} aria-label="Remover foto" disabled={disabled}>
+                <X size={18} />
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {interactive ? <div className="memory-framing__controls">
@@ -659,14 +664,12 @@ export function MemoryComposerPage() {
                 disabled={isPublishing}
                 onChange={(framing) => updateFraming(selectedPhoto.id, framing)}
                 onRemove={() => removePhoto(selectedPhoto.id)}
+                onEdit={() => openPhotoEditor(selectedPhoto)}
                 interactive={false}
                 onNaturalAspect={(aspectRatio) => {
                   if (!formatTouchedRef.current) setFormat(closestMemoryAspectRatio(aspectRatio));
                 }}
               />
-              <div className="memory-preview-actions">
-                <Button type="button" variant="secondary" icon={<Camera size={16} />} onClick={() => openPhotoEditor(selectedPhoto)}>Editar foto</Button>
-              </div>
             </div>
           ) : photos.length > 1 && selectedPhoto ? (
             <div className="memory-gallery-editor">
@@ -687,17 +690,23 @@ export function MemoryComposerPage() {
 
               <div className="memory-gallery-editor__preview">
                 <span>Prévia no feed · {photos.length} {photos.length === 1 ? 'foto' : 'fotos'}</span>
-                <MemoryMediaLayout
-                  items={photos}
-                  layout={resolvedLayout}
-                  aspectRatio={format}
-                  alt="Prévia da memória"
-                  selectedId={selectedPhoto?.id}
-                  onSelect={(photo) => setSelectedPhotoId(photo.id)}
-                  onNaturalAspect={(aspectRatio, index) => {
-                    if (index === 0 && !formatTouchedRef.current) setFormat(closestMemoryAspectRatio(aspectRatio));
-                  }}
-                />
+                <div className="memory-gallery-editor__canvas">
+                  <div className="memory-image-actions">
+                    <button type="button" onClick={() => openPhotoEditor(selectedPhoto)} aria-label="Editar foto selecionada" disabled={isPublishing}><Pencil size={17} /></button>
+                    <button type="button" onClick={() => removePhoto(selectedPhoto.id)} aria-label="Remover foto selecionada" disabled={isPublishing}><X size={18} /></button>
+                  </div>
+                  <MemoryMediaLayout
+                    items={photos}
+                    layout={resolvedLayout}
+                    aspectRatio={format}
+                    alt="Prévia da memória"
+                    selectedId={selectedPhoto?.id}
+                    onSelect={(photo) => setSelectedPhotoId(photo.id)}
+                    onNaturalAspect={(aspectRatio, index) => {
+                      if (index === 0 && !formatTouchedRef.current) setFormat(closestMemoryAspectRatio(aspectRatio));
+                    }}
+                  />
+                </div>
               </div>
 
               <div className="memory-photo-strip" aria-label="Fotos selecionadas">
@@ -717,8 +726,6 @@ export function MemoryComposerPage() {
 
               <div className="memory-preview-actions">
                 <span>Foto {selectedPhoto.order + 1} selecionada</span>
-                <Button type="button" variant="secondary" icon={<Camera size={16} />} onClick={() => openPhotoEditor(selectedPhoto)}>Editar foto</Button>
-                <Button type="button" variant="ghost" onClick={() => removePhoto(selectedPhoto.id)}>Remover</Button>
               </div>
             </div>
           ) : (
@@ -809,6 +816,7 @@ export function MemoryComposerPage() {
         <Modal
           isOpen={Boolean(editingPhoto && editingFraming)}
           onClose={closePhotoEditor}
+          backdropVariant="strong-blur"
           title="Editar foto"
           description="Mova com um dedo e use dois dedos para ampliar."
           size="lg"

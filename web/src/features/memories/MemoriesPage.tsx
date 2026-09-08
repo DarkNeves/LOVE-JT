@@ -1,15 +1,16 @@
 import { ArrowLeft, Bookmark, Download, Grid2X2, Heart, ImageOff, Images, MoreHorizontal, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
+import { BottomSheet } from '../../components/common/BottomSheet';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PhotoViewer } from '../../components/modals/PhotoViewer';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
 import { getCloudinaryImageUrl } from '../../services/posts';
-import type { CouplePost } from '../../types/domain';
+import type { AppUser, CouplePost } from '../../types/domain';
 import { formatDateOnly } from '../../utils/date';
 import { postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
@@ -71,15 +72,8 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
   const [imageReady, setImageReady] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [deletionOpen, setDeletionOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (event: globalThis.PointerEvent) => {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, [menuOpen]);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const createdAt = new Date(post.created_at);
   const formattedDate = post.moment_date
     ? formatDateOnly(post.moment_date, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -167,17 +161,10 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
                 <Bookmark size={20} fill={isFavorited ? 'currentColor' : 'none'} />
               </button>
             </div>
-            <div className="memory-card__menu" ref={menuRef}>
-              <button type="button" aria-label="Mais opções" aria-expanded={menuOpen} onClick={() => setMenuOpen((current) => !current)}>
+            <div className="memory-card__menu">
+              <button type="button" aria-label="Mais opções" aria-expanded={menuOpen} onClick={() => { setDownloadError(null); setMenuOpen(true); }}>
                 <MoreHorizontal size={21} />
               </button>
-              {menuOpen ? (
-                <div className="memory-card__menu-popover" role="menu">
-                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setDeletionOpen(true); }}>
-                    <Trash2 size={16} /> Apagar
-                  </button>
-                </div>
-              ) : null}
             </div>
           </div>
           {deletionOpen || post.delete_request?.status === 'pending' ? (
@@ -194,6 +181,29 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
             </div>
           ) : null}
         </div>
+        <BottomSheet isOpen={menuOpen} onClose={() => setMenuOpen(false)} ariaLabel="Opções da memória" className="memory-options-sheet">
+          <span className="memory-options-sheet__handle" aria-hidden="true" />
+          <header><span className="eyebrow">MEMÓRIA</span><h2>Opções</h2></header>
+          <div className="memory-options-sheet__actions">
+            <button
+              type="button"
+              disabled={isDownloading}
+              onClick={() => {
+                setIsDownloading(true);
+                setDownloadError(null);
+                void downloadMemoryImage(post, post.media_url).then(() => setMenuOpen(false)).catch(() => {
+                  setDownloadError('Não foi possível baixar a imagem. Tente novamente.');
+                }).finally(() => setIsDownloading(false));
+              }}
+            >
+              <span><Download size={19} /></span><div><strong>{isDownloading ? 'Baixando…' : 'Baixar'}</strong><small>Imagem em boa qualidade</small></div>
+            </button>
+            <button className="is-destructive" type="button" onClick={() => { setMenuOpen(false); setDeletionOpen(true); }}>
+              <span><Trash2 size={19} /></span><div><strong>Apagar</strong><small>Solicita a aprovação do seu amor</small></div>
+            </button>
+          </div>
+          {downloadError ? <p className="memory-options-sheet__error" role="alert">{downloadError}</p> : null}
+        </BottomSheet>
       </article>
     </TapCard>
   );
@@ -291,6 +301,22 @@ function downloadExtension(url: string, mime: string) {
   return 'jpg';
 }
 
+async function downloadMemoryImage(post: CouplePost, imageUrl: string) {
+  const response = await fetch(imageUrl);
+  if (!response.ok) throw new Error('download-failed');
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const created = new Date(post.created_at);
+  const date = Number.isNaN(created.getTime()) ? 'foto' : created.toISOString().slice(0, 10);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = `memoria-love-jt-${date}.${downloadExtension(imageUrl, blob.type)}`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onRequest, onRespond }: {
   post: CouplePost;
   imageUrl: string;
@@ -306,19 +332,7 @@ function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onR
     setIsDownloading(true);
     setDownloadError(null);
     try {
-      const response = await fetch(imageUrl);
-      if (!response.ok) throw new Error('download-failed');
-      const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const created = new Date(post.created_at);
-      const date = Number.isNaN(created.getTime()) ? 'foto' : created.toISOString().slice(0, 10);
-      const anchor = document.createElement('a');
-      anchor.href = objectUrl;
-      anchor.download = `memoria-love-jt-${date}.${downloadExtension(imageUrl, blob.type)}`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      await downloadMemoryImage(post, imageUrl);
     } catch {
       setDownloadError('Não foi possível baixar a imagem. Tente novamente.');
     } finally {
@@ -352,7 +366,7 @@ export function MemoriesPage() {
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'favorites'>('all');
   const [view, setView] = useState<'feed' | 'gallery'>('feed');
-  const [partnerProfileOpen, setPartnerProfileOpen] = useState(false);
+  const [profileSheetUser, setProfileSheetUser] = useState<AppUser | null>(null);
 
   useEffect(() => {
     if (requestedId && memories.items.length) {
@@ -474,6 +488,9 @@ export function MemoriesPage() {
               <div className="memories-feed">
                 {visibleItems.map((post) => {
                   const author = authors.get(post.author_user_id) ?? { name: 'Seu amor', photo: null };
+                  const authorProfile = post.author_user_id === user?.user_id
+                    ? user
+                    : post.author_user_id === partner?.user_id ? partner : null;
                   return (
                     <MemoryCard
                       key={post.id}
@@ -486,7 +503,7 @@ export function MemoriesPage() {
                       onInteraction={(postId, liked, favorited) => void memories.setInteraction(postId, liked, favorited)}
                       onRequestDeletion={() => memories.requestDeletion(post.id)}
                       onRespondDeletion={(decision) => memories.respondToDeletion(post.delete_request!.id, decision)}
-                      onOpenAuthor={partner?.user_id === post.author_user_id ? () => setPartnerProfileOpen(true) : undefined}
+                      onOpenAuthor={authorProfile ? () => setProfileSheetUser(authorProfile) : undefined}
                     />
                   );
                 })}
@@ -529,7 +546,12 @@ export function MemoriesPage() {
             />
           ) : null}
         />
-        <PartnerProfileSheet user={partner} isOpen={partnerProfileOpen} onClose={() => setPartnerProfileOpen(false)} />
+        <PartnerProfileSheet
+          user={profileSheetUser}
+          isOwnProfile={profileSheetUser?.user_id === user?.user_id}
+          isOpen={Boolean(profileSheetUser)}
+          onClose={() => setProfileSheetUser(null)}
+        />
       </div>
     </PageTransition>
   );

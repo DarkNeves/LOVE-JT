@@ -72,13 +72,10 @@ export const RelationshipCard = memo(function RelationshipCard({ relationshipSta
         aria-labelledby="relationship-title"
       >
         <div className="relationship-card__glow" aria-hidden="true" />
-        {celebration ? (
-          <div className="relationship-card__celebration-hearts" aria-hidden="true">
-            <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
-            <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
-            <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
-          </div>
-        ) : null}
+        <div className="relationship-card__floating-hearts" aria-hidden="true">
+          <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
+          <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
+        </div>
         <header>
           <div>
             <p className="eyebrow">NOSSA HISTÓRIA</p>

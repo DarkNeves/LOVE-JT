@@ -38,6 +38,7 @@ interface PhotoViewerProps {
   onNext?: () => void;
   onClose: () => void;
   actions?: ReactNode;
+  useOriginalSource?: boolean;
 }
 
 function distance(left: Point, right: Point) {
@@ -61,7 +62,8 @@ export function PhotoViewer({
   onPrevious,
   onNext,
   onClose,
-  actions
+  actions,
+  useOriginalSource = false
 }: PhotoViewerProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -91,6 +93,9 @@ export function PhotoViewer({
     pinchMidpoint?: Point;
     swipeStart?: Point;
     swipeX?: number;
+    swipeLastX?: number;
+    swipeLastTime?: number;
+    swipeVelocityX?: number;
     canSwipePrevious?: boolean;
     canSwipeNext?: boolean;
   }>({});
@@ -266,8 +271,11 @@ export function PhotoViewer({
         ...(transformRef.current.scale <= 1 && {
           swipeStart: points[0],
           swipeX: 0,
-          canSwipePrevious: Boolean(previousImageUrl && onPrevious && readyUrlsRef.current.has(previousImageUrl)),
-          canSwipeNext: Boolean(nextImageUrl && onNext && readyUrlsRef.current.has(nextImageUrl))
+          swipeLastX: points[0].x,
+          swipeLastTime: event.timeStamp,
+          swipeVelocityX: 0,
+          canSwipePrevious: Boolean(previousImageUrl && onPrevious),
+          canSwipeNext: Boolean(nextImageUrl && onNext)
         })
       };
     } else if (points.length === 2) {
@@ -312,6 +320,11 @@ export function PhotoViewer({
       if (Math.abs(deltaX) < Math.abs(deltaY)) return;
       const canNavigate = deltaX < 0 ? gesture.canSwipeNext : gesture.canSwipePrevious;
       const swipeX = canNavigate ? deltaX : deltaX * 0.24;
+      const elapsed = Math.max(1, event.timeStamp - (gesture.swipeLastTime ?? event.timeStamp));
+      const instantVelocity = (event.clientX - (gesture.swipeLastX ?? event.clientX)) / elapsed;
+      gesture.swipeVelocityX = (gesture.swipeVelocityX ?? 0) * 0.35 + instantVelocity * 0.65;
+      gesture.swipeLastX = event.clientX;
+      gesture.swipeLastTime = event.timeStamp;
       gesture.swipeX = swipeX;
       applySwipe(swipeX);
       return;
@@ -337,10 +350,13 @@ export function PhotoViewer({
     event.currentTarget.classList.remove('is-interacting');
     if (transformRef.current.scale <= 1 && gesture.swipeStart) {
       const swipeX = gesture.swipeX ?? 0;
-      const threshold = Math.min(72, boundsRef.current.viewportWidth * 0.18);
+      const distance = Math.abs(swipeX);
+      const threshold = Math.min(64, Math.max(44, boundsRef.current.viewportWidth * 0.14));
+      const velocityX = gesture.swipeVelocityX ?? 0;
+      const intentionalFlick = distance >= 18 && swipeX * velocityX > 0 && Math.abs(velocityX) >= 0.38;
       const navigate = swipeX < 0 ? onNext : onPrevious;
       const destinationReady = swipeX < 0 ? gesture.canSwipeNext : gesture.canSwipePrevious;
-      if (Math.abs(swipeX) >= threshold && navigate && destinationReady) {
+      if ((distance >= threshold || intentionalFlick) && navigate && destinationReady) {
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         applySwipe(swipeX < 0 ? -boundsRef.current.viewportWidth : boundsRef.current.viewportWidth, !reducedMotion);
         swipeTimeoutRef.current = window.setTimeout(() => {
@@ -367,7 +383,7 @@ export function PhotoViewer({
   };
 
   const visibleCaption = caption?.trim();
-  const currentSource = getCloudinaryImageUrl(imageUrl, 'viewer');
+  const currentSource = useOriginalSource ? imageUrl : getCloudinaryImageUrl(imageUrl, 'viewer');
   const previousSource = previousImageUrl ? getCloudinaryImageUrl(previousImageUrl, 'viewer') : null;
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
 

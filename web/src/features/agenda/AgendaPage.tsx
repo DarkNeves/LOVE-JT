@@ -268,6 +268,7 @@ export function AgendaPage() {
         <Modal
           isOpen={Boolean(selectedEvent)}
           onClose={closeEventDialog}
+          backdropVariant="strong-blur"
           size="sm"
           title={isConfirmingDelete ? 'Excluir evento?' : selectedEvent?.title ?? 'Evento'}
           description={isConfirmingDelete

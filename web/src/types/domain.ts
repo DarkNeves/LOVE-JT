@@ -15,10 +15,26 @@ export interface AppUser {
   profile_tagline?: string | null;
   profile_card_style?: ProfileCardStyle | null;
   profile_card_color?: string | null;
+  appearance_mode?: AppearanceModePreference | null;
+  primary_theme?: PrimaryThemePreference | null;
+  custom_primary_color?: string | null;
+  home_relationship_card_filled?: boolean | null;
   created_at: string;
 }
 
 export type ProfileCardStyle = 'minimal' | 'romantic' | 'colorful';
+export type AppearanceModePreference = 'light' | 'dark' | 'system';
+export type PrimaryThemePreference =
+  | 'wine'
+  | 'pink'
+  | 'purple'
+  | 'blue'
+  | 'green'
+  | 'coral'
+  | 'lavender'
+  | 'red'
+  | 'deep-blue'
+  | 'custom';
 
 export interface Room {
   room_id: string;
@@ -151,6 +167,10 @@ export interface UpdateProfileInput {
   profile_tagline?: string | null;
   profile_card_style?: ProfileCardStyle;
   profile_card_color?: string | null;
+  appearance_mode?: AppearanceModePreference;
+  primary_theme?: PrimaryThemePreference;
+  custom_primary_color?: string | null;
+  home_relationship_card_filled?: boolean;
 }
 
 export type ResourceStatus = 'idle' | 'loading' | 'ready' | 'error';

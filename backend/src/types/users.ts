@@ -35,4 +35,8 @@ export interface UpdateProfileBody {
   profile_tagline?: string | null;
   profile_card_style?: 'minimal' | 'romantic' | 'colorful';
   profile_card_color?: string | null;
+  appearance_mode?: 'light' | 'dark' | 'system';
+  primary_theme?: 'wine' | 'pink' | 'purple' | 'blue' | 'green' | 'coral' | 'lavender' | 'red' | 'deep-blue' | 'custom';
+  custom_primary_color?: string | null;
+  home_relationship_card_filled?: boolean;
 }

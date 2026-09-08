@@ -78,6 +78,8 @@ interface LoveThemeValue {
   resolvedAppearance: ResolvedAppearance;
   customColor: string;
   isHomeCardFilled: boolean;
+  appearancePreferences: AccountAppearancePreferences;
+  hydrateAccountPreferences: (userId: string, preferences: AccountAppearancePreferences) => void;
   setAppearanceMode: (mode: AppearanceMode) => void;
   setCustomColor: (color: string) => void;
   setPreset: (presetId: LoveAccentPresetId) => void;
@@ -92,6 +94,13 @@ const LoveThemeContext = createContext<LoveThemeValue>({
   resolvedAppearance: 'light',
   customColor: DEFAULT_CUSTOM_COLOR,
   isHomeCardFilled: false,
+  appearancePreferences: {
+    appearanceMode: 'system',
+    presetId: DEFAULT_PRESET.id,
+    customColor: DEFAULT_CUSTOM_COLOR,
+    isHomeCardFilled: false
+  },
+  hydrateAccountPreferences: () => undefined,
   setAppearanceMode: () => undefined,
   setCustomColor: () => undefined,
   setPreset: () => undefined,
@@ -99,15 +108,15 @@ const LoveThemeContext = createContext<LoveThemeValue>({
   presets: LOVE_ACCENTS
 });
 
-function isPresetId(value: string | null): value is LoveAccentPresetId {
+function isPresetId(value: string | null | undefined): value is LoveAccentPresetId {
   return LOVE_ACCENTS.some((preset) => preset.id === value);
 }
 
-function isAccentSelectionId(value: string | null): value is LoveAccentSelectionId {
+function isAccentSelectionId(value: string | null | undefined): value is LoveAccentSelectionId {
   return value === 'custom' || isPresetId(value);
 }
 
-function isAppearanceMode(value: string | null): value is AppearanceMode {
+function isAppearanceMode(value: string | null | undefined): value is AppearanceMode {
   return value === 'light' || value === 'dark' || value === 'system';
 }
 
@@ -231,6 +240,47 @@ function readStoredHomeCardPreference() {
   }
 }
 
+export interface AccountAppearancePreferences {
+  appearanceMode: AppearanceMode;
+  presetId: LoveAccentSelectionId;
+  customColor: string;
+  isHomeCardFilled: boolean;
+}
+
+const ACCOUNT_CACHE_KEY = 'love-jt/account-appearance-v1';
+
+export function readAccountAppearancePreferences(userId: string): AccountAppearancePreferences | null {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(`${ACCOUNT_CACHE_KEY}:${userId}`) ?? 'null') as Partial<AccountAppearancePreferences> | null;
+    const appearanceMode = value?.appearanceMode;
+    const presetId = value?.presetId;
+    const customColor = normalizeHexColor(value?.customColor ?? null);
+    if (value && isAppearanceMode(appearanceMode) && isAccentSelectionId(presetId)) {
+      return {
+        appearanceMode,
+        presetId,
+        customColor: customColor ?? DEFAULT_CUSTOM_COLOR,
+        isHomeCardFilled: value.isHomeCardFilled === true
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function cacheAccountAppearancePreferences(userId: string, preferences: AccountAppearancePreferences) {
+  try {
+    window.localStorage.setItem(`${ACCOUNT_CACHE_KEY}:${userId}`, JSON.stringify(preferences));
+    window.localStorage.setItem(APPEARANCE_STORAGE_KEY, preferences.appearanceMode);
+    window.localStorage.setItem(STORAGE_KEY, preferences.presetId);
+    window.localStorage.setItem(CUSTOM_COLOR_STORAGE_KEY, preferences.customColor);
+    window.localStorage.setItem(HOME_CARD_STORAGE_KEY, String(preferences.isHomeCardFilled));
+  } catch {
+    // The in-memory preference remains usable when storage is unavailable.
+  }
+}
+
 export function LoveThemeProvider({ children }: PropsWithChildren) {
   const [presetId, setPresetId] = useState<LoveAccentSelectionId>(readStoredAccentSelection);
   const [customColor, setCustomColorValue] = useState(readStoredCustomColor);
@@ -244,6 +294,12 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     () => deriveAccent(primarySource, resolvedAppearance),
     [primarySource, resolvedAppearance]
   );
+  const appearancePreferences = useMemo<AccountAppearancePreferences>(() => ({
+    appearanceMode,
+    presetId,
+    customColor,
+    isHomeCardFilled
+  }), [appearanceMode, customColor, isHomeCardFilled, presetId]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
@@ -266,14 +322,15 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     root.style.setProperty('--color-primary-border', accent.primaryBorder);
     root.style.setProperty('--color-on-primary', accent.onPrimary);
 
-    let themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (!themeColor) {
-      themeColor = document.createElement('meta');
-      themeColor.name = 'theme-color';
-      document.head.appendChild(themeColor);
-    }
-    themeColor.content = primarySource;
-  }, [accent, primarySource, resolvedAppearance]);
+  }, [accent, resolvedAppearance]);
+
+  const hydrateAccountPreferences = useCallback((userId: string, preferences: AccountAppearancePreferences) => {
+    setAppearanceModeValue(preferences.appearanceMode);
+    setPresetId(preferences.presetId);
+    setCustomColorValue(preferences.customColor);
+    setIsHomeCardFilled(preferences.isHomeCardFilled);
+    cacheAccountAppearancePreferences(userId, preferences);
+  }, []);
 
   const setAppearanceMode = useCallback((mode: AppearanceMode) => {
     setAppearanceModeValue(mode);
@@ -323,6 +380,8 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
       resolvedAppearance,
       customColor,
       isHomeCardFilled,
+      appearancePreferences,
+      hydrateAccountPreferences,
       setAppearanceMode,
       setCustomColor,
       setPreset,
@@ -331,9 +390,11 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     }),
     [
       accent,
+      appearancePreferences,
       appearanceMode,
       customColor,
       isHomeCardFilled,
+      hydrateAccountPreferences,
       presetId,
       resolvedAppearance,
       setAppearanceMode,

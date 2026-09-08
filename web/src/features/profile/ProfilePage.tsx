@@ -6,18 +6,18 @@ import {
   ChevronDown,
   Clipboard,
   HeartHandshake,
+  Heart,
   LogOut,
   Monitor,
   MonitorDown,
   Moon,
   Palette,
-  RefreshCw,
   Save,
   Sun,
   UserRound,
   UsersRound
 } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Avatar } from '../../components/common/Avatar';
 import { Button } from '../../components/common/Button';
@@ -26,9 +26,10 @@ import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
+import { updatePwaAndReload } from '../../services/pwaUpdate';
 import type { ProfileCardStyle, UpdateProfileInput } from '../../types/domain';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
-import { formatDateOnly, formatDateOnlyNumeric, localDateInputValue, parseDateOnly } from '../../utils/date';
+import { formatDateOnly, formatDateOnlyNumeric, getRelationshipDetails, localDateInputValue, parseDateOnly } from '../../utils/date';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { usePwaInstall } from '../pwa/PwaInstallProvider';
 import { useSupabaseAuth } from '../auth/SupabaseAuthProvider';
@@ -80,7 +81,8 @@ export function ProfilePage() {
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingRelationship, setIsSavingRelationship] = useState(false);
   const [isSavingProfileCard, setIsSavingProfileCard] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const checkingUpdateRef = useRef(false);
   const [isPreparingLeave, setIsPreparingLeave] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -90,7 +92,7 @@ export function ProfilePage() {
   const [relationshipError, setRelationshipError] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<'birthdate' | 'relationship' | null>(null);
   const [expandedSection, setExpandedSection] = useState<'personal' | 'relationship' | 'couple' | 'appearance' | null>(null);
-  const [partnerProfileOpen, setPartnerProfileOpen] = useState(false);
+  const [profileSheetTarget, setProfileSheetTarget] = useState<'self' | 'partner' | null>(null);
   const [profileBio, setProfileBio] = useState(user?.profile_bio ?? '');
   const [profileTagline, setProfileTagline] = useState(user?.profile_tagline ?? '');
   const [profileCardStyle, setProfileCardStyle] = useState<ProfileCardStyle>(user?.profile_card_style ?? 'minimal');
@@ -196,13 +198,11 @@ export function ProfilePage() {
     }
   };
 
-  const refreshProfile = async () => {
-    setIsRefreshing(true);
-    try {
-      await refresh();
-    } finally {
-      setIsRefreshing(false);
-    }
+  const checkForAppUpdate = async () => {
+    if (checkingUpdateRef.current) return;
+    checkingUpdateRef.current = true;
+    setIsCheckingUpdate(true);
+    await updatePwaAndReload();
   };
 
   const leaveSpace = async () => {
@@ -270,6 +270,8 @@ export function ProfilePage() {
   const age = profileAge(user?.birthdate);
   const appearanceLabel = appearanceMode === 'system' ? 'Sistema' : appearanceMode === 'dark' ? 'Escuro' : 'Claro';
   const accentLabel = presetId === 'custom' ? 'Personalizada' : presets.find((preset) => preset.id === presetId)?.label ?? 'Vinho';
+  const relationship = getRelationshipDetails(room?.relationship_start_date);
+  const partnerAge = profileAge(partner?.birthdate);
 
   const toggleSection = (section: 'personal' | 'relationship' | 'couple' | 'appearance') => {
     setExpandedSection((current) => current === section ? null : section);
@@ -284,16 +286,19 @@ export function ProfilePage() {
           title="Perfil"
           description="Suas informações, a história do casal e o jeito que o Love JT aparece para você."
           action={
-            <button className="icon-button icon-button--soft" type="button" onClick={() => void refreshProfile()} aria-label="Atualizar perfil">
-              <RefreshCw className={isRefreshing ? 'spin' : ''} size={18} />
-            </button>
+            <div className="profile-update-control">
+              <button className="profile-update-button" type="button" onClick={() => void checkForAppUpdate()} disabled={isCheckingUpdate} aria-label="Buscar atualização do aplicativo">F5</button>
+              {isCheckingUpdate ? <span role="status">Buscando atualização…</span> : null}
+            </div>
           }
         />
 
         <section className="profile-presentation-card">
           <span className="profile-presentation-card__glow" aria-hidden="true" />
-          <Avatar src={previewUrl ?? user?.photo_url} name={user?.username} size="xl" />
-          <div className="profile-presentation-card__identity">
+          <button className="profile-presentation-card__avatar-button" type="button" onClick={() => setProfileSheetTarget('self')} aria-label="Abrir meu card de perfil">
+            <Avatar src={previewUrl ?? user?.photo_url} name={user?.username} size="xl" />
+          </button>
+          <button className="profile-presentation-card__identity" type="button" onClick={() => setProfileSheetTarget('self')} aria-label="Abrir meu card de perfil">
             <span className="eyebrow">PERFIL PESSOAL</span>
             <h2>{user?.username ?? 'Seu perfil'}</h2>
             <div className="profile-presentation-card__details">
@@ -301,7 +306,7 @@ export function ProfilePage() {
               {age !== null ? <span>{age} {age === 1 ? 'ano' : 'anos'}</span> : null}
             </div>
             <p>{partner ? `Compartilhando este espaço com ${partner.username ?? 'seu amor'}` : 'Seu espaço no Love JT'}</p>
-          </div>
+          </button>
           <button
             className="profile-presentation-card__edit"
             type="button"
@@ -310,6 +315,34 @@ export function ProfilePage() {
               setExpandedSection('personal');
             }}
           >Editar</button>
+        </section>
+        <section className="couple-summary-card" aria-labelledby="couple-summary-title">
+          <div className="couple-summary-card__hearts" aria-hidden="true">
+            <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
+          </div>
+          <span className="eyebrow">CASAL</span>
+          <div className="couple-summary-card__avatars">
+            <div className="couple-summary-card__person couple-summary-card__person--self">
+              {age !== null ? <span>{age} {age === 1 ? 'ano' : 'anos'}</span> : null}
+              <button type="button" onClick={() => setProfileSheetTarget('self')} aria-label={`Abrir perfil de ${user?.username ?? 'você'}`}>
+                <Avatar src={user?.photo_url} name={user?.username} size="lg" />
+              </button>
+            </div>
+            <span aria-hidden="true"><Heart size={17} fill="currentColor" /></span>
+            <div className="couple-summary-card__person couple-summary-card__person--partner">
+              <button type="button" onClick={() => setProfileSheetTarget('partner')} aria-label={`Abrir perfil de ${partner?.username ?? 'seu amor'}`} disabled={!partner}>
+                <Avatar src={partner?.photo_url} name={partner?.username} size="lg" />
+              </button>
+              {partnerAge !== null ? <span>{partnerAge} {partnerAge === 1 ? 'ano' : 'anos'}</span> : null}
+            </div>
+          </div>
+          <h2 id="couple-summary-title">{user?.username ?? 'Você'} &amp; {partner?.username ?? 'seu amor'}</h2>
+          {relationship ? (
+            <div className="couple-summary-card__relationship">
+              <strong>{relationship.isFuture ? `Começa em ${relationship.duration}` : `Juntos há ${relationship.duration}`}</strong>
+              <span>{relationship.isFuture ? 'A partir de' : 'Desde'} {relationship.formattedDate}</span>
+            </div>
+          ) : <p>A história de vocês, reunida em um só lugar.</p>}
         </section>
         {profileError && !isEditing ? <p className="form-error profile-page__error" role="alert">{profileError}</p> : null}
 
@@ -415,7 +448,7 @@ export function ProfilePage() {
           >
             <div className="profile-accordion__panel">
               <div className="couple-info-grid">
-                <button className="partner-card" type="button" onClick={() => setPartnerProfileOpen(true)}>
+                <button className="partner-card" type="button" onClick={() => setProfileSheetTarget('partner')}>
                   <Avatar src={partner?.photo_url} name={partner?.username} size="lg" />
                   <div><small>Conectado com</small><strong>{partner?.username ?? 'Seu amor'}</strong></div>
                   <span className="status-pill"><i /> Conectados</span>
@@ -592,7 +625,12 @@ export function ProfilePage() {
         >
           <p className="modal-warning">Confirme apenas se você realmente quer desconectar sua conta deste casal.</p>
         </Modal>
-        <PartnerProfileSheet user={partner} isOpen={partnerProfileOpen} onClose={() => setPartnerProfileOpen(false)} />
+        <PartnerProfileSheet
+          user={profileSheetTarget === 'self' ? user : partner}
+          isOwnProfile={profileSheetTarget === 'self'}
+          isOpen={profileSheetTarget !== null}
+          onClose={() => setProfileSheetTarget(null)}
+        />
       </div>
     </PageTransition>
   );

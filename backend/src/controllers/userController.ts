@@ -152,13 +152,21 @@ export async function updateProfile(
       profile_tagline,
       profile_card_style,
       profile_card_color,
+      appearance_mode,
+      primary_theme,
+      custom_primary_color,
+      home_relationship_card_filled,
     } = req.body;
 
     if ((profile_bio != null && profile_bio.trim().length > 240)
       || (profile_tagline != null && profile_tagline.trim().length > 60)
       || (profile_card_style !== undefined && !['minimal', 'romantic', 'colorful'].includes(profile_card_style))
-      || (profile_card_color != null && !/^#[0-9a-f]{6}$/i.test(profile_card_color))) {
-      res.status(400).json({ error: 'Invalid public profile-card personalization' });
+      || (profile_card_color != null && !/^#[0-9a-f]{6}$/i.test(profile_card_color))
+      || (appearance_mode !== undefined && !['light', 'dark', 'system'].includes(appearance_mode))
+      || (primary_theme !== undefined && !['wine', 'pink', 'purple', 'blue', 'green', 'coral', 'lavender', 'red', 'deep-blue', 'custom'].includes(primary_theme))
+      || (custom_primary_color != null && !/^#[0-9a-f]{6}$/i.test(custom_primary_color))
+      || (home_relationship_card_filled !== undefined && typeof home_relationship_card_filled !== 'boolean')) {
+      res.status(400).json({ error: 'Invalid profile personalization' });
       return;
     }
 
@@ -177,6 +185,10 @@ export async function updateProfile(
       ...(profile_tagline !== undefined && { profile_tagline }),
       ...(profile_card_style !== undefined && { profile_card_style }),
       ...(profile_card_color !== undefined && { profile_card_color }),
+      ...(appearance_mode !== undefined && { appearance_mode }),
+      ...(primary_theme !== undefined && { primary_theme }),
+      ...(custom_primary_color !== undefined && { custom_primary_color }),
+      ...(home_relationship_card_filled !== undefined && { home_relationship_card_filled }),
     });
     res.status(200).json({ data: updated });
   } catch (err) {

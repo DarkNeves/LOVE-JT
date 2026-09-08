@@ -17,6 +17,7 @@ interface ModalProps extends PropsWithChildren {
   footer?: ReactNode;
   overlay?: ReactNode;
   size?: 'sm' | 'md' | 'lg';
+  backdropVariant?: 'default' | 'strong-blur';
 }
 
 const focusableSelector =
@@ -30,6 +31,7 @@ export function Modal({
   footer,
   overlay,
   size = 'md',
+  backdropVariant = 'default',
   children
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -82,7 +84,7 @@ export function Modal({
     <AnimatePresence>
       {isOpen ? (
         <motion.div
-          className="modal-backdrop"
+          className={`modal-backdrop${backdropVariant === 'strong-blur' ? ' modal-backdrop--strong-blur' : ''}`}
           onMouseDown={closeFromBackdrop}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

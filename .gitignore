@@ -41,3 +41,8 @@ app-example
 /0kmRM/
 
 /0kmRM/
+
+backend/.env
+web/.env.local
+.env
+.env.local

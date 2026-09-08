@@ -83,6 +83,7 @@ export function EventComposerModal({ isOpen, onClose, onCreated }: EventComposer
     <Modal
       isOpen={isOpen}
       onClose={isSaving ? () => undefined : onClose}
+      backdropVariant="strong-blur"
       title="Planejar um momento"
       description="Escolham quando acontece. A agenda atual guarda título, data e hora."
       overlay={picker ? (

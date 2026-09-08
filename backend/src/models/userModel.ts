@@ -69,6 +69,10 @@ export async function updateUserProfile(attrs: {
   profile_tagline?: string | null;
   profile_card_style?: 'minimal' | 'romantic' | 'colorful';
   profile_card_color?: string | null;
+  appearance_mode?: 'light' | 'dark' | 'system';
+  primary_theme?: 'wine' | 'pink' | 'purple' | 'blue' | 'green' | 'coral' | 'lavender' | 'red' | 'deep-blue' | 'custom';
+  custom_primary_color?: string | null;
+  home_relationship_card_filled?: boolean;
 }) {
   console.log('📝 Updating user profile with attrs:', attrs);
 
@@ -104,6 +108,10 @@ export async function updateUserProfile(attrs: {
   if (attrs.profile_tagline !== undefined) updateFields.profile_tagline = attrs.profile_tagline?.trim() || null;
   if (attrs.profile_card_style !== undefined) updateFields.profile_card_style = attrs.profile_card_style;
   if (attrs.profile_card_color !== undefined) updateFields.profile_card_color = attrs.profile_card_color?.toUpperCase() || null;
+  if (attrs.appearance_mode !== undefined) updateFields.appearance_mode = attrs.appearance_mode;
+  if (attrs.primary_theme !== undefined) updateFields.primary_theme = attrs.primary_theme;
+  if (attrs.custom_primary_color !== undefined) updateFields.custom_primary_color = attrs.custom_primary_color?.toUpperCase() || null;
+  if (attrs.home_relationship_card_filled !== undefined) updateFields.home_relationship_card_filled = attrs.home_relationship_card_filled;
 
   console.log('📝 Update fields to be applied:', updateFields);
 
