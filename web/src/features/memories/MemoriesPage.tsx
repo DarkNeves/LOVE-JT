@@ -1,5 +1,5 @@
-import { ArrowLeft, Bookmark, Download, Grid2X2, Heart, ImageOff, Images, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Bookmark, Download, Grid2X2, Heart, ImageOff, Images, MoreHorizontal, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
@@ -13,6 +13,7 @@ import type { CouplePost } from '../../types/domain';
 import { formatDateOnly } from '../../utils/date';
 import { postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { PartnerProfileSheet } from '../profile/PartnerProfileSheet';
 import { useMemories } from './useMemories';
 import { MemoryMediaLayout } from './MemoryMediaLayout';
 
@@ -54,16 +55,31 @@ function galleryPhotosForPosts(posts: CouplePost[]): GalleryPhoto[] {
     });
 }
 
-function MemoryCard({ post, authorName, authorPhoto, currentUserId, onOpen, onInteraction }: {
+function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterName, onOpen, onInteraction, onRequestDeletion, onRespondDeletion, onOpenAuthor }: {
   post: CouplePost;
   authorName: string;
   authorPhoto?: string | null;
   currentUserId?: string | null;
+  requesterName: string;
   onOpen: (photoIndex: number) => void;
   onInteraction: (postId: string, liked: boolean, favorited: boolean) => void;
+  onRequestDeletion: () => Promise<void>;
+  onRespondDeletion: (decision: 'approve' | 'reject') => Promise<void>;
+  onOpenAuthor?: () => void;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
   const [imageReady, setImageReady] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [deletionOpen, setDeletionOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: globalThis.PointerEvent) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menuOpen]);
   const createdAt = new Date(post.created_at);
   const formattedDate = post.moment_date
     ? formatDateOnly(post.moment_date, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -79,11 +95,13 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, onOpen, onIn
     <TapCard className="memory-card">
       <article>
         <header className="memory-card__header">
-          <Avatar src={authorPhoto} name={authorName} size="sm" />
-          <div>
+          <button className="memory-card__author" type="button" onClick={onOpenAuthor} disabled={!onOpenAuthor}>
+            <Avatar src={authorPhoto} name={authorName} size="sm" />
+          </button>
+          <button className="memory-card__author-copy" type="button" onClick={onOpenAuthor} disabled={!onOpenAuthor}>
             <strong>{authorName}</strong>
             <span>Compartilhado com seu amor</span>
-          </div>
+          </button>
           <time dateTime={post.moment_date ?? post.created_at}>{formattedDate}</time>
         </header>
         {post.display_aspect_ratio ? (
@@ -124,44 +142,73 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, onOpen, onIn
           </button>
         )}
         <div className="memory-card__footer">
-          <p className="memory-card__caption" title={post.caption}>{post.caption}</p>
+          <p className="memory-card__caption">{post.caption}</p>
           <div className="memory-card__interactions">
-            <span className="memory-card__like">
+            <div className="memory-card__actions-left">
+              <span className="memory-card__like">
+                <button
+                  type="button"
+                  className={isLiked ? 'is-active' : ''}
+                  aria-label={isLiked ? 'Remover curtida' : 'Curtir memória'}
+                  aria-pressed={isLiked}
+                  onClick={() => onInteraction(post.id, !isLiked, isFavorited)}
+                >
+                  <Heart size={20} fill={isLiked ? 'currentColor' : 'none'} />
+                </button>
+                <span aria-label={`${likeCount} curtida${likeCount === 1 ? '' : 's'}`}>{likeCount}</span>
+              </span>
               <button
                 type="button"
-                className={isLiked ? 'is-active' : ''}
-                aria-label={isLiked ? 'Remover curtida' : 'Curtir memória'}
-                aria-pressed={isLiked}
-                onClick={() => onInteraction(post.id, !isLiked, isFavorited)}
+                className={isFavorited ? 'is-active' : ''}
+                aria-label={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+                aria-pressed={isFavorited}
+                onClick={() => onInteraction(post.id, isLiked, !isFavorited)}
               >
-                <Heart size={20} fill={isLiked ? 'currentColor' : 'none'} />
+                <Bookmark size={20} fill={isFavorited ? 'currentColor' : 'none'} />
               </button>
-              <span aria-label={`${likeCount} curtida${likeCount === 1 ? '' : 's'}`}>{likeCount}</span>
-            </span>
-            <button
-              type="button"
-              className={isFavorited ? 'is-active' : ''}
-              aria-label={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-              aria-pressed={isFavorited}
-              onClick={() => onInteraction(post.id, isLiked, !isFavorited)}
-            >
-              <Bookmark size={20} fill={isFavorited ? 'currentColor' : 'none'} />
-            </button>
+            </div>
+            <div className="memory-card__menu" ref={menuRef}>
+              <button type="button" aria-label="Mais opções" aria-expanded={menuOpen} onClick={() => setMenuOpen((current) => !current)}>
+                <MoreHorizontal size={21} />
+              </button>
+              {menuOpen ? (
+                <div className="memory-card__menu-popover" role="menu">
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setDeletionOpen(true); }}>
+                    <Trash2 size={16} /> Apagar
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
+          {deletionOpen || post.delete_request?.status === 'pending' ? (
+            <div className="memory-card__delete">
+              <MemoryDeleteControls
+                post={post}
+                currentUserId={currentUserId}
+                requesterName={requesterName}
+                onRequest={onRequestDeletion}
+                onRespond={onRespondDeletion}
+                startConfirming={deletionOpen}
+                onDismiss={() => setDeletionOpen(false)}
+              />
+            </div>
+          ) : null}
         </div>
       </article>
     </TapCard>
   );
 }
 
-function MemoryDeleteControls({ post, currentUserId, requesterName, onRequest, onRespond }: {
+function MemoryDeleteControls({ post, currentUserId, requesterName, onRequest, onRespond, startConfirming = false, onDismiss }: {
   post: CouplePost;
   currentUserId?: string | null;
   requesterName: string;
   onRequest: () => Promise<void>;
   onRespond: (decision: 'approve' | 'reject') => Promise<void>;
+  startConfirming?: boolean;
+  onDismiss?: () => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState(startConfirming);
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = post.delete_request;
@@ -172,6 +219,7 @@ function MemoryDeleteControls({ post, currentUserId, requesterName, onRequest, o
     try {
       await action();
       setConfirming(false);
+      onDismiss?.();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível atualizar a solicitação.');
     } finally {
@@ -207,7 +255,7 @@ function MemoryDeleteControls({ post, currentUserId, requesterName, onRequest, o
         <p>A exclusão só acontecerá se a outra pessoa também aprovar.</p>
         {error ? <span role="alert">{error}</span> : null}
         <div>
-          <button type="button" disabled={isWorking} onClick={() => setConfirming(false)}>Cancelar</button>
+          <button type="button" disabled={isWorking} onClick={() => { setConfirming(false); onDismiss?.(); }}>Cancelar</button>
           <button className="is-destructive" type="button" disabled={isWorking} onClick={() => void run(onRequest)}>Enviar solicitação</button>
         </div>
       </div>
@@ -304,6 +352,7 @@ export function MemoriesPage() {
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'favorites'>('all');
   const [view, setView] = useState<'feed' | 'gallery'>('feed');
+  const [partnerProfileOpen, setPartnerProfileOpen] = useState(false);
 
   useEffect(() => {
     if (requestedId && memories.items.length) {
@@ -350,6 +399,13 @@ export function MemoriesPage() {
   const selectedPhotoIndex = activeViewerPhotos.findIndex((photo) => photo.id === selectedPhotoId);
   const selectedPhoto = selectedPhotoIndex >= 0 ? activeViewerPhotos[selectedPhotoIndex] : null;
   const selected = memories.items.find((post) => post.id === selectedPhoto?.postId) ?? null;
+  const filterControl = (
+    <div className={`memories-filter${filter === 'favorites' ? ' is-favorites' : ''}`} role="group" aria-label="Filtrar memórias">
+      <span className="memories-filter__indicator" aria-hidden="true" />
+      <button type="button" className={filter === 'all' ? 'is-active' : ''} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Todas</button>
+      <button type="button" className={filter === 'favorites' ? 'is-active' : ''} aria-pressed={filter === 'favorites'} onClick={() => setFilter('favorites')}>Favoritas</button>
+    </div>
+  );
 
   return (
     <PageTransition>
@@ -360,7 +416,10 @@ export function MemoriesPage() {
               <button className="gallery-back" type="button" onClick={() => { setSelectedPhotoId(null); setView('feed'); }}>
                 <ArrowLeft size={17} /> Memórias
               </button>
-              <PageHeader eyebrow="TODAS AS FOTOS" title="Galeria" />
+              <div className="gallery-heading-row">
+                <PageHeader eyebrow="TODAS AS FOTOS" title="Galeria" />
+                {filterControl}
+              </div>
             </>
           ) : (
             <PageHeader
@@ -373,18 +432,14 @@ export function MemoriesPage() {
               }
             />
           )}
-          <div className="memories-toolbar">
-            <div className={`memories-filter${filter === 'favorites' ? ' is-favorites' : ''}`} role="group" aria-label="Filtrar memórias">
-              <span className="memories-filter__indicator" aria-hidden="true" />
-              <button type="button" className={filter === 'all' ? 'is-active' : ''} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Todas</button>
-              <button type="button" className={filter === 'favorites' ? 'is-active' : ''} aria-pressed={filter === 'favorites'} onClick={() => setFilter('favorites')}>Favoritas</button>
-            </div>
-            {view === 'feed' ? (
+          {view === 'feed' ? (
+            <div className="memories-toolbar">
+              {filterControl}
               <button className="open-gallery-button" type="button" onClick={() => { setSelectedPhotoId(null); setFilter('all'); setView('gallery'); }}>
                 <Grid2X2 size={15} /> Abrir galeria
               </button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
 
           <div className={`memories-filter-content memories-filter-content--${filter}`}>
             {memories.status === 'loading' ? (
@@ -426,8 +481,12 @@ export function MemoriesPage() {
                       authorName={author.name}
                       authorPhoto={author.photo}
                       currentUserId={userId}
+                      requesterName={authors.get(post.delete_request?.requested_by)?.name ?? 'Seu amor'}
                       onOpen={(photoIndex) => setSelectedPhotoId(postMediaItems(post)[photoIndex]?.id ?? `${post.id}:primary`)}
                       onInteraction={(postId, liked, favorited) => void memories.setInteraction(postId, liked, favorited)}
+                      onRequestDeletion={() => memories.requestDeletion(post.id)}
+                      onRespondDeletion={(decision) => memories.respondToDeletion(post.delete_request!.id, decision)}
+                      onOpenAuthor={partner?.user_id === post.author_user_id ? () => setPartnerProfileOpen(true) : undefined}
                     />
                   );
                 })}
@@ -470,6 +529,7 @@ export function MemoriesPage() {
             />
           ) : null}
         />
+        <PartnerProfileSheet user={partner} isOpen={partnerProfileOpen} onClose={() => setPartnerProfileOpen(false)} />
       </div>
     </PageTransition>
   );

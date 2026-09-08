@@ -65,6 +65,10 @@ export async function updateUserProfile(attrs: {
   location_city?: string;
   location_country?: string;
   anniversary_date?: string;
+  profile_bio?: string | null;
+  profile_tagline?: string | null;
+  profile_card_style?: 'minimal' | 'romantic' | 'colorful';
+  profile_card_color?: string | null;
 }) {
   console.log('📝 Updating user profile with attrs:', attrs);
 
@@ -95,6 +99,11 @@ export async function updateUserProfile(attrs: {
   if (attrs.anniversary_date?.trim()) {
     updateFields.anniversary_date = attrs.anniversary_date.trim();
   }
+
+  if (attrs.profile_bio !== undefined) updateFields.profile_bio = attrs.profile_bio?.trim() || null;
+  if (attrs.profile_tagline !== undefined) updateFields.profile_tagline = attrs.profile_tagline?.trim() || null;
+  if (attrs.profile_card_style !== undefined) updateFields.profile_card_style = attrs.profile_card_style;
+  if (attrs.profile_card_color !== undefined) updateFields.profile_card_color = attrs.profile_card_color?.toUpperCase() || null;
 
   console.log('📝 Update fields to be applied:', updateFields);
 

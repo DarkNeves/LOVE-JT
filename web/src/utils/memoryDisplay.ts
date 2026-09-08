@@ -90,6 +90,7 @@ export function postMediaItems(post: CouplePost): MemoryMediaItem[] {
 export function memoryFramingStyle(post: CouplePost): CSSProperties {
   return {
     objectPosition: `${post.frame_position_x ?? 50}% ${post.frame_position_y ?? 50}%`,
-    transform: `scale(${post.frame_zoom ?? 1})`
+    transform: `scale(${post.frame_zoom ?? 1})`,
+    transformOrigin: `${post.frame_position_x ?? 50}% ${post.frame_position_y ?? 50}%`
   };
 }

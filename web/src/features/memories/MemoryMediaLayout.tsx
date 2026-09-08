@@ -8,7 +8,7 @@ import {
   memoryAspectRatioCss
 } from '../../utils/memoryDisplay';
 
-function MemoryMediaImage({ item, alt }: { item: MemoryMediaItem; alt: string }) {
+function MemoryMediaImage({ item, alt, onNaturalAspect }: { item: MemoryMediaItem; alt: string; onNaturalAspect?: (aspectRatio: number) => void }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const source = item.url.startsWith('blob:') ? item.url : getCloudinaryImageUrl(item.url);
   return (
@@ -21,9 +21,14 @@ function MemoryMediaImage({ item, alt }: { item: MemoryMediaItem; alt: string })
           alt={alt}
           loading="lazy"
           draggable={false}
-          style={{ objectPosition: `${item.x}% ${item.y}%`, transform: `scale(${item.zoom})` }}
+          style={{
+            objectPosition: `${item.x}% ${item.y}%`,
+            transform: `scale(${item.zoom})`,
+            transformOrigin: `${item.x}% ${item.y}%`
+          }}
           onLoad={(event) => {
             const image = event.currentTarget;
+            if (image.naturalWidth && image.naturalHeight) onNaturalAspect?.(image.naturalWidth / image.naturalHeight);
             const reveal = () => setStatus('ready');
             if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(reveal);
             else reveal();
@@ -41,7 +46,8 @@ export function MemoryMediaLayout({
   aspectRatio,
   alt,
   selectedId,
-  onSelect
+  onSelect,
+  onNaturalAspect
 }: {
   items: MemoryMediaItem[];
   layout: MemoryLayout;
@@ -49,6 +55,7 @@ export function MemoryMediaLayout({
   alt: string;
   selectedId?: string;
   onSelect?: (item: MemoryMediaItem, index: number) => void;
+  onNaturalAspect?: (aspectRatio: number, index: number) => void;
 }) {
   return (
     <div
@@ -56,7 +63,7 @@ export function MemoryMediaLayout({
       style={{ aspectRatio: memoryAspectRatioCss[aspectRatio] }}
     >
       {items.map((item, index) => {
-        const content = <MemoryMediaImage item={item} alt={`${alt}${items.length > 1 ? ` — foto ${index + 1}` : ''}`} />;
+        const content = <MemoryMediaImage item={item} alt={`${alt}${items.length > 1 ? ` — foto ${index + 1}` : ''}`} onNaturalAspect={(aspectRatio) => onNaturalAspect?.(aspectRatio, index)} />;
         return onSelect ? (
           <button
             key={item.id}

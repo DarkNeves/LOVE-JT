@@ -148,7 +148,19 @@ export async function updateProfile(
       location_city,
       location_country,
       anniversary_date,
+      profile_bio,
+      profile_tagline,
+      profile_card_style,
+      profile_card_color,
     } = req.body;
+
+    if ((profile_bio != null && profile_bio.trim().length > 240)
+      || (profile_tagline != null && profile_tagline.trim().length > 60)
+      || (profile_card_style !== undefined && !['minimal', 'romantic', 'colorful'].includes(profile_card_style))
+      || (profile_card_color != null && !/^#[0-9a-f]{6}$/i.test(profile_card_color))) {
+      res.status(400).json({ error: 'Invalid public profile-card personalization' });
+      return;
+    }
 
     const updated = await userService.updateUserProfile({
       user_id: userId,
@@ -161,6 +173,10 @@ export async function updateProfile(
       ...(location_city !== undefined && { location_city }),
       ...(location_country !== undefined && { location_country }),
       ...(anniversary_date !== undefined && { anniversary_date }),
+      ...(profile_bio !== undefined && { profile_bio }),
+      ...(profile_tagline !== undefined && { profile_tagline }),
+      ...(profile_card_style !== undefined && { profile_card_style }),
+      ...(profile_card_color !== undefined && { profile_card_color }),
     });
     res.status(200).json({ data: updated });
   } catch (err) {

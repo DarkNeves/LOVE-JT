@@ -3,13 +3,17 @@ import {
   CalendarHeart,
   Camera,
   Check,
+  ChevronDown,
   Clipboard,
   HeartHandshake,
   LogOut,
+  Monitor,
   MonitorDown,
+  Moon,
   Palette,
   RefreshCw,
   Save,
+  Sun,
   UserRound,
   UsersRound
 } from 'lucide-react';
@@ -22,12 +26,13 @@ import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
-import type { UpdateProfileInput } from '../../types/domain';
+import type { ProfileCardStyle, UpdateProfileInput } from '../../types/domain';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
 import { formatDateOnly, formatDateOnlyNumeric, localDateInputValue, parseDateOnly } from '../../utils/date';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { usePwaInstall } from '../pwa/PwaInstallProvider';
 import { useSupabaseAuth } from '../auth/SupabaseAuthProvider';
+import { PartnerProfileSheet, profileAge } from './PartnerProfileSheet';
 
 function birthdateDisplay(value?: string | null) {
   return formatDateOnlyNumeric(value) ?? '';
@@ -52,7 +57,19 @@ export function ProfilePage() {
     setResolvedUser,
     setResolvedRoom
   } = useSessionBootstrap();
-  const { isHomeCardFilled, presetId, setHomeCardFilled, setPreset, presets } = useLoveTheme();
+  const {
+    accent,
+    appearanceMode,
+    customColor,
+    isHomeCardFilled,
+    presetId,
+    resolvedAppearance,
+    setAppearanceMode,
+    setCustomColor,
+    setHomeCardFilled,
+    setPreset,
+    presets
+  } = useLoveTheme();
   const { canInstall, showIosInstructions, install } = usePwaInstall();
 
   const [name, setName] = useState(user?.username ?? '');
@@ -62,6 +79,7 @@ export function ProfilePage() {
   const [isEditing, setIsEditing] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingRelationship, setIsSavingRelationship] = useState(false);
+  const [isSavingProfileCard, setIsSavingProfileCard] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isPreparingLeave, setIsPreparingLeave] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
@@ -71,6 +89,12 @@ export function ProfilePage() {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [relationshipError, setRelationshipError] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<'birthdate' | 'relationship' | null>(null);
+  const [expandedSection, setExpandedSection] = useState<'personal' | 'relationship' | 'couple' | 'appearance' | null>(null);
+  const [partnerProfileOpen, setPartnerProfileOpen] = useState(false);
+  const [profileBio, setProfileBio] = useState(user?.profile_bio ?? '');
+  const [profileTagline, setProfileTagline] = useState(user?.profile_tagline ?? '');
+  const [profileCardStyle, setProfileCardStyle] = useState<ProfileCardStyle>(user?.profile_card_style ?? 'minimal');
+  const [profileCardColor, setProfileCardColor] = useState(user?.profile_card_color ?? '#7A3148');
 
   const previewUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => {
@@ -80,7 +104,11 @@ export function ProfilePage() {
   useEffect(() => {
     setName(user?.username ?? '');
     setBirthdate(birthdateDisplay(user?.birthdate));
-  }, [user?.birthdate, user?.username]);
+    setProfileBio(user?.profile_bio ?? '');
+    setProfileTagline(user?.profile_tagline ?? '');
+    setProfileCardStyle(user?.profile_card_style ?? 'minimal');
+    setProfileCardColor(user?.profile_card_color ?? '#7A3148');
+  }, [user?.birthdate, user?.profile_bio, user?.profile_card_color, user?.profile_card_style, user?.profile_tagline, user?.username]);
   useEffect(() => {
     setRelationshipDate(room?.relationship_start_date ?? '');
   }, [room?.relationship_start_date]);
@@ -96,6 +124,7 @@ export function ProfilePage() {
     setProfileError(null);
     setDatePicker(null);
     setIsEditing(false);
+    setExpandedSection(null);
   };
 
   const saveProfile = async (event: FormEvent) => {
@@ -124,6 +153,7 @@ export function ProfilePage() {
       setPhoto(null);
       setDatePicker(null);
       setIsEditing(false);
+      setExpandedSection(null);
     } catch (reason) {
       setProfileError(reason instanceof Error ? reason.message : 'Não foi possível atualizar seu perfil.');
     } finally {
@@ -143,6 +173,26 @@ export function ProfilePage() {
       setRelationshipError(reason instanceof Error ? reason.message : 'Não foi possível atualizar a data.');
     } finally {
       setIsSavingRelationship(false);
+    }
+  };
+
+  const saveProfileCard = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!userId) return;
+    setIsSavingProfileCard(true);
+    setProfileError(null);
+    try {
+      const updated = await users.update(userId, {
+        profile_bio: profileBio.trim() || null,
+        profile_tagline: profileTagline.trim() || null,
+        profile_card_style: profileCardStyle,
+        profile_card_color: profileCardColor
+      });
+      setResolvedUser(updated);
+    } catch (reason) {
+      setProfileError(reason instanceof Error ? reason.message : 'Não foi possível salvar seu card de perfil.');
+    } finally {
+      setIsSavingProfileCard(false);
     }
   };
 
@@ -216,6 +266,15 @@ export function ProfilePage() {
   const memberSince = user?.created_at
     ? new Date(user.created_at).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
     : null;
+  const formattedBirthdate = formatDateOnly(user?.birthdate, { day: 'numeric', month: 'long', year: 'numeric' });
+  const age = profileAge(user?.birthdate);
+  const appearanceLabel = appearanceMode === 'system' ? 'Sistema' : appearanceMode === 'dark' ? 'Escuro' : 'Claro';
+  const accentLabel = presetId === 'custom' ? 'Personalizada' : presets.find((preset) => preset.id === presetId)?.label ?? 'Vinho';
+
+  const toggleSection = (section: 'personal' | 'relationship' | 'couple' | 'appearance') => {
+    setExpandedSection((current) => current === section ? null : section);
+    setDatePicker(null);
+  };
 
   return (
     <PageTransition>
@@ -231,154 +290,212 @@ export function ProfilePage() {
           }
         />
 
-        <section className="profile-hero">
+        <section className="profile-presentation-card">
+          <span className="profile-presentation-card__glow" aria-hidden="true" />
           <Avatar src={previewUrl ?? user?.photo_url} name={user?.username} size="xl" />
-          <div>
+          <div className="profile-presentation-card__identity">
+            <span className="eyebrow">PERFIL PESSOAL</span>
             <h2>{user?.username ?? 'Seu perfil'}</h2>
+            <div className="profile-presentation-card__details">
+              {formattedBirthdate ? <span><CalendarDays />{formattedBirthdate}</span> : null}
+              {age !== null ? <span>{age} {age === 1 ? 'ano' : 'anos'}</span> : null}
+            </div>
             <p>{partner ? `Compartilhando este espaço com ${partner.username ?? 'seu amor'}` : 'Seu espaço no Love JT'}</p>
           </div>
-          {!isEditing ? <Button variant="secondary" onClick={() => setIsEditing(true)}>Editar</Button> : null}
+          <button
+            className="profile-presentation-card__edit"
+            type="button"
+            onClick={() => {
+              setIsEditing(true);
+              setExpandedSection('personal');
+            }}
+          >Editar</button>
         </section>
+        {profileError && !isEditing ? <p className="form-error profile-page__error" role="alert">{profileError}</p> : null}
 
-        <section className="profile-section">
-          <header><span><UserRound /></span><div><h2>Minhas informações</h2><p>Dados da sua conta Love JT.</p></div></header>
-          <form className="form-stack" onSubmit={saveProfile}>
-            {isEditing ? (
-              <div className="photo-field photo-field--profile">
-                <label className="button button--secondary photo-field__button">
-                  <Camera size={17} /><span>Trocar foto</span>
-                  <input type="file" accept="image/*" onChange={choosePhoto} />
-                </label>
-              </div>
-            ) : null}
-            <label className="field">
-              <span>Nome</span>
-              <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} disabled={!isEditing} required />
-            </label>
-            <div className="field">
-              <span>Data de nascimento</span>
-              <button
-                className="event-picker-trigger"
-                type="button"
-                aria-expanded={datePicker === 'birthdate'}
-                disabled={!isEditing}
-                onClick={() => setDatePicker('birthdate')}
-              >
-                <CalendarDays size={17} />
-                {birthdate || 'dd/mm/aaaa'}
-              </button>
-              {datePicker === 'birthdate' ? (
-                <div className="date-picker-field__panel">
-                  <LoveDatePicker
-                    value={birthdateStorage(birthdate) ?? ''}
-                    max={localDateInputValue(new Date())}
-                    title="Escolha sua data de nascimento"
-                    quickNavigation
-                    onChange={(value) => setBirthdate(birthdateDisplay(value))}
-                    onClose={() => setDatePicker(null)}
-                  />
-                </div>
-              ) : null}
-            </div>
-            <label className="field">
-              <span>E-mail</span>
-              <input value={user?.email ?? ''} disabled readOnly />
-            </label>
-            {photo && !cloudinary.isConfigured() ? <p className="form-warning">Configure o Cloudinary para enviar a nova foto.</p> : null}
-            {profileError ? <p className="form-error" role="alert">{profileError}</p> : null}
-            {isEditing ? (
-              <div className="form-actions">
-                <Button type="button" variant="ghost" onClick={cancelEditing} disabled={isSavingProfile}>Cancelar</Button>
-                <Button
-                  type="submit"
-                  icon={<Save size={17} />}
-                  isLoading={isSavingProfile}
-                  disabled={Boolean(photo && !cloudinary.isConfigured())}
-                >
-                  Salvar informações
-                </Button>
-              </div>
-            ) : null}
-          </form>
-        </section>
-
-        <section className="profile-section">
-          <header><span><CalendarHeart /></span><div><h2>Nosso relacionamento</h2><p>A data compartilhada que alimenta “Nosso tempo”.</p></div></header>
-          <form className="form-stack" onSubmit={saveRelationship}>
-            <div className="form-row form-row--save">
-              <div className="field">
-                <span>Início do relacionamento</span>
-                <button
-                  className="event-picker-trigger"
-                  type="button"
-                  aria-expanded={datePicker === 'relationship'}
-                  onClick={() => setDatePicker('relationship')}
-                >
-                  <CalendarDays size={17} />
-                  {formatDateOnlyNumeric(relationshipDate) ?? 'Escolher data'}
-                </button>
-              </div>
-              <Button type="submit" variant="secondary" isLoading={isSavingRelationship} disabled={relationshipDate === (room?.relationship_start_date ?? '')}>
-                Atualizar
-              </Button>
-            </div>
-            {datePicker === 'relationship' ? (
-              <div className="date-picker-field__panel">
-                <LoveDatePicker
-                  value={relationshipDate}
-                  max={localDateInputValue(new Date())}
-                  title="Escolha o início do relacionamento"
-                  onChange={setRelationshipDate}
-                  onClose={() => setDatePicker(null)}
-                />
-              </div>
-            ) : null}
-          </form>
-          {relationshipError ? <p className="form-error" role="alert">{relationshipError}</p> : null}
-        </section>
-
-        <section className="profile-section">
-          <header><span><UsersRound /></span><div><h2>Informações do casal</h2><p>O espaço compartilhado de vocês.</p></div></header>
-          <div className="couple-info-grid">
-            <div className="partner-card">
-              <Avatar src={partner?.photo_url} name={partner?.username} size="lg" />
-              <div><small>Conectado com</small><strong>{partner?.username ?? 'Seu amor'}</strong></div>
-              <span className="status-pill"><i /> Conectados</span>
-            </div>
-            <dl className="info-list">
-              <div><dt>Começaram em</dt><dd>{formatDateOnly(room?.relationship_start_date) ?? 'Ainda não informado'}</dd></div>
-              <div>
-                <dt>Código do espaço</dt>
-                <dd>
-                  <code>{room?.room_id ?? '—'}</code>
-                  {room?.room_id ? (
-                    <button type="button" onClick={() => void copyRoomCode()} aria-label="Copiar código do espaço">
-                      {copied ? <Check size={16} /> : <Clipboard size={16} />}
+        <section className={expandedSection === 'personal' ? 'profile-section profile-accordion is-expanded' : 'profile-section profile-accordion'}>
+          <button className="profile-accordion__trigger" type="button" aria-expanded={expandedSection === 'personal'} onClick={() => toggleSection('personal')}>
+            <span><UserRound /></span><div><h2>Minhas informações</h2><p>Dados pessoais e acesso à edição.</p></div><ChevronDown />
+          </button>
+          <div
+            className="profile-accordion__body"
+            aria-hidden={expandedSection !== 'personal'}
+            inert={expandedSection !== 'personal'}
+          >
+            <div className="profile-accordion__panel">
+              {isEditing ? (
+                <form className="form-stack" onSubmit={saveProfile}>
+                  <div className="photo-field photo-field--profile">
+                    <label className="button button--secondary photo-field__button">
+                      <Camera size={17} /><span>Trocar foto</span>
+                      <input type="file" accept="image/*" onChange={choosePhoto} />
+                    </label>
+                  </div>
+                  <label className="field">
+                    <span>Nome</span>
+                    <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required />
+                  </label>
+                  <div className="field">
+                    <span>Data de nascimento</span>
+                    <button className="event-picker-trigger" type="button" aria-expanded={datePicker === 'birthdate'} onClick={() => setDatePicker('birthdate')}>
+                      <CalendarDays size={17} />{birthdate || 'dd/mm/aaaa'}
                     </button>
-                  ) : null}
-                </dd>
-              </div>
-            </dl>
+                    {datePicker === 'birthdate' ? (
+                      <div className="date-picker-field__panel">
+                        <LoveDatePicker
+                          value={birthdateStorage(birthdate) ?? ''}
+                          max={localDateInputValue(new Date())}
+                          title="Escolha sua data de nascimento"
+                          quickNavigation
+                          onChange={(value) => setBirthdate(birthdateDisplay(value))}
+                          onClose={() => setDatePicker(null)}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                  <label className="field"><span>E-mail</span><input value={user?.email ?? ''} disabled readOnly /></label>
+                  {photo && !cloudinary.isConfigured() ? <p className="form-warning">Configure o Cloudinary para enviar a nova foto.</p> : null}
+                  {profileError ? <p className="form-error" role="alert">{profileError}</p> : null}
+                  <div className="form-actions">
+                    <Button type="button" variant="ghost" onClick={cancelEditing} disabled={isSavingProfile}>Cancelar</Button>
+                    <Button type="submit" icon={<Save size={17} />} isLoading={isSavingProfile} disabled={Boolean(photo && !cloudinary.isConfigured())}>Salvar informações</Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="profile-readonly-list">
+                  <div><span>Nome</span><strong>{user?.username ?? 'Não informado'}</strong></div>
+                  <div><span>Nascimento</span><strong>{formattedBirthdate ?? 'Não informado'}</strong></div>
+                  <div><span>E-mail</span><strong>{user?.email ?? 'Não informado'}</strong></div>
+                  <Button variant="secondary" onClick={() => setIsEditing(true)}>Editar informações</Button>
+                </div>
+              )}
+            </div>
           </div>
         </section>
 
-        <section className="profile-section">
-          <header><span><Palette /></span><div><h2>Personalização</h2><p>Escolha o tom que aparece neste dispositivo.</p></div></header>
-          <div className="accent-picker" role="radiogroup" aria-label="Cor de destaque">
-            {presets.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                role="radio"
-                aria-checked={presetId === preset.id}
-                className={presetId === preset.id ? 'is-selected' : ''}
-                onClick={() => setPreset(preset.id)}
-              >
-                <span style={{ backgroundColor: preset.colors.primary }}><Check /></span>
-                {preset.label}
-              </button>
-            ))}
+        <section className={expandedSection === 'relationship' ? 'profile-section profile-accordion is-expanded' : 'profile-section profile-accordion'}>
+          <button className="profile-accordion__trigger" type="button" aria-expanded={expandedSection === 'relationship'} onClick={() => toggleSection('relationship')}>
+            <span><CalendarHeart /></span><div><h2>Nosso relacionamento</h2><p>A data que alimenta “Nosso tempo”.</p></div><ChevronDown />
+          </button>
+          <div
+            className="profile-accordion__body"
+            aria-hidden={expandedSection !== 'relationship'}
+            inert={expandedSection !== 'relationship'}
+          >
+            <div className="profile-accordion__panel">
+              <form className="form-stack" onSubmit={saveRelationship}>
+                <div className="form-row form-row--save">
+                  <div className="field">
+                    <span>Início do relacionamento</span>
+                    <button className="event-picker-trigger" type="button" aria-expanded={datePicker === 'relationship'} onClick={() => setDatePicker('relationship')}>
+                      <CalendarDays size={17} />{formatDateOnlyNumeric(relationshipDate) ?? 'Escolher data'}
+                    </button>
+                  </div>
+                  <Button type="submit" variant="secondary" isLoading={isSavingRelationship} disabled={relationshipDate === (room?.relationship_start_date ?? '')}>Atualizar</Button>
+                </div>
+                {datePicker === 'relationship' ? (
+                  <div className="date-picker-field__panel">
+                    <LoveDatePicker value={relationshipDate} max={localDateInputValue(new Date())} title="Escolha o início do relacionamento" onChange={setRelationshipDate} onClose={() => setDatePicker(null)} />
+                  </div>
+                ) : null}
+              </form>
+              {relationshipError ? <p className="form-error" role="alert">{relationshipError}</p> : null}
+            </div>
           </div>
+        </section>
+
+        <section className={expandedSection === 'couple' ? 'profile-section profile-accordion is-expanded' : 'profile-section profile-accordion'}>
+          <button className="profile-accordion__trigger" type="button" aria-expanded={expandedSection === 'couple'} onClick={() => toggleSection('couple')}>
+            <span><UsersRound /></span><div><h2>Informações do casal</h2><p>O espaço compartilhado de vocês.</p></div><ChevronDown />
+          </button>
+          <div
+            className="profile-accordion__body"
+            aria-hidden={expandedSection !== 'couple'}
+            inert={expandedSection !== 'couple'}
+          >
+            <div className="profile-accordion__panel">
+              <div className="couple-info-grid">
+                <button className="partner-card" type="button" onClick={() => setPartnerProfileOpen(true)}>
+                  <Avatar src={partner?.photo_url} name={partner?.username} size="lg" />
+                  <div><small>Conectado com</small><strong>{partner?.username ?? 'Seu amor'}</strong></div>
+                  <span className="status-pill"><i /> Conectados</span>
+                </button>
+                <dl className="info-list">
+                  <div><dt>Começaram em</dt><dd>{formatDateOnly(room?.relationship_start_date) ?? 'Ainda não informado'}</dd></div>
+                  <div>
+                    <dt>Código do espaço</dt>
+                    <dd>
+                      <code>{room?.room_id ?? '—'}</code>
+                      {room?.room_id ? (
+                        <button type="button" onClick={() => void copyRoomCode()} aria-label="Copiar código do espaço">{copied ? <Check size={16} /> : <Clipboard size={16} />}</button>
+                      ) : null}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className={expandedSection === 'appearance' ? 'profile-section profile-accordion appearance-section is-expanded' : 'profile-section profile-accordion appearance-section'}>
+          <button className="profile-accordion__trigger" type="button" aria-expanded={expandedSection === 'appearance'} onClick={() => toggleSection('appearance')}>
+            <span><Palette /></span><div><h2>Aparência</h2><p>{appearanceLabel} • {accentLabel}</p></div><ChevronDown />
+          </button>
+          <div className="profile-accordion__body" aria-hidden={expandedSection !== 'appearance'} inert={expandedSection !== 'appearance'}>
+            <div className="profile-accordion__panel">
+          <div className="appearance-group">
+            <p className="appearance-group__label">APARÊNCIA</p>
+            <div className="appearance-mode-picker" role="radiogroup" aria-label="Aparência do aplicativo">
+              <button type="button" role="radio" aria-checked={appearanceMode === 'light'} className={appearanceMode === 'light' ? 'is-selected' : ''} onClick={() => setAppearanceMode('light')}>
+                <Sun size={17} /><span>Claro</span>
+              </button>
+              <button type="button" role="radio" aria-checked={appearanceMode === 'dark'} className={appearanceMode === 'dark' ? 'is-selected' : ''} onClick={() => setAppearanceMode('dark')}>
+                <Moon size={17} /><span>Escuro</span>
+              </button>
+              <button type="button" role="radio" aria-checked={appearanceMode === 'system'} className={appearanceMode === 'system' ? 'is-selected' : ''} onClick={() => setAppearanceMode('system')}>
+                <Monitor size={17} /><span>Sistema</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="appearance-group">
+            <p className="appearance-group__label">COR PRINCIPAL</p>
+            <div className="accent-picker" role="radiogroup" aria-label="Cor principal">
+              {presets.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={presetId === preset.id}
+                  className={presetId === preset.id ? 'is-selected' : ''}
+                  onClick={() => setPreset(preset.id)}
+                >
+                  <span style={{ backgroundColor: preset.colors.primary }}><Check /></span>
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <label className={presetId === 'custom' ? 'custom-color is-selected' : 'custom-color'}>
+              <span className="custom-color__swatch" style={{ backgroundColor: accent.primary, color: accent.onPrimary }}>
+                {presetId === 'custom' ? <Check /> : null}
+              </span>
+              <span><strong>Cor personalizada</strong><small>Escolha uma cor; o contraste é ajustado automaticamente.</small></span>
+              <input type="color" value={customColor} onChange={(event) => setCustomColor(event.target.value)} aria-label="Escolher cor principal personalizada" />
+            </label>
+          </div>
+
+          <div className="appearance-group">
+            <p className="appearance-group__label">PREVIEW</p>
+            <div className="appearance-preview" aria-label={`Prévia no modo ${resolvedAppearance === 'dark' ? 'escuro' : 'claro'}`}>
+              <div className="appearance-preview__topline"><i /><i /><i /></div>
+              <div className="appearance-preview__content">
+                <span><HeartHandshake /></span>
+                <div><strong>Nosso cantinho</strong><small>{resolvedAppearance === 'dark' ? 'Modo escuro' : 'Modo claro'} · cor aplicada ao vivo</small></div>
+                <span className="appearance-preview__action">Abrir</span>
+              </div>
+            </div>
+          </div>
+
           <div className="personalization-option">
             <div>
               <strong>Card do início preenchido</strong>
@@ -394,6 +511,37 @@ export function ProfilePage() {
             >
               <span aria-hidden="true" />
             </button>
+          </div>
+
+          <form className="profile-card-settings form-stack" onSubmit={saveProfileCard}>
+            <div>
+              <span className="appearance-group__label">MEU CARD DE PERFIL</span>
+              <p>Defina como seu perfil aparece para seu amor.</p>
+            </div>
+            <label className="field">
+              <span>Frase curta (opcional)</span>
+              <input value={profileTagline} onChange={(event) => setProfileTagline(event.target.value)} maxLength={60} placeholder="Um apelido ou frase especial" />
+            </label>
+            <label className="field">
+              <span>Biografia</span>
+              <textarea value={profileBio} onChange={(event) => setProfileBio(event.target.value)} maxLength={240} rows={3} placeholder="Conte um pouquinho sobre você" />
+              <small className="character-count">{profileBio.length}/240</small>
+            </label>
+            <fieldset className="profile-card-style-picker">
+              <legend>Estilo visual</legend>
+              {(['minimal', 'romantic', 'colorful'] as const).map((style) => (
+                <button key={style} type="button" className={profileCardStyle === style ? 'is-selected' : ''} onClick={() => setProfileCardStyle(style)}>
+                  {style === 'minimal' ? 'Minimalista' : style === 'romantic' ? 'Romântico' : 'Colorido'}
+                </button>
+              ))}
+            </fieldset>
+            <label className="profile-card-color-field">
+              <span><strong>Cor do card</strong><small>Base do gradiente personalizado</small></span>
+              <input type="color" value={profileCardColor} onChange={(event) => setProfileCardColor(event.target.value)} />
+            </label>
+            <Button type="submit" variant="secondary" isLoading={isSavingProfileCard}>Salvar meu card</Button>
+          </form>
+            </div>
           </div>
         </section>
 
@@ -444,6 +592,7 @@ export function ProfilePage() {
         >
           <p className="modal-warning">Confirme apenas se você realmente quer desconectar sua conta deste casal.</p>
         </Modal>
+        <PartnerProfileSheet user={partner} isOpen={partnerProfileOpen} onClose={() => setPartnerProfileOpen(false)} />
       </div>
     </PageTransition>
   );

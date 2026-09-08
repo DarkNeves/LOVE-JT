@@ -10,6 +10,7 @@ html {
   min-height: 100%;
   background: var(--background);
   scroll-behavior: smooth;
+  transition: background-color 150ms ease;
 }
 
 body {
@@ -21,8 +22,9 @@ body {
   color: var(--text);
   background:
     radial-gradient(circle at 8% -4%, color-mix(in srgb, var(--color-primary-soft) 72%, transparent), transparent 31rem),
-    radial-gradient(circle at 96% 22%, rgba(240, 208, 214, 0.25), transparent 27rem),
+    radial-gradient(circle at 96% 22%, var(--body-ambient), transparent 27rem),
     var(--background);
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 body,
@@ -90,6 +92,23 @@ ul {
   max-width: 100%;
   min-height: 100vh;
   min-height: 100dvh;
+}
+
+.app-shell__content,
+.app-tab-swipe__preview,
+.app-tab-swipe__handoff,
+.home-section,
+.memory-card,
+.calendar-month,
+.agenda-list-section,
+.profile-hero,
+.profile-presentation-card,
+.profile-section,
+.note-editor__paper,
+.auth-card,
+.onboarding-card,
+.modal-card {
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 .eyebrow {

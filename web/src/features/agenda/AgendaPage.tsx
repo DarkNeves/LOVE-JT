@@ -1,4 +1,4 @@
-import { BellOff, BellRing, CalendarDays, Check, ChevronRight, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { BellOff, BellRing, CalendarDays, ChevronRight, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
@@ -187,9 +187,7 @@ export function AgendaPage() {
               </Button>
             </div>
           </section>
-        ) : reminders.status === 'subscribed' ? (
-          <p className="agenda-reminder-active" role="status"><Check size={15} /> Lembretes da Agenda ativos neste dispositivo</p>
-        ) : reminders.status === 'denied' ? (
+        ) : reminders.status === 'subscribed' ? null : reminders.status === 'denied' ? (
           <section className="agenda-reminder-prompt is-blocked" aria-labelledby="agenda-reminder-blocked-title">
             <span aria-hidden="true"><BellOff /></span>
             <div>

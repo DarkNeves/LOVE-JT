@@ -4,6 +4,7 @@ import {
   type FormEvent,
   type PointerEvent,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState
 } from 'react';
@@ -12,6 +13,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
 import { LoveDatePicker } from '../../components/common/LoveDatePicker';
+import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
@@ -40,6 +42,26 @@ interface DraftPhoto extends MemoryMediaItem {
   previewUrl: string;
 }
 
+interface GesturePoint {
+  x: number;
+  y: number;
+}
+
+type FramingGesture = {
+  type: 'pan';
+  pointerId: number;
+  startPoint: GesturePoint;
+  startFraming: MemoryFraming;
+} | {
+  type: 'pinch';
+  pointerIds: [number, number];
+  startCenter: GesturePoint;
+  startDistance: number;
+  startFraming: MemoryFraming;
+  startTranslation: GesturePoint;
+  focalPoint: GesturePoint;
+};
+
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
@@ -51,31 +73,36 @@ function FramingPreview({
   disabled,
   onChange,
   onRemove,
-  onNaturalAspect
+  onNaturalAspect,
+  interactive = true
 }: {
   previewUrl: string;
   format: MemoryAspectRatio;
   framing: MemoryFraming;
   disabled: boolean;
   onChange: (framing: MemoryFraming) => void;
-  onRemove: () => void;
+  onRemove?: () => void;
   onNaturalAspect: (aspectRatio: number) => void;
+  interactive?: boolean;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
-  const zoomInputRef = useRef<HTMLInputElement>(null);
   const animationFrameRef = useRef(0);
   const settleTimeoutRef = useRef(0);
   const framingRef = useRef(framing);
   const metricsRef = useRef({ frameWidth: 0, frameHeight: 0, imageWidth: 0, imageHeight: 0 });
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    startFraming: MemoryFraming;
-    pixelsPerXPercent: number;
-    pixelsPerYPercent: number;
-  } | null>(null);
+  const pointersRef = useRef(new Map<number, GesturePoint>());
+  const gestureRef = useRef<FramingGesture | null>(null);
+
+  const translationFor = (current: MemoryFraming) => {
+    const metrics = metricsRef.current;
+    const maxX = Math.max(0, (metrics.imageWidth * current.zoom - metrics.frameWidth) / 2);
+    const maxY = Math.max(0, (metrics.imageHeight * current.zoom - metrics.frameHeight) / 2);
+    return {
+      x: ((50 - current.x) / 50) * maxX,
+      y: ((50 - current.y) / 50) * maxY
+    };
+  };
 
   const paint = (next: MemoryFraming, settle = false) => {
     framingRef.current = next;
@@ -86,8 +113,8 @@ function FramingPreview({
       if (!imageRef.current) return;
       const current = framingRef.current;
       imageRef.current.style.objectPosition = `${current.x}% ${current.y}%`;
+      imageRef.current.style.transformOrigin = `${current.x}% ${current.y}%`;
       imageRef.current.style.transform = `scale(${current.zoom})`;
-      if (zoomInputRef.current) zoomInputRef.current.value = String(current.zoom);
     });
   };
 
@@ -104,14 +131,82 @@ function FramingPreview({
     paint(framingRef.current);
   };
 
-  const rubberBand = (value: number) => {
-    if (value < 0) return -Math.min(12, Math.abs(value) * 0.18);
-    if (value > 100) return 100 + Math.min(12, (value - 100) * 0.18);
-    return value;
+  const pointDistance = (first: GesturePoint, second: GesturePoint) => (
+    Math.hypot(second.x - first.x, second.y - first.y)
+  );
+
+  const pointCenter = (first: GesturePoint, second: GesturePoint): GesturePoint => ({
+    x: (first.x + second.x) / 2,
+    y: (first.y + second.y) / 2
+  });
+
+  const startPan = (pointerId: number, point: GesturePoint) => {
+    gestureRef.current = {
+      type: 'pan',
+      pointerId,
+      startPoint: point,
+      startFraming: framingRef.current
+    };
   };
 
-  useEffect(() => {
-    paint(framing);
+  const startPinch = () => {
+    const pointers = [...pointersRef.current.entries()].slice(0, 2);
+    if (pointers.length < 2) return;
+    const [[firstId, first], [secondId, second]] = pointers;
+    const frame = frameRef.current;
+    if (!frame) return;
+    const bounds = frame.getBoundingClientRect();
+    const startCenter = pointCenter(first, second);
+    gestureRef.current = {
+      type: 'pinch',
+      pointerIds: [firstId, secondId],
+      startCenter,
+      startDistance: Math.max(1, pointDistance(first, second)),
+      startFraming: framingRef.current,
+      startTranslation: translationFor(framingRef.current),
+      focalPoint: {
+        x: startCenter.x - (bounds.left + bounds.width / 2),
+        y: startCenter.y - (bounds.top + bounds.height / 2)
+      }
+    };
+  };
+
+  const framingFromTranslation = (translation: GesturePoint, zoom: number): MemoryFraming => {
+    const metrics = metricsRef.current;
+    const maxX = Math.max(0, (metrics.imageWidth * zoom - metrics.frameWidth) / 2);
+    const maxY = Math.max(0, (metrics.imageHeight * zoom - metrics.frameHeight) / 2);
+    return {
+      x: maxX > 0 ? clamp(50 - (translation.x / maxX) * 50, 0, 100) : 50,
+      y: maxY > 0 ? clamp(50 - (translation.y / maxY) * 50, 0, 100) : 50,
+      zoom
+    };
+  };
+
+  const settleAndCommit = () => {
+    const current = framingRef.current;
+    const settled = {
+      x: clamp(current.x, 0, 100),
+      y: clamp(current.y, 0, 100),
+      zoom: clamp(current.zoom, 1, 3)
+    };
+    const needsSettle = settled.x !== current.x || settled.y !== current.y || settled.zoom !== current.zoom;
+    paint(settled, needsSettle);
+    if (needsSettle) {
+      if (settleTimeoutRef.current) window.clearTimeout(settleTimeoutRef.current);
+      settleTimeoutRef.current = window.setTimeout(() => {
+        settleTimeoutRef.current = 0;
+        imageRef.current?.classList.remove('is-settling');
+      }, 180);
+    }
+    onChange(settled);
+  };
+
+  useLayoutEffect(() => {
+    framingRef.current = framing;
+    if (!imageRef.current) return;
+    imageRef.current.style.objectPosition = `${framing.x}% ${framing.y}%`;
+    imageRef.current.style.transformOrigin = `${framing.x}% ${framing.y}%`;
+    imageRef.current.style.transform = `scale(${framing.zoom})`;
   }, [framing]);
 
   useEffect(() => {
@@ -128,32 +223,34 @@ function FramingPreview({
     if (settleTimeoutRef.current) window.clearTimeout(settleTimeoutRef.current);
   }, []);
 
-  const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (dragRef.current?.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    event.currentTarget.classList.remove('is-dragging');
-    const current = framingRef.current;
-    const settled = { ...current, x: clamp(current.x, 0, 100), y: clamp(current.y, 0, 100) };
-    const needsSettle = settled.x !== current.x || settled.y !== current.y;
-    paint(settled, needsSettle);
-    if (needsSettle) {
-      if (settleTimeoutRef.current) window.clearTimeout(settleTimeoutRef.current);
-      settleTimeoutRef.current = window.setTimeout(() => {
-        settleTimeoutRef.current = 0;
-        imageRef.current?.classList.remove('is-settling');
-      }, 180);
+  const finishPointer = (event: PointerEvent<HTMLDivElement>) => {
+    if (!pointersRef.current.has(event.pointerId)) return;
+    pointersRef.current.delete(event.pointerId);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    onChange(settled);
+    if (pointersRef.current.size >= 2) {
+      startPinch();
+      return;
+    }
+    const remaining = [...pointersRef.current.entries()][0];
+    if (remaining) {
+      startPan(remaining[0], remaining[1]);
+      return;
+    }
+    gestureRef.current = null;
+    event.currentTarget.classList.remove('is-interacting');
+    settleAndCommit();
   };
 
   return (
     <div className="memory-framing">
       <div
         ref={frameRef}
-        className="photo-composer has-photo"
+        className={`photo-composer has-photo${interactive ? '' : ' is-preview'}`}
         style={{ aspectRatio: memoryAspectRatioCss[format] }}
         onPointerDown={(event) => {
-          if (disabled || event.button !== 0) return;
+          if (!interactive || disabled || (event.pointerType === 'mouse' && event.button !== 0)) return;
           measureImage();
           if (settleTimeoutRef.current) {
             window.clearTimeout(settleTimeoutRef.current);
@@ -161,35 +258,62 @@ function FramingPreview({
           }
           imageRef.current?.classList.remove('is-settling');
           event.currentTarget.setPointerCapture(event.pointerId);
-          event.currentTarget.classList.add('is-dragging');
-          const metrics = metricsRef.current;
-          const startFraming = framingRef.current;
-          dragRef.current = {
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            startFraming,
-            pixelsPerXPercent: ((metrics.imageWidth - metrics.frameWidth) * startFraming.zoom) / 100,
-            pixelsPerYPercent: ((metrics.imageHeight - metrics.frameHeight) * startFraming.zoom) / 100
-          };
+          event.currentTarget.classList.add('is-interacting');
+          const point = { x: event.clientX, y: event.clientY };
+          pointersRef.current.set(event.pointerId, point);
+          if (pointersRef.current.size === 1) startPan(event.pointerId, point);
+          else if (pointersRef.current.size === 2) startPinch();
         }}
         onPointerMove={(event) => {
-          const drag = dragRef.current;
-          if (!drag || drag.pointerId !== event.pointerId) return;
-          const deltaX = event.clientX - drag.startX;
-          const deltaY = event.clientY - drag.startY;
-          paint({
-            ...drag.startFraming,
-            x: drag.pixelsPerXPercent > 0
-              ? rubberBand(drag.startFraming.x - deltaX / drag.pixelsPerXPercent)
-              : drag.startFraming.x,
-            y: drag.pixelsPerYPercent > 0
-              ? rubberBand(drag.startFraming.y - deltaY / drag.pixelsPerYPercent)
-              : drag.startFraming.y
-          });
+          if (!pointersRef.current.has(event.pointerId)) return;
+          event.preventDefault();
+          pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          const gesture = gestureRef.current;
+          if (!gesture) return;
+
+          if (gesture.type === 'pan' && gesture.pointerId === event.pointerId) {
+            const metrics = metricsRef.current;
+            const maxX = Math.max(0, (metrics.imageWidth * gesture.startFraming.zoom - metrics.frameWidth) / 2);
+            const maxY = Math.max(0, (metrics.imageHeight * gesture.startFraming.zoom - metrics.frameHeight) / 2);
+            const pixelsPerXPercent = (maxX * 2) / 100;
+            const pixelsPerYPercent = (maxY * 2) / 100;
+            paint({
+              ...gesture.startFraming,
+              x: pixelsPerXPercent > 0
+                ? clamp(gesture.startFraming.x - (event.clientX - gesture.startPoint.x) / pixelsPerXPercent, 0, 100)
+                : 50,
+              y: pixelsPerYPercent > 0
+                ? clamp(gesture.startFraming.y - (event.clientY - gesture.startPoint.y) / pixelsPerYPercent, 0, 100)
+                : 50
+            });
+            return;
+          }
+
+          if (gesture.type === 'pinch') {
+            const first = pointersRef.current.get(gesture.pointerIds[0]);
+            const second = pointersRef.current.get(gesture.pointerIds[1]);
+            if (!first || !second) return;
+            const center = pointCenter(first, second);
+            const zoom = clamp(
+              gesture.startFraming.zoom * (pointDistance(first, second) / gesture.startDistance),
+              1,
+              3
+            );
+            const zoomRatio = zoom / gesture.startFraming.zoom;
+            const translation = {
+              x: gesture.focalPoint.x
+                - (gesture.focalPoint.x - gesture.startTranslation.x) * zoomRatio
+                + center.x - gesture.startCenter.x,
+              y: gesture.focalPoint.y
+                - (gesture.focalPoint.y - gesture.startTranslation.y) * zoomRatio
+                + center.y - gesture.startCenter.y
+            };
+            paint(framingFromTranslation(translation, zoom));
+          }
         }}
-        onPointerUp={finishDrag}
-        onPointerCancel={finishDrag}
+        onPointerUp={finishPointer}
+        onPointerCancel={finishPointer}
+        onLostPointerCapture={finishPointer}
       >
         <img
           ref={imageRef}
@@ -203,49 +327,40 @@ function FramingPreview({
               onNaturalAspect(image.naturalWidth / image.naturalHeight);
             }
           }}
-          style={{
-            objectPosition: `${framing.x}% ${framing.y}%`,
-            transform: `scale(${framing.zoom})`
-          }}
         />
-        <span className="memory-framing__hint">Arraste para enquadrar</span>
-        <button
-          type="button"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={onRemove}
-          aria-label="Remover foto"
-          disabled={disabled}
-        >
-          <X size={18} />
-        </button>
-      </div>
-      <div className="memory-framing__controls">
-        <label>
-          <span>Zoom</span>
-          <input
-            ref={zoomInputRef}
-            type="range"
-            min="1"
-            max="3"
-            step="0.05"
-            defaultValue={framing.zoom}
+        {interactive ? <span className="memory-framing__hint">Arraste · use dois dedos para ampliar</span> : null}
+        {onRemove ? (
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={onRemove}
+            aria-label="Remover foto"
             disabled={disabled}
-            onInput={(event) => paint({ ...framingRef.current, zoom: Number(event.currentTarget.value) })}
-            onPointerUp={() => onChange(framingRef.current)}
-            onPointerCancel={() => onChange(framingRef.current)}
-            onKeyUp={() => onChange(framingRef.current)}
-            onBlur={() => onChange(framingRef.current)}
-          />
-        </label>
+          >
+            <X size={18} />
+          </button>
+        ) : null}
+      </div>
+      {interactive ? <div className="memory-framing__controls">
+        <span>Mova com um dedo e amplie com dois.</span>
         <button
           type="button"
-          onClick={() => onChange({ x: 50, y: 50, zoom: 1 })}
+          onClick={() => {
+            const reset = { x: 50, y: 50, zoom: 1 };
+            paint(reset, true);
+            if (settleTimeoutRef.current) window.clearTimeout(settleTimeoutRef.current);
+            settleTimeoutRef.current = window.setTimeout(() => {
+              settleTimeoutRef.current = 0;
+              imageRef.current?.classList.remove('is-settling');
+            }, 180);
+            onChange(reset);
+          }}
           disabled={disabled}
           aria-label="Redefinir enquadramento"
         >
           <RotateCcw size={15} />
         </button>
-      </div>
+      </div> : null}
     </div>
   );
 }
@@ -325,6 +440,8 @@ export function MemoryComposerPage() {
   const [caption, setCaption] = useState('');
   const [photos, setPhotos] = useState<DraftPhoto[]>([]);
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
+  const [editingPhotoId, setEditingPhotoId] = useState<string | null>(null);
+  const [editingFraming, setEditingFraming] = useState<MemoryFraming | null>(null);
   const [format, setFormat] = useState<MemoryAspectRatio>('1:1');
   const [layout, setLayout] = useState<MemoryLayout>('single');
   const [momentDate, setMomentDate] = useState(today);
@@ -339,6 +456,7 @@ export function MemoryComposerPage() {
   const photosRef = useRef<DraftPhoto[]>([]);
   const isPublishing = ['preparing', 'uploading', 'saving', 'success'].includes(publishingStage);
   const selectedPhoto = photos.find((photo) => photo.id === selectedPhotoId) ?? photos[0] ?? null;
+  const editingPhoto = photos.find((photo) => photo.id === editingPhotoId) ?? null;
   const layoutOptions = compatibleMemoryLayouts(photos.length);
   const resolvedLayout = layoutOptions.some((option) => option.id === layout)
     ? layout
@@ -401,6 +519,21 @@ export function MemoryComposerPage() {
 
   const updateFraming = (photoId: string, framing: MemoryFraming) => {
     setPhotos((current) => current.map((photo) => photo.id === photoId ? { ...photo, ...framing } : photo));
+  };
+
+  const openPhotoEditor = (photo: DraftPhoto) => {
+    setEditingPhotoId(photo.id);
+    setEditingFraming({ x: photo.x, y: photo.y, zoom: photo.zoom });
+  };
+
+  const closePhotoEditor = () => {
+    setEditingPhotoId(null);
+    setEditingFraming(null);
+  };
+
+  const savePhotoFraming = () => {
+    if (editingPhoto && editingFraming) updateFraming(editingPhoto.id, editingFraming);
+    closePhotoEditor();
   };
 
   const removePhoto = (photoId: string) => {
@@ -526,10 +659,14 @@ export function MemoryComposerPage() {
                 disabled={isPublishing}
                 onChange={(framing) => updateFraming(selectedPhoto.id, framing)}
                 onRemove={() => removePhoto(selectedPhoto.id)}
+                interactive={false}
                 onNaturalAspect={(aspectRatio) => {
                   if (!formatTouchedRef.current) setFormat(closestMemoryAspectRatio(aspectRatio));
                 }}
               />
+              <div className="memory-preview-actions">
+                <Button type="button" variant="secondary" icon={<Camera size={16} />} onClick={() => openPhotoEditor(selectedPhoto)}>Editar foto</Button>
+              </div>
             </div>
           ) : photos.length > 1 && selectedPhoto ? (
             <div className="memory-gallery-editor">
@@ -557,13 +694,16 @@ export function MemoryComposerPage() {
                   alt="Prévia da memória"
                   selectedId={selectedPhoto?.id}
                   onSelect={(photo) => setSelectedPhotoId(photo.id)}
+                  onNaturalAspect={(aspectRatio, index) => {
+                    if (index === 0 && !formatTouchedRef.current) setFormat(closestMemoryAspectRatio(aspectRatio));
+                  }}
                 />
               </div>
 
               <div className="memory-photo-strip" aria-label="Fotos selecionadas">
                 {photos.map((photo, index) => (
                   <div key={photo.id} className={selectedPhoto?.id === photo.id ? 'is-selected' : ''}>
-                    <button type="button" onClick={() => setSelectedPhotoId(photo.id)} aria-label={`Editar foto ${index + 1}`}>
+                    <button type="button" onClick={() => setSelectedPhotoId(photo.id)} aria-label={`Selecionar foto ${index + 1}`}>
                       <img src={photo.previewUrl} alt="" draggable={false} />
                       <span>{index + 1}</span>
                     </button>
@@ -575,22 +715,10 @@ export function MemoryComposerPage() {
                 ))}
               </div>
 
-              <div className="memory-gallery-editor__framing">
-                <strong>Enquadrar foto {selectedPhoto.order + 1}</strong>
-                <FramingPreview
-                  key={selectedPhoto.id}
-                  previewUrl={selectedPhoto.previewUrl}
-                  format={format}
-                  framing={selectedPhoto}
-                  disabled={isPublishing}
-                  onChange={(framing) => updateFraming(selectedPhoto.id, framing)}
-                  onRemove={() => removePhoto(selectedPhoto.id)}
-                  onNaturalAspect={(aspectRatio) => {
-                    if (selectedPhoto.order === 0 && !formatTouchedRef.current) {
-                      setFormat(closestMemoryAspectRatio(aspectRatio));
-                    }
-                  }}
-                />
+              <div className="memory-preview-actions">
+                <span>Foto {selectedPhoto.order + 1} selecionada</span>
+                <Button type="button" variant="secondary" icon={<Camera size={16} />} onClick={() => openPhotoEditor(selectedPhoto)}>Editar foto</Button>
+                <Button type="button" variant="ghost" onClick={() => removePhoto(selectedPhoto.id)}>Remover</Button>
               </div>
             </div>
           ) : (
@@ -677,6 +805,32 @@ export function MemoryComposerPage() {
             Publicar memória
           </Button>
         </form>
+
+        <Modal
+          isOpen={Boolean(editingPhoto && editingFraming)}
+          onClose={closePhotoEditor}
+          title="Editar foto"
+          description="Mova com um dedo e use dois dedos para ampliar."
+          size="lg"
+          footer={(
+            <>
+              <Button variant="ghost" onClick={closePhotoEditor}>Cancelar</Button>
+              <Button onClick={savePhotoFraming}>Salvar</Button>
+            </>
+          )}
+        >
+          {editingPhoto && editingFraming ? (
+            <FramingPreview
+              key={editingPhoto.id}
+              previewUrl={editingPhoto.previewUrl}
+              format={format}
+              framing={editingFraming}
+              disabled={false}
+              onChange={setEditingFraming}
+              onNaturalAspect={() => undefined}
+            />
+          ) : null}
+        </Modal>
         {publishingStage !== 'idle' ? (
           <PublishingOverlay
             stage={publishingStage}

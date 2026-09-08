@@ -11,8 +11,14 @@ export interface AppUser {
   location_country?: string | null;
   /** Legacy source retained by the backend. Shared UI must use Room.relationship_start_date. */
   anniversary_date?: string | null;
+  profile_bio?: string | null;
+  profile_tagline?: string | null;
+  profile_card_style?: ProfileCardStyle | null;
+  profile_card_color?: string | null;
   created_at: string;
 }
+
+export type ProfileCardStyle = 'minimal' | 'romantic' | 'colorful';
 
 export interface Room {
   room_id: string;
@@ -141,6 +147,10 @@ export interface UpdateProfileInput {
   location_longitude?: number;
   location_city?: string;
   location_country?: string;
+  profile_bio?: string | null;
+  profile_tagline?: string | null;
+  profile_card_style?: ProfileCardStyle;
+  profile_card_color?: string | null;
 }
 
 export type ResourceStatus = 'idle' | 'loading' | 'ready' | 'error';

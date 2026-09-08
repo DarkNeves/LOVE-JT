@@ -31,4 +31,8 @@ export interface UpdateProfileBody {
   location_city?: string;
   location_country?: string;
   anniversary_date?: string;
+  profile_bio?: string | null;
+  profile_tagline?: string | null;
+  profile_card_style?: 'minimal' | 'romantic' | 'colorful';
+  profile_card_color?: string | null;
 }
