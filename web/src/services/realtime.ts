@@ -12,13 +12,18 @@ interface RoomSubscriptionOptions {
   notes?: boolean;
   events?: boolean;
   room?: boolean;
-  onPostsChanged?: () => void;
+  onPostsChanged?: (change: RoomChangeEvent) => void;
   onPostDeleted?: (postId: string) => void;
   onDeleteRequestChanged?: (request: CouplePostDeleteRequest) => void;
-  onNotesChanged?: () => void;
-  onEventsChanged?: () => void;
+  onNotesChanged?: (change: RoomChangeEvent) => void;
+  onEventsChanged?: (change: RoomChangeEvent) => void;
   onRoomChanged?: (room: Room) => void;
   onUnavailable?: () => void;
+}
+
+export interface RoomChangeEvent {
+  eventType: 'INSERT' | 'UPDATE' | 'DELETE';
+  occurredAt: number;
 }
 
 export function subscribeToRoomChanges(options: RoomSubscriptionOptions) {
@@ -29,7 +34,7 @@ export function subscribeToRoomChanges(options: RoomSubscriptionOptions) {
     channel = channel.on(
       'postgres_changes',
       { event: 'INSERT', schema: 'public', table: 'couple_posts', filter: `room_id=eq.${options.roomId}` },
-      () => options.onPostsChanged?.()
+      (payload) => options.onPostsChanged?.({ eventType: payload.eventType, occurredAt: Date.now() })
     );
   }
   if (options.postDeletes) {
@@ -56,14 +61,14 @@ export function subscribeToRoomChanges(options: RoomSubscriptionOptions) {
     channel = channel.on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'couple_notes', filter: `room_id=eq.${options.roomId}` },
-      () => options.onNotesChanged?.()
+      (payload) => options.onNotesChanged?.({ eventType: payload.eventType, occurredAt: Date.now() })
     );
   }
   if (options.events) {
     channel = channel.on(
       'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'events', filter: `room_id=eq.${options.roomId}` },
-      () => options.onEventsChanged?.()
+      { event: '*', schema: 'public', table: 'events', filter: `room_id=eq.${options.roomId}` },
+      (payload) => options.onEventsChanged?.({ eventType: payload.eventType, occurredAt: Date.now() })
     );
   }
   if (options.room) {

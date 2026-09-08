@@ -17,6 +17,10 @@ export function createCalendarService(api: ApiClient) {
     async create(input: CreateEventInput) {
       const result = await api.post<ApiEnvelope<CalendarEvent>>('/calendar', input);
       return result.data;
+    },
+
+    async remove(eventId: string, roomId: string) {
+      await api.delete(`/calendar/events/${encodeURIComponent(eventId)}`, { room_id: roomId });
     }
   };
 }

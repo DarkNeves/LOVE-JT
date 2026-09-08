@@ -1,7 +1,33 @@
 import { NextFunction, Request, Response } from "express";
 
 import type { AuthenticatedRequest } from "../middleware/auth";
+import type { NewPostMedia } from "../models/postsModel";
 import * as postsService from "../services/postsService";
+
+const memoryAspectRatios = ["1:1", "3:4", "4:3", "9:16", "16:9"] as const;
+const memoryLayouts = ["single", "split", "stacked", "feature", "hero-pair", "balanced", "grid", "mosaic"] as const;
+
+function layoutMatchesPhotoCount(layout: typeof memoryLayouts[number], count: number) {
+  if (count === 1) return layout === "single";
+  if (count === 2) return ["split", "stacked", "feature"].includes(layout);
+  if (count === 3) return ["hero-pair", "balanced"].includes(layout);
+  if (count === 4) return layout === "grid";
+  return count >= 5 && ["mosaic", "grid"].includes(layout);
+}
+
+function isValidDateOnly(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function isRequestRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
 
 export async function fetchPosts(
   req: Request<
@@ -55,17 +81,56 @@ export async function createPost(
       typeof req.body.media_url === "string" ? req.body.media_url.trim() : "";
     const cloudinaryPublicId =
       typeof req.body.cloudinary_public_id === "string" ? req.body.cloudinary_public_id.trim() : "";
+    const displayAspectRatio =
+      typeof req.body.display_aspect_ratio === "string" ? req.body.display_aspect_ratio.trim() : "";
+    const framePositionX = Number(req.body.frame_position_x);
+    const framePositionY = Number(req.body.frame_position_y);
+    const frameZoom = Number(req.body.frame_zoom);
+    const momentDate = typeof req.body.moment_date === "string" ? req.body.moment_date.trim() : "";
+    const memoryLayout = typeof req.body.memory_layout === "string" ? req.body.memory_layout.trim() : "";
+    const additionalMedia: NewPostMedia[] = Array.isArray(req.body.additional_media)
+      ? req.body.additional_media.map((item: unknown): NewPostMedia => {
+        const input = isRequestRecord(item) ? item : {};
+        return {
+          media_url: typeof input.media_url === "string" ? input.media_url.trim() : "",
+          cloudinary_public_id: typeof input.cloudinary_public_id === "string" ? input.cloudinary_public_id.trim() : "",
+          display_order: Number(input.display_order),
+          frame_position_x: Number(input.frame_position_x),
+          frame_position_y: Number(input.frame_position_y),
+          frame_zoom: Number(input.frame_zoom),
+        };
+      })
+      : [];
+    const validAdditionalMedia = additionalMedia.every((item: NewPostMedia, index: number) =>
+      /^https:\/\//i.test(item.media_url)
+      && Boolean(item.cloudinary_public_id)
+      && item.display_order === index + 1
+      && Number.isFinite(item.frame_position_x) && item.frame_position_x >= 0 && item.frame_position_x <= 100
+      && Number.isFinite(item.frame_position_y) && item.frame_position_y >= 0 && item.frame_position_y <= 100
+      && Number.isFinite(item.frame_zoom) && item.frame_zoom >= 1 && item.frame_zoom <= 3
+    );
+    const photoCount = additionalMedia.length + 1;
 
     if (
       !roomId ||
       !authorUserId ||
       !caption ||
-      !/^https:\/\//i.test(mediaUrl)
+      !/^https:\/\//i.test(mediaUrl) ||
+      !memoryAspectRatios.includes(displayAspectRatio as typeof memoryAspectRatios[number]) ||
+      !Number.isFinite(framePositionX) || framePositionX < 0 || framePositionX > 100 ||
+      !Number.isFinite(framePositionY) || framePositionY < 0 || framePositionY > 100 ||
+      !Number.isFinite(frameZoom) || frameZoom < 1 || frameZoom > 3 ||
+      !isValidDateOnly(momentDate) ||
+      !memoryLayouts.includes(memoryLayout as typeof memoryLayouts[number]) ||
+      photoCount > 10 ||
+      !validAdditionalMedia ||
+      (additionalMedia.length > 0 && !cloudinaryPublicId) ||
+      !layoutMatchesPhotoCount(memoryLayout as typeof memoryLayouts[number], photoCount)
     ) {
       res
         .status(400)
         .json({
-          error: "A room, author, caption, and uploaded photo are required",
+          error: "Valid memory content, display framing, and moment date are required",
         });
       return;
     }
@@ -83,6 +148,18 @@ export async function createPost(
       caption,
       media_url: mediaUrl,
       ...(cloudinaryPublicId && { cloudinary_public_id: cloudinaryPublicId }),
+      display_aspect_ratio: displayAspectRatio as typeof memoryAspectRatios[number],
+      frame_position_x: Math.round(framePositionX),
+      frame_position_y: Math.round(framePositionY),
+      frame_zoom: Math.round(frameZoom * 100) / 100,
+      moment_date: momentDate,
+      memory_layout: memoryLayout as typeof memoryLayouts[number],
+      additional_media: additionalMedia.map((item: NewPostMedia): NewPostMedia => ({
+        ...item,
+        frame_position_x: Math.round(item.frame_position_x),
+        frame_position_y: Math.round(item.frame_position_y),
+        frame_zoom: Math.round(item.frame_zoom * 100) / 100,
+      })),
     });
 
     res.status(201).json({ data: post });

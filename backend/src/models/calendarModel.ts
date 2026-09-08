@@ -119,3 +119,16 @@ export async function getUpcomingEvents(
   if (error) throw error;
   return (data ?? []) as UpcomingEvent[];
 }
+
+export async function deleteEvent(eventId: string, roomId: string) {
+  const { data, error } = await supabase
+    .from("events")
+    .delete()
+    .eq("id", eventId)
+    .eq("room_id", roomId)
+    .select("id")
+    .maybeSingle();
+
+  if (error) throw error;
+  return data ? { id: String(data.id) } : null;
+}

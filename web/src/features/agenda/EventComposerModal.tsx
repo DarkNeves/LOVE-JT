@@ -6,6 +6,7 @@ import { Modal } from '../../components/common/Modal';
 import { useAppServices } from '../../services/AppServicesProvider';
 import type { CalendarEvent } from '../../types/domain';
 import { combineLocalDateTime, localDateInputValue, localTimeInputValue } from '../../utils/date';
+import { markHomeActivity } from '../../utils/homeActivity';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { EventDateTimePicker } from './EventDateTimePicker';
 
@@ -68,6 +69,7 @@ export function EventComposerModal({ isOpen, onClose, onCreated }: EventComposer
         end_time: end.toISOString(),
         end_timezone: timezone
       });
+      markHomeActivity(room.room_id, 'agenda');
       onCreated?.(created);
       onClose();
     } catch (reason) {

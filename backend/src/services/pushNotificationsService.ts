@@ -33,6 +33,32 @@ export async function unregisterPushToken(input: {
   await pushNotificationsModel.deletePushTokenForUser(input);
 }
 
+export function getWebPushPublicKey() {
+  const publicKey = process.env.WEB_PUSH_VAPID_PUBLIC_KEY?.trim();
+  if (!publicKey) throw new Error("WEB_PUSH_VAPID_PUBLIC_KEY is not configured");
+  return publicKey;
+}
+
+export async function registerWebPushSubscription(input: {
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  expiration_time: number | null;
+}) {
+  return pushNotificationsModel.upsertWebPushSubscription({
+    ...input,
+    expiration_time: input.expiration_time ? new Date(input.expiration_time).toISOString() : null,
+  });
+}
+
+export async function unregisterWebPushSubscription(input: {
+  user_id: string;
+  endpoint: string;
+}) {
+  await pushNotificationsModel.deleteWebPushSubscriptionForUser(input);
+}
+
 async function sendExpoPushBatch(messages: Array<Record<string, unknown>>, tokens: string[]) {
   const headers: Record<string, string> = {
     Accept: "application/json",

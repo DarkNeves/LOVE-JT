@@ -30,10 +30,32 @@ export interface CouplePost {
   caption: string;
   media_url: string;
   cloudinary_public_id?: string | null;
+  display_aspect_ratio?: MemoryAspectRatio | null;
+  frame_position_x?: number;
+  frame_position_y?: number;
+  frame_zoom?: number;
+  moment_date?: string | null;
+  memory_layout?: MemoryLayout;
+  media?: CouplePostMedia[];
   created_at: string;
   updated_at: string;
   interactions?: CouplePostInteraction[];
   delete_request?: CouplePostDeleteRequest | null;
+}
+
+export type MemoryAspectRatio = '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
+export type MemoryLayout = 'single' | 'split' | 'stacked' | 'feature' | 'hero-pair' | 'balanced' | 'grid' | 'mosaic';
+
+export interface CouplePostMedia {
+  id: string;
+  post_id: string;
+  media_url: string;
+  cloudinary_public_id: string;
+  display_order: number;
+  frame_position_x: number;
+  frame_position_y: number;
+  frame_zoom: number;
+  created_at: string;
 }
 
 export interface CouplePostInteraction {
@@ -94,6 +116,20 @@ export interface CreatePostInput {
   caption: string;
   media_url: string;
   cloudinary_public_id?: string;
+  display_aspect_ratio: MemoryAspectRatio;
+  frame_position_x: number;
+  frame_position_y: number;
+  frame_zoom: number;
+  moment_date: string;
+  memory_layout: MemoryLayout;
+  additional_media: Array<{
+    media_url: string;
+    cloudinary_public_id: string;
+    display_order: number;
+    frame_position_x: number;
+    frame_position_y: number;
+    frame_zoom: number;
+  }>;
 }
 
 export interface UpdateProfileInput {

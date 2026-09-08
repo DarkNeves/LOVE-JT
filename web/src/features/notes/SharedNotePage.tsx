@@ -9,6 +9,7 @@ import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
 import type { CoupleNote } from '../../types/domain';
+import { markHomeActivity } from '../../utils/homeActivity';
 import { loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
@@ -71,6 +72,7 @@ export function SharedNotePage() {
       setDescription(updated.description ?? '');
       setIsDirty(false);
       setStatus('ready');
+      markHomeActivity(room.room_id, 'note', new Date(updated.updated_at).getTime());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível atualizar o recado.');
     } finally {

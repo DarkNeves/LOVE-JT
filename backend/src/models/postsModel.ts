@@ -7,11 +7,80 @@ export interface CouplePost {
   caption: string;
   media_url: string;
   cloudinary_public_id: string | null;
+  display_aspect_ratio: "1:1" | "3:4" | "4:3" | "9:16" | "16:9" | null;
+  frame_position_x: number;
+  frame_position_y: number;
+  frame_zoom: number;
+  moment_date: string | null;
+  memory_layout: MemoryLayout;
+  media: CouplePostMedia[];
   created_at: string;
   updated_at: string;
   interactions: CouplePostInteraction[];
   delete_request: CouplePostDeleteRequest | null;
 }
+
+export type MemoryLayout = "single" | "split" | "stacked" | "feature" | "hero-pair" | "balanced" | "grid" | "mosaic";
+
+export interface CouplePostMedia {
+  id: string;
+  post_id: string;
+  media_url: string;
+  cloudinary_public_id: string;
+  display_order: number;
+  frame_position_x: number;
+  frame_position_y: number;
+  frame_zoom: number;
+  created_at: string;
+}
+
+export interface NewPostMedia {
+  media_url: string;
+  cloudinary_public_id: string;
+  display_order: number;
+  frame_position_x: number;
+  frame_position_y: number;
+  frame_zoom: number;
+}
+
+type CreatedPostRow = Omit<CouplePost, "media" | "interactions" | "delete_request">;
+
+const memoryAspectRatios = ["1:1", "3:4", "4:3", "9:16", "16:9"] as const;
+const memoryLayouts = ["single", "split", "stacked", "feature", "hero-pair", "balanced", "grid", "mosaic"] as const;
+
+function isMemoryAspectRatio(value: unknown): value is NonNullable<CouplePost["display_aspect_ratio"]> {
+  return typeof value === "string" && memoryAspectRatios.some((ratio) => ratio === value);
+}
+
+function isMemoryLayout(value: unknown): value is MemoryLayout {
+  return typeof value === "string" && memoryLayouts.some((layout) => layout === value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isCreatedPostRow(value: unknown): value is CreatedPostRow {
+  if (!isRecord(value)) return false;
+  const row = value;
+  return typeof row.id === "string"
+    && typeof row.room_id === "string"
+    && typeof row.author_user_id === "string"
+    && typeof row.caption === "string"
+    && typeof row.media_url === "string"
+    && (row.cloudinary_public_id === null || typeof row.cloudinary_public_id === "string")
+    && (row.display_aspect_ratio === null || isMemoryAspectRatio(row.display_aspect_ratio))
+    && typeof row.frame_position_x === "number"
+    && typeof row.frame_position_y === "number"
+    && typeof row.frame_zoom === "number"
+    && (row.moment_date === null || typeof row.moment_date === "string")
+    && isMemoryLayout(row.memory_layout)
+    && typeof row.created_at === "string"
+    && typeof row.updated_at === "string";
+}
+
+const postFields = "id, room_id, author_user_id, caption, media_url, cloudinary_public_id, display_aspect_ratio, frame_position_x, frame_position_y, frame_zoom, moment_date, memory_layout, created_at, updated_at";
+const mediaFields = "id, post_id, media_url, cloudinary_public_id, display_order, frame_position_x, frame_position_y, frame_zoom, created_at";
 
 export interface CouplePostInteraction {
   post_id: string;
@@ -38,9 +107,7 @@ export async function getPosts(
 ): Promise<CouplePost[]> {
   const { data, error } = await supabase
     .from("couple_posts")
-    .select(
-      "id, room_id, author_user_id, caption, media_url, cloudinary_public_id, created_at, updated_at"
-    )
+    .select(postFields)
     .eq("room_id", roomId)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -50,7 +117,7 @@ export async function getPosts(
   if (posts.length === 0) return [];
 
   const postIds = posts.map((post) => post.id);
-  const [interactionsResult, deleteRequestsResult] = await Promise.all([
+  const [interactionsResult, deleteRequestsResult, mediaResult] = await Promise.all([
     supabase
       .from("couple_post_interactions")
       .select("post_id, user_id, liked, favorited, updated_at")
@@ -60,20 +127,33 @@ export async function getPosts(
       .select("id, post_id, room_id, requested_by, status, responded_by, created_at, responded_at")
       .in("post_id", postIds)
       .eq("status", "pending"),
+    supabase
+      .from("couple_post_media")
+      .select(mediaFields)
+      .in("post_id", postIds)
+      .order("display_order", { ascending: true }),
   ]);
 
   if (interactionsResult.error) throw interactionsResult.error;
   if (deleteRequestsResult.error) throw deleteRequestsResult.error;
+  if (mediaResult.error) throw mediaResult.error;
   const interactionsByPost = new Map<string, CouplePostInteraction[]>();
   for (const interaction of (interactionsResult.data ?? []) as CouplePostInteraction[]) {
     const current = interactionsByPost.get(interaction.post_id) ?? [];
     current.push(interaction);
     interactionsByPost.set(interaction.post_id, current);
   }
+  const mediaByPost = new Map<string, CouplePostMedia[]>();
+  for (const media of (mediaResult.data ?? []) as CouplePostMedia[]) {
+    const current = mediaByPost.get(media.post_id) ?? [];
+    current.push(media);
+    mediaByPost.set(media.post_id, current);
+  }
 
   return posts.map((post) => ({
     ...post,
     interactions: interactionsByPost.get(post.id) ?? [],
+    media: mediaByPost.get(post.id) ?? [],
     delete_request: ((deleteRequestsResult.data ?? []) as CouplePostDeleteRequest[])
       .find((request) => request.post_id === post.id) ?? null,
   })) as CouplePost[];
@@ -85,28 +165,70 @@ export async function insertPost(attrs: {
   caption: string;
   media_url: string;
   cloudinary_public_id?: string;
+  display_aspect_ratio: "1:1" | "3:4" | "4:3" | "9:16" | "16:9";
+  frame_position_x: number;
+  frame_position_y: number;
+  frame_zoom: number;
+  moment_date: string;
+  memory_layout: MemoryLayout;
+  additional_media: NewPostMedia[];
 }): Promise<CouplePost> {
+  const { additional_media: additionalMedia, ...post } = attrs;
   const { data, error } = await supabase
-    .from("couple_posts")
-    .insert(attrs)
-    .select(
-      "id, room_id, author_user_id, caption, media_url, cloudinary_public_id, created_at, updated_at"
-    )
+    .rpc("create_couple_post_with_media", {
+      p_room_id: post.room_id,
+      p_author_user_id: post.author_user_id,
+      p_caption: post.caption,
+      p_media_url: post.media_url,
+      p_cloudinary_public_id: post.cloudinary_public_id ?? "",
+      p_display_aspect_ratio: post.display_aspect_ratio,
+      p_frame_position_x: post.frame_position_x,
+      p_frame_position_y: post.frame_position_y,
+      p_frame_zoom: post.frame_zoom,
+      p_moment_date: post.moment_date,
+      p_memory_layout: post.memory_layout,
+      p_additional_media: additionalMedia,
+    })
     .single();
 
   if (error) throw error;
-  return { ...data, interactions: [], delete_request: null } as CouplePost;
+  if (!isCreatedPostRow(data)) throw new Error("Post creation returned an invalid row");
+  const { data: media, error: mediaError } = await supabase
+    .from("couple_post_media")
+    .select(mediaFields)
+    .eq("post_id", data.id)
+    .order("display_order", { ascending: true });
+  if (mediaError) throw mediaError;
+  return {
+    id: data.id,
+    room_id: data.room_id,
+    author_user_id: data.author_user_id,
+    caption: data.caption,
+    media_url: data.media_url,
+    cloudinary_public_id: data.cloudinary_public_id,
+    display_aspect_ratio: data.display_aspect_ratio,
+    frame_position_x: data.frame_position_x,
+    frame_position_y: data.frame_position_y,
+    frame_zoom: data.frame_zoom,
+    moment_date: data.moment_date,
+    memory_layout: data.memory_layout,
+    created_at: data.created_at,
+    updated_at: data.updated_at,
+    media: media ?? [],
+    interactions: [],
+    delete_request: null,
+  };
 }
 
 export async function getPostById(postId: string): Promise<CouplePost> {
-  const { data, error } = await supabase
-    .from("couple_posts")
-    .select("id, room_id, author_user_id, caption, media_url, cloudinary_public_id, created_at, updated_at")
-    .eq("id", postId)
-    .single();
+  const [postResult, mediaResult] = await Promise.all([
+    supabase.from("couple_posts").select(postFields).eq("id", postId).single(),
+    supabase.from("couple_post_media").select(mediaFields).eq("post_id", postId).order("display_order", { ascending: true }),
+  ]);
 
-  if (error) throw error;
-  return { ...data, interactions: [], delete_request: null } as CouplePost;
+  if (postResult.error) throw postResult.error;
+  if (mediaResult.error) throw mediaResult.error;
+  return { ...postResult.data, media: mediaResult.data ?? [], interactions: [], delete_request: null } as CouplePost;
 }
 
 export async function upsertPostInteraction(attrs: {

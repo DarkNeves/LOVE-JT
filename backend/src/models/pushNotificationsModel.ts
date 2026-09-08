@@ -9,6 +9,17 @@ export interface StoredPushToken {
   updated_at: string;
 }
 
+export interface StoredWebPushSubscription {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  expiration_time: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 let pushSupabase: ReturnType<typeof createClient> | null = null;
 
 function getPushSupabase() {
@@ -74,5 +85,38 @@ export async function deletePushTokens(tokens: string[]): Promise<void> {
     .from("user_push_tokens")
     .delete()
     .in("expo_push_token", tokens);
+  if (error) throw error;
+}
+
+export async function upsertWebPushSubscription(input: {
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  expiration_time: string | null;
+}): Promise<StoredWebPushSubscription> {
+  const { data, error } = await getPushSupabase()
+    .from("user_web_push_subscriptions")
+    .upsert(
+      { ...input, updated_at: new Date().toISOString() },
+      { onConflict: "endpoint" }
+    )
+    .select("id, user_id, endpoint, p256dh, auth, expiration_time, created_at, updated_at")
+    .single();
+
+  if (error) throw error;
+  return data as StoredWebPushSubscription;
+}
+
+export async function deleteWebPushSubscriptionForUser(input: {
+  user_id: string;
+  endpoint: string;
+}): Promise<void> {
+  const { error } = await getPushSupabase()
+    .from("user_web_push_subscriptions")
+    .delete()
+    .eq("user_id", input.user_id)
+    .eq("endpoint", input.endpoint);
+
   if (error) throw error;
 }

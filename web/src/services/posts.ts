@@ -9,14 +9,15 @@ export function normalizePosts(posts: CouplePost[], limit?: number) {
   return typeof limit === 'number' ? sorted.slice(0, limit) : sorted;
 }
 
-export function getCloudinaryImageUrl(url: string, variant: 'feed' | 'viewer' = 'feed') {
+export function getCloudinaryImageUrl(url: string, variant: 'feed' | 'viewer' | 'thumbnail' = 'feed') {
   if (!url.startsWith('https://res.cloudinary.com/') || !url.includes('/image/upload/')) return url;
-  const transform =
-    variant === 'viewer'
-      ? 'c_limit,w_1600,h_1600,q_auto:good,f_auto'
+  const transform = variant === 'viewer'
+    ? 'c_limit,w_1600,h_1600,q_auto:good,f_auto'
+    : variant === 'thumbnail'
+      ? 'c_fill,w_240,h_240,g_auto,q_auto:eco,f_auto'
       : 'c_limit,w_900,h_900,q_auto:eco,f_auto';
   const knownTransform =
-    /\/image\/upload\/c_limit,w_(?:900,h_900,q_auto:eco|1600,h_1600,q_auto:good),f_auto\//;
+    /\/image\/upload\/(?:c_limit,w_(?:900,h_900,q_auto:eco|1600,h_1600,q_auto:good)|c_fill,w_240,h_240,g_auto,q_auto:eco),f_auto\//;
   if (knownTransform.test(url)) {
     return url.replace(knownTransform, `/image/upload/${transform}/`);
   }

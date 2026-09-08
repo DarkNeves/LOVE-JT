@@ -1,8 +1,9 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 
 import { AppShell } from '../layouts/AppShell';
 import { AgendaPage } from '../features/agenda/AgendaPage';
-import { BootstrapErrorScreen, BootstrapScreen } from '../features/auth/BootstrapScreen';
+import { BootstrapErrorScreen, BootstrapScreen, ServerWakeScreen } from '../features/auth/BootstrapScreen';
 import { AuthPage } from '../features/auth/AuthPage';
 import { PairingPage } from '../features/auth/PairingPage';
 import { PasswordRecoveryPage } from '../features/auth/PasswordRecoveryPage';
@@ -29,23 +30,46 @@ function isAuthPath(pathname: string) {
 
 export function AppRouter() {
   const location = useLocation();
-  const { status } = useSessionBootstrap();
+  const { status, isInitialBootstrap } = useSessionBootstrap();
   const { status: authStatus } = useSupabaseAuth();
   const pathname = location.pathname;
+  const isBootstrapLoading = isInitialBootstrap
+    && (authStatus === 'loading' || status === 'auth-loading' || status === 'loading');
+  const [showWakeExperience, setShowWakeExperience] = useState(false);
+  const [isWakeExiting, setIsWakeExiting] = useState(false);
 
-  if (authStatus === 'loading' || status === 'auth-loading') return <BootstrapScreen />;
+  useEffect(() => {
+    if (isBootstrapLoading) {
+      setIsWakeExiting(false);
+      if (showWakeExperience) return;
+      const wakeDelay = window.setTimeout(() => setShowWakeExperience(true), 1250);
+      return () => window.clearTimeout(wakeDelay);
+    }
+    if (!showWakeExperience) return;
+    setIsWakeExiting(true);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const exitDuration = window.setTimeout(() => {
+      setShowWakeExperience(false);
+      setIsWakeExiting(false);
+    }, reducedMotion ? 0 : 260);
+    return () => window.clearTimeout(exitDuration);
+  }, [isBootstrapLoading, showWakeExperience]);
+
+  const wakeOverlay = showWakeExperience ? <ServerWakeScreen isExiting={isWakeExiting} /> : null;
+
+  if (authStatus === 'loading' || status === 'auth-loading') return <BootstrapScreen showWakeExperience={showWakeExperience} />;
   if (pathname === '/reset-password') return <PasswordRecoveryPage />;
-  if (status === 'loading') return <BootstrapScreen />;
-  if (status === 'error') return <BootstrapErrorScreen />;
+  if (status === 'loading') return <BootstrapScreen showWakeExperience={showWakeExperience} />;
+  if (status === 'error') return <><BootstrapErrorScreen />{wakeOverlay}</>;
 
   if (status === 'signed-out' && !isAuthPath(pathname)) {
-    return <Navigate to="/login" replace state={{ from: pathname }} />;
+    return <><Navigate to="/login" replace state={{ from: pathname }} />{wakeOverlay}</>;
   }
   if (status === 'needs-profile' && pathname !== '/onboarding/profile') {
-    return <Navigate to="/onboarding/profile" replace />;
+    return <><Navigate to="/onboarding/profile" replace />{wakeOverlay}</>;
   }
   if (status === 'needs-room' && pathname !== '/onboarding/pair') {
-    return <Navigate to="/onboarding/pair" replace />;
+    return <><Navigate to="/onboarding/pair" replace />{wakeOverlay}</>;
   }
   if (
     status === 'ready' &&
@@ -55,30 +79,33 @@ export function AppRouter() {
       pathname.startsWith('/onboarding/') ||
       isAuthPath(pathname))
   ) {
-    return <Navigate to="/app/home" replace />;
+    return <><Navigate to="/app/home" replace />{wakeOverlay}</>;
   }
 
   return (
-    <Routes>
-      <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
-      <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
-      <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
-      <Route path="/reset-password" element={<PasswordRecoveryPage />} />
-      <Route path="/verify-email" element={<Navigate to="/signup" replace />} />
-      <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
-      <Route path="/onboarding/pair" element={<PairingPage />} />
+    <>
+      <Routes>
+        <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
+        <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
+        <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
+        <Route path="/reset-password" element={<PasswordRecoveryPage />} />
+        <Route path="/verify-email" element={<Navigate to="/signup" replace />} />
+        <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
+        <Route path="/onboarding/pair" element={<PairingPage />} />
 
-      <Route path="/app" element={<AppShell />}>
-        <Route path="home" element={<HomePage />} />
-        <Route path="memories" element={<MemoriesPage />} />
-        <Route path="memories/new" element={<MemoryComposerPage />} />
-        <Route path="create" element={<CreateTogetherPage />} />
-        <Route path="agenda" element={<AgendaPage />} />
-        <Route path="note" element={<SharedNotePage />} />
-        <Route path="profile" element={<ProfilePage />} />
-      </Route>
+        <Route path="/app" element={<AppShell />}>
+          <Route path="home" element={<HomePage />} />
+          <Route path="memories" element={<MemoriesPage />} />
+          <Route path="memories/new" element={<MemoryComposerPage />} />
+          <Route path="create" element={<CreateTogetherPage />} />
+          <Route path="agenda" element={<AgendaPage />} />
+          <Route path="note" element={<SharedNotePage />} />
+          <Route path="profile" element={<ProfilePage />} />
+        </Route>
 
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+      {wakeOverlay}
+    </>
   );
 }

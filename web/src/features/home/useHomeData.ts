@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
 import type { CalendarEvent, CoupleNote, CouplePost, ResourceStatus } from '../../types/domain';
+import {
+  HOME_ACTIVITY_WINDOW_MS,
+  type HomeActivity,
+  type HomeSectionId,
+  markHomeActivity,
+  readHomeActivity,
+  subscribeToHomeActivity
+} from '../../utils/homeActivity';
 import { loadSessionData, readSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
@@ -26,6 +34,27 @@ const initialState: HomeState = {
   isRefreshing: false
 };
 
+const curatedSectionOrders: readonly (readonly HomeSectionId[])[] = [
+  ['memories', 'agenda', 'note'],
+  ['agenda', 'note', 'memories'],
+  ['note', 'memories', 'agenda'],
+  ['memories', 'note', 'agenda'],
+  ['agenda', 'memories', 'note'],
+  ['note', 'agenda', 'memories']
+];
+
+function getCurrentTimeSlotOrder(now = new Date()): HomeSectionId[] {
+  const localDay = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000);
+  const twoHourSlot = Math.floor(now.getHours() / 2);
+  const order = curatedSectionOrders[(localDay + twoHourSlot) % curatedSectionOrders.length];
+  return [...order];
+}
+
+function timestamp(value?: string | null) {
+  const parsed = value ? new Date(value).getTime() : 0;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export function useHomeData() {
   const { posts, calendar, notes } = useAppServices();
   const { userId, room, refresh: refreshSession } = useSessionBootstrap();
@@ -47,6 +76,28 @@ export function useHomeData() {
       noteStatus: cachedNote.hit ? 'ready' : 'loading'
     };
   });
+  const [activityVersion, setActivityVersion] = useState(0);
+  const [activityNow, setActivityNow] = useState(Date.now);
+  const [timeSlotOrder] = useState<HomeSectionId[]>(getCurrentTimeSlotOrder);
+
+  const recentActivity = useMemo(() => {
+    if (!room?.room_id) return null;
+    const candidates: HomeActivity[] = [];
+    const stored = readHomeActivity(room.room_id);
+    if (stored) candidates.push(stored);
+    const newestPost = state.posts.reduce((latest, post) => Math.max(latest, timestamp(post.created_at)), 0);
+    if (newestPost) candidates.push({ section: 'memories', occurredAt: newestPost });
+    const noteUpdatedAt = timestamp(state.note?.updated_at);
+    if (noteUpdatedAt) candidates.push({ section: 'note', occurredAt: noteUpdatedAt });
+    return candidates
+      .filter((activity) => activity.occurredAt + HOME_ACTIVITY_WINDOW_MS > activityNow)
+      .sort((left, right) => right.occurredAt - left.occurredAt)[0] ?? null;
+  }, [activityNow, activityVersion, room?.room_id, state.note?.updated_at, state.posts]);
+
+  const sectionOrder = useMemo(() => recentActivity
+    ? [recentActivity.section, ...timeSlotOrder.filter((section) => section !== recentActivity.section)]
+    : timeSlotOrder,
+  [recentActivity, timeSlotOrder]);
 
   const loadPosts = useCallback(async (force = false) => {
     if (!room?.room_id || !userId) return;
@@ -115,15 +166,40 @@ export function useHomeData() {
 
   useEffect(() => {
     if (!room?.room_id) return;
+    setActivityNow(Date.now());
+    return subscribeToHomeActivity(room.room_id, () => {
+      setActivityVersion((current) => current + 1);
+      setActivityNow(Date.now());
+    });
+  }, [room?.room_id]);
+
+  useEffect(() => {
+    if (!recentActivity) return;
+    const remaining = recentActivity.occurredAt + HOME_ACTIVITY_WINDOW_MS - Date.now();
+    const timeout = window.setTimeout(() => setActivityNow(Date.now()), Math.max(0, remaining) + 25);
+    return () => window.clearTimeout(timeout);
+  }, [recentActivity]);
+
+  useEffect(() => {
+    if (!room?.room_id) return;
     return subscribeToRoomChanges({
       name: 'love-jt-home',
       roomId: room.room_id,
       posts: true,
       notes: true,
       events: true,
-      onPostsChanged: () => void loadPosts(true),
-      onNotesChanged: () => void loadNote(true),
-      onEventsChanged: () => void loadEvents(true)
+      onPostsChanged: (change) => {
+        markHomeActivity(room.room_id, 'memories', change.occurredAt);
+        void loadPosts(true);
+      },
+      onNotesChanged: (change) => {
+        if (change.eventType !== 'DELETE') markHomeActivity(room.room_id, 'note', change.occurredAt);
+        void loadNote(true);
+      },
+      onEventsChanged: (change) => {
+        if (change.eventType !== 'DELETE') markHomeActivity(room.room_id, 'agenda', change.occurredAt);
+        void loadEvents(true);
+      }
     });
   }, [loadEvents, loadNote, loadPosts, room?.room_id]);
 
@@ -133,5 +209,5 @@ export function useHomeData() {
     return () => window.removeEventListener('focus', refreshOnFocus);
   }, [refresh]);
 
-  return { ...state, refresh };
+  return { ...state, refresh, sectionOrder };
 }

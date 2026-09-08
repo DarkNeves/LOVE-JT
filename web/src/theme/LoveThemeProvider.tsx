@@ -89,19 +89,24 @@ export const LOVE_ACCENTS: readonly LoveAccentPreset[] = [
 ] as const;
 
 const STORAGE_KEY = 'love-jt/personal-accent-v1';
+const HOME_CARD_STORAGE_KEY = 'love-jt/filled-home-card-v1';
 const DEFAULT_PRESET = LOVE_ACCENTS[0];
 
 interface LoveThemeValue {
   presetId: LoveAccentPresetId;
   accent: LoveAccentColors;
+  isHomeCardFilled: boolean;
   setPreset: (presetId: LoveAccentPresetId) => void;
+  setHomeCardFilled: (isFilled: boolean) => void;
   presets: readonly LoveAccentPreset[];
 }
 
 const LoveThemeContext = createContext<LoveThemeValue>({
   presetId: DEFAULT_PRESET.id,
   accent: DEFAULT_PRESET.colors,
+  isHomeCardFilled: false,
   setPreset: () => undefined,
+  setHomeCardFilled: () => undefined,
   presets: LOVE_ACCENTS
 });
 
@@ -118,8 +123,17 @@ function readStoredPreset() {
   }
 }
 
+function readStoredHomeCardPreference() {
+  try {
+    return window.localStorage.getItem(HOME_CARD_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export function LoveThemeProvider({ children }: PropsWithChildren) {
   const [presetId, setPresetId] = useState<LoveAccentPresetId>(readStoredPreset);
+  const [isHomeCardFilled, setIsHomeCardFilled] = useState(readStoredHomeCardPreference);
   const preset = LOVE_ACCENTS.find((item) => item.id === presetId) ?? DEFAULT_PRESET;
 
   useEffect(() => {
@@ -130,7 +144,13 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     root.style.setProperty('--color-primary-muted', preset.colors.primaryMuted);
     root.style.setProperty('--color-primary-border', preset.colors.primaryBorder);
     root.style.setProperty('--color-on-primary', preset.colors.onPrimary);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', preset.colors.primary);
+    let themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!themeColor) {
+      themeColor = document.createElement('meta');
+      themeColor.name = 'theme-color';
+      document.head.appendChild(themeColor);
+    }
+    themeColor.content = preset.colors.primary;
   }, [preset]);
 
   const setPreset = useCallback((nextPreset: LoveAccentPresetId) => {
@@ -142,9 +162,25 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
+  const setHomeCardFilled = useCallback((isFilled: boolean) => {
+    setIsHomeCardFilled(isFilled);
+    try {
+      window.localStorage.setItem(HOME_CARD_STORAGE_KEY, String(isFilled));
+    } catch {
+      // Keep the preference for this session if storage is unavailable.
+    }
+  }, []);
+
   const value = useMemo<LoveThemeValue>(
-    () => ({ presetId, accent: preset.colors, setPreset, presets: LOVE_ACCENTS }),
-    [preset.colors, presetId, setPreset]
+    () => ({
+      presetId,
+      accent: preset.colors,
+      isHomeCardFilled,
+      setPreset,
+      setHomeCardFilled,
+      presets: LOVE_ACCENTS
+    }),
+    [isHomeCardFilled, preset.colors, presetId, setHomeCardFilled, setPreset]
   );
 
   return <LoveThemeContext.Provider value={value}>{children}</LoveThemeContext.Provider>;

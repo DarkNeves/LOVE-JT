@@ -6,6 +6,7 @@ import { createCalendarService, type CalendarService } from './calendar';
 import { createCloudinaryService, type CloudinaryService } from './cloudinary';
 import { ApiClient } from './http';
 import { createNoteService, type NoteService } from './notes';
+import { createNotificationService, type NotificationService } from './notifications';
 import { createPostService, type PostService } from './posts';
 import { createRoomService, type RoomService } from './rooms';
 import { createUserService, type UserService } from './users';
@@ -15,6 +16,7 @@ export interface AppServices {
   rooms: RoomService;
   posts: PostService;
   notes: NoteService;
+  notifications: NotificationService;
   calendar: CalendarService;
   cloudinary: CloudinaryService;
 }
@@ -30,6 +32,7 @@ export function AppServicesProvider({ children }: PropsWithChildren) {
       rooms: createRoomService(api),
       posts: createPostService(api),
       notes: createNoteService(api),
+      notifications: createNotificationService(api),
       calendar: createCalendarService(api),
       cloudinary: createCloudinaryService(api)
     };

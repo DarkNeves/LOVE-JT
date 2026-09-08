@@ -32,6 +32,13 @@ export async function createPost(input: {
   caption: string;
   media_url: string;
   cloudinary_public_id?: string;
+  display_aspect_ratio: "1:1" | "3:4" | "4:3" | "9:16" | "16:9";
+  frame_position_x: number;
+  frame_position_y: number;
+  frame_zoom: number;
+  moment_date: string;
+  memory_layout: postsModel.MemoryLayout;
+  additional_media: postsModel.NewPostMedia[];
 }) {
   await assertRoomMember(input.room_id, input.author_user_id);
   return postsModel.insertPost(input);
@@ -87,7 +94,11 @@ export async function respondToPostDeletion(
     }
   }
 
-  if (!post.cloudinary_public_id) {
+  const mediaResources = [
+    { media_url: post.media_url, cloudinary_public_id: post.cloudinary_public_id },
+    ...post.media,
+  ];
+  if (mediaResources.some((media) => !media.cloudinary_public_id)) {
     throw new PostDeleteError(409, "This older memory cannot be safely deleted until its Cloudinary metadata is restored");
   }
   const hasCloudinaryConfig = Boolean(
@@ -103,15 +114,16 @@ export async function respondToPostDeletion(
     });
   }
 
-  try {
-    const resource = await cloudinary.api.resource(post.cloudinary_public_id, { resource_type: "image" });
-    if (resource.secure_url !== post.media_url) {
-      throw new PostDeleteError(409, "Stored Cloudinary metadata does not match this memory");
+  await Promise.all(mediaResources.map(async (media) => {
+    try {
+      const resource = await cloudinary.api.resource(media.cloudinary_public_id!, { resource_type: "image" });
+      if (resource.secure_url !== media.media_url) {
+        throw new PostDeleteError(409, "Stored Cloudinary metadata does not match this memory");
+      }
+    } catch (error: any) {
+      if (error instanceof PostDeleteError || error?.http_code !== 404) throw error;
     }
-  } catch (error: any) {
-    if (error instanceof PostDeleteError) throw error;
-    if (error?.http_code !== 404) throw error;
-  }
+  }));
 
   try {
     await postsModel.approveDeleteRequest(request.id, respondedBy);
@@ -121,11 +133,14 @@ export async function respondToPostDeletion(
   }
 
   try {
-    const destroyed = await cloudinary.uploader.destroy(post.cloudinary_public_id, {
-      resource_type: "image",
-      invalidate: true,
-    });
-    if (!["ok", "not found"].includes(destroyed.result)) {
+    const destroyed = await Promise.all(mediaResources.map((media) => cloudinary.uploader.destroy(
+      media.cloudinary_public_id!,
+      {
+        resource_type: "image",
+        invalidate: true,
+      }
+    )));
+    if (destroyed.some((result) => !["ok", "not found"].includes(result.result))) {
       throw new PostDeleteError(502, "Cloudinary did not confirm image deletion");
     }
     await postsModel.deletePost(post.id);

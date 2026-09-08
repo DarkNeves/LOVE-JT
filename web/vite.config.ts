@@ -8,8 +8,12 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false,
+      devOptions: {
+        enabled: true
+      },
       workbox: {
         navigateFallback: '/index.html',
+        importScripts: ['/push-sw.js'],
         // Keep private couple media out of persistent runtime caches.
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2,ttf}']
       },

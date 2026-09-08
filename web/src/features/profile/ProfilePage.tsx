@@ -52,7 +52,7 @@ export function ProfilePage() {
     setResolvedUser,
     setResolvedRoom
   } = useSessionBootstrap();
-  const { presetId, setPreset, presets } = useLoveTheme();
+  const { isHomeCardFilled, presetId, setHomeCardFilled, setPreset, presets } = useLoveTheme();
   const { canInstall, showIosInstructions, install } = usePwaInstall();
 
   const [name, setName] = useState(user?.username ?? '');
@@ -378,6 +378,22 @@ export function ProfilePage() {
                 {preset.label}
               </button>
             ))}
+          </div>
+          <div className="personalization-option">
+            <div>
+              <strong>Card do início preenchido</strong>
+              <span>Usa a cor escolhida como fundo do card “Nosso tempo”.</span>
+            </div>
+            <button
+              className="preference-switch"
+              type="button"
+              role="switch"
+              aria-checked={isHomeCardFilled}
+              aria-label="Card do início preenchido"
+              onClick={() => setHomeCardFilled(!isHomeCardFilled)}
+            >
+              <span aria-hidden="true" />
+            </button>
           </div>
         </section>
 

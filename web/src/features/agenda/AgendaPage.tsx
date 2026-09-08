@@ -1,10 +1,12 @@
-import { CalendarDays, Plus, RefreshCw, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BellOff, BellRing, CalendarDays, Check, ChevronRight, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageHeader } from '../../components/common/PageHeader';
+import { Modal } from '../../components/common/Modal';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
@@ -14,8 +16,9 @@ import { loadSessionData, readSessionData, writeSessionData } from '../../utils/
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { CalendarMonth } from './CalendarMonth';
 import { EventComposerModal } from './EventComposerModal';
+import { useAgendaReminders } from './useAgendaReminders';
 
-function EventCard({ event }: { event: CalendarEvent }) {
+function EventCard({ event, highlighted = false, onOpen }: { event: CalendarEvent; highlighted?: boolean; onOpen: () => void }) {
   const date = new Date(event.start_time);
   const formatted = formatEventDate(event.start_time, event.start_timezone);
   let month = '';
@@ -31,20 +34,28 @@ function EventCard({ event }: { event: CalendarEvent }) {
     day = String(date.getDate()).padStart(2, '0');
   }
   return (
-    <article className="agenda-event-card">
+    <button
+      className={`agenda-event-card${highlighted ? ' is-highlighted' : ''}`}
+      id={`agenda-event-${event.id}`}
+      type="button"
+      onClick={onOpen}
+      aria-label={`Abrir evento ${event.title}`}
+    >
       <time dateTime={event.start_time} className="agenda-event-card__date">
         <span>{month.replace('.', '').toUpperCase()}</span>
         <strong>{day}</strong>
       </time>
-      <div>
+      <div className="agenda-event-card__details">
         <h3>{event.title}</h3>
         <p>{formatted.dateLabel} · {formatted.timeLabel}</p>
       </div>
-    </article>
+      <ChevronRight className="agenda-event-card__chevron" size={17} aria-hidden="true" />
+    </button>
   );
 }
 
 export function AgendaPage() {
+  const location = useLocation();
   const { calendar } = useAppServices();
   const { room, userId } = useSessionBootstrap();
   const cacheKey = `agenda:${room?.room_id ?? ''}:${userId ?? ''}`;
@@ -56,6 +67,13 @@ export function AgendaPage() {
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [isDeletingEvent, setIsDeletingEvent] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const handledDeepLinkRef = useRef<string | null>(null);
+  const reminders = useAgendaReminders();
+  const requestedEventId = new URLSearchParams(location.search).get('event');
 
   const load = useCallback(async (refreshing = false, silent = false) => {
     if (!room?.room_id || !userId) return;
@@ -89,12 +107,54 @@ export function AgendaPage() {
     });
   }, [load, room?.room_id]);
 
+  useEffect(() => {
+    if (!requestedEventId || handledDeepLinkRef.current === requestedEventId) return;
+    const requestedEvent = events.find((event) => String(event.id) === requestedEventId);
+    if (!requestedEvent) return;
+    handledDeepLinkRef.current = requestedEventId;
+    setSelectedDate(dateKeyInTimeZone(requestedEvent.start_time, requestedEvent.start_timezone));
+  }, [events, requestedEventId]);
+
   const visibleEvents = useMemo(
     () => selectedDate
       ? events.filter((event) => dateKeyInTimeZone(event.start_time, event.start_timezone) === selectedDate)
       : events,
     [events, selectedDate]
   );
+  const selectedEventFormatted = useMemo(
+    () => selectedEvent ? formatEventDate(selectedEvent.start_time, selectedEvent.start_timezone) : null,
+    [selectedEvent]
+  );
+
+  const closeEventDialog = useCallback(() => {
+    if (isDeletingEvent) return;
+    setSelectedEvent(null);
+    setIsConfirmingDelete(false);
+    setDeleteError(null);
+  }, [isDeletingEvent]);
+
+  const deleteSelectedEvent = useCallback(async () => {
+    if (!selectedEvent || !room?.room_id) return;
+    setIsDeletingEvent(true);
+    setDeleteError(null);
+    try {
+      await calendar.remove(selectedEvent.id, room.room_id);
+      setEvents((current) => {
+        const next = current.filter((event) => event.id !== selectedEvent.id);
+        writeSessionData(cacheKey, next);
+        const homeCacheKey = `home-events:${room.room_id}:${userId ?? ''}`;
+        const homeCached = readSessionData<CalendarEvent[]>(homeCacheKey);
+        if (homeCached.hit) writeSessionData(homeCacheKey, next.slice(0, 3));
+        return next;
+      });
+      setSelectedEvent(null);
+      setIsConfirmingDelete(false);
+    } catch {
+      setDeleteError('Não foi possível excluir o evento. Tente novamente.');
+    } finally {
+      setIsDeletingEvent(false);
+    }
+  }, [cacheKey, calendar, room?.room_id, selectedEvent, userId]);
 
   return (
     <PageTransition>
@@ -112,6 +172,36 @@ export function AgendaPage() {
           onMonthChange={setMonth}
           onSelectDate={(date) => setSelectedDate((current) => current === date ? null : date)}
         />
+
+        {reminders.status === 'available' || reminders.status === 'activating' || reminders.status === 'error' ? (
+          <section className="agenda-reminder-prompt" aria-labelledby="agenda-reminder-title">
+            <span aria-hidden="true"><BellRing /></span>
+            <div>
+              <h2 id="agenda-reminder-title">Receba lembretes dos nossos momentos</h2>
+              <p>Recebam um carinho 2 dias antes e na véspera dos próximos planos, mesmo com o Love JT fechado.</p>
+              {reminders.error ? <small role="alert">{reminders.error}</small> : null}
+            </div>
+            <div className="agenda-reminder-prompt__actions">
+              <Button icon={<BellRing size={16} />} onClick={() => void reminders.activate()} isLoading={reminders.isActivating}>
+                {reminders.status === 'error' ? 'Tentar novamente' : 'Ativar notificações'}
+              </Button>
+            </div>
+          </section>
+        ) : reminders.status === 'subscribed' ? (
+          <p className="agenda-reminder-active" role="status"><Check size={15} /> Lembretes da Agenda ativos neste dispositivo</p>
+        ) : reminders.status === 'denied' ? (
+          <section className="agenda-reminder-prompt is-blocked" aria-labelledby="agenda-reminder-blocked-title">
+            <span aria-hidden="true"><BellOff /></span>
+            <div>
+              <h2 id="agenda-reminder-blocked-title">Permissão de notificações bloqueada</h2>
+              <p>Para receber os lembretes, permita notificações para o Love JT nas configurações deste navegador.</p>
+            </div>
+          </section>
+        ) : reminders.status === 'unsupported' ? (
+          <p className="agenda-reminder-state" role="status"><BellOff size={15} /> Notificações não são compatíveis com este navegador.</p>
+        ) : (
+          <p className="agenda-reminder-state" role="status">Verificando notificações…</p>
+        )}
 
         <section className="agenda-list-section">
           <header>
@@ -138,7 +228,18 @@ export function AgendaPage() {
               action={<Button variant="secondary" icon={<Plus size={17} />} onClick={() => setIsComposerOpen(true)}>Planejar</Button>}
             />
           ) : (
-            <div className="agenda-event-list">{visibleEvents.map((event) => <EventCard key={event.id} event={event} />)}</div>
+            <div className="agenda-event-list">{visibleEvents.map((event) => (
+              <EventCard
+                key={event.id}
+                event={event}
+                highlighted={String(event.id) === requestedEventId}
+                onOpen={() => {
+                  setDeleteError(null);
+                  setIsConfirmingDelete(false);
+                  setSelectedEvent(event);
+                }}
+              />
+            ))}</div>
           )}
         </section>
 
@@ -165,6 +266,42 @@ export function AgendaPage() {
             return next;
           })}
         />
+
+        <Modal
+          isOpen={Boolean(selectedEvent)}
+          onClose={closeEventDialog}
+          size="sm"
+          title={isConfirmingDelete ? 'Excluir evento?' : selectedEvent?.title ?? 'Evento'}
+          description={isConfirmingDelete
+            ? 'Esse evento será removido da Agenda.'
+            : selectedEventFormatted
+              ? `${selectedEventFormatted.dateLabel} · ${selectedEventFormatted.timeLabel}`
+              : undefined}
+          footer={isConfirmingDelete ? (
+            <>
+              <Button variant="ghost" onClick={() => { setDeleteError(null); setIsConfirmingDelete(false); }} disabled={isDeletingEvent}>Cancelar</Button>
+              <Button variant="danger" onClick={() => void deleteSelectedEvent()} isLoading={isDeletingEvent}>Excluir</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={closeEventDialog}>Fechar</Button>
+              <Button variant="danger" icon={<Trash2 size={16} />} onClick={() => setIsConfirmingDelete(true)}>Excluir evento</Button>
+            </>
+          )}
+        >
+          {isConfirmingDelete ? (
+            deleteError ? <p className="agenda-event-dialog__error" role="alert">{deleteError}</p> : null
+          ) : selectedEvent ? (
+            <div className="agenda-event-dialog__summary">
+              <CalendarDays size={20} aria-hidden="true" />
+              <div>
+                <span>Quando</span>
+                <strong>{selectedEventFormatted?.dateLabel}</strong>
+                <small>{selectedEventFormatted?.timeLabel}</small>
+              </div>
+            </div>
+          ) : null}
+        </Modal>
       </div>
     </PageTransition>
   );

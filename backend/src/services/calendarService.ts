@@ -53,3 +53,12 @@ export async function fetchUpcomingEvents(input: {
     input.limit
   );
 }
+
+export async function deleteEvent(input: {
+  event_id: string;
+  room_id: string;
+  requester_user_id: string;
+}) {
+  await getRoomForMember(input.room_id, input.requester_user_id);
+  return calendarModel.deleteEvent(input.event_id, input.room_id);
+}

@@ -1,4 +1,4 @@
-import { Bookmark, Download, Heart, ImageOff, Images, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Bookmark, Download, Grid2X2, Heart, ImageOff, Images, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
@@ -10,24 +10,71 @@ import { PhotoViewer } from '../../components/modals/PhotoViewer';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { CouplePost } from '../../types/domain';
+import { formatDateOnly } from '../../utils/date';
+import { postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { useMemories } from './useMemories';
+import { MemoryMediaLayout } from './MemoryMediaLayout';
+
+interface GalleryPhoto {
+  id: string;
+  postId: string;
+  imageUrl: string;
+  alt: string;
+  groupKey: string;
+  groupLabel: string;
+}
+
+function memoryDate(post: CouplePost) {
+  const date = post.moment_date
+    ? new Date(`${post.moment_date}T12:00:00`)
+    : new Date(post.created_at);
+  return Number.isNaN(date.getTime()) ? new Date(0) : date;
+}
+
+function galleryPhotosForPosts(posts: CouplePost[]): GalleryPhoto[] {
+  return [...posts]
+    .sort((left, right) => {
+      const dateDifference = memoryDate(right).getTime() - memoryDate(left).getTime();
+      return dateDifference || new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
+    })
+    .flatMap((post) => {
+      const date = memoryDate(post);
+      const groupKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      const groupLabel = date.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).toLocaleUpperCase('pt-BR');
+      const mediaItems = postMediaItems(post);
+      return mediaItems.map((media, index) => ({
+        id: media.id,
+        postId: post.id,
+        imageUrl: media.url,
+        alt: `${post.caption}${mediaItems.length > 1 ? ` — foto ${index + 1}` : ''}`,
+        groupKey,
+        groupLabel
+      }));
+    });
+}
 
 function MemoryCard({ post, authorName, authorPhoto, currentUserId, onOpen, onInteraction }: {
   post: CouplePost;
   authorName: string;
   authorPhoto?: string | null;
   currentUserId?: string | null;
-  onOpen: () => void;
+  onOpen: (photoIndex: number) => void;
   onInteraction: (postId: string, liked: boolean, favorited: boolean) => void;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
-  const [aspectRatio, setAspectRatio] = useState(1);
+  const [imageReady, setImageReady] = useState(false);
   const createdAt = new Date(post.created_at);
+  const formattedDate = post.moment_date
+    ? formatDateOnly(post.moment_date, { day: 'numeric', month: 'short', year: 'numeric' })
+    : Number.isNaN(createdAt.getTime())
+      ? ''
+      : createdAt.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' });
   const interaction = post.interactions?.find((item) => item.user_id === currentUserId);
   const isLiked = interaction?.liked ?? false;
   const isFavorited = interaction?.favorited ?? false;
   const likeCount = post.interactions?.filter((item) => item.liked).length ?? 0;
+  const mediaItems = postMediaItems(post);
   return (
     <TapCard className="memory-card">
       <article>
@@ -37,43 +84,60 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, onOpen, onIn
             <strong>{authorName}</strong>
             <span>Compartilhado com seu amor</span>
           </div>
-          <time dateTime={post.created_at}>
-            {Number.isNaN(createdAt.getTime())
-              ? ''
-              : createdAt.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })}
-          </time>
+          <time dateTime={post.moment_date ?? post.created_at}>{formattedDate}</time>
         </header>
-        <button className="memory-card__photo" type="button" onClick={onOpen} aria-label={`Abrir memória: ${post.caption}`}>
-          {!imageFailed ? (
-            <img
-              src={getCloudinaryImageUrl(post.media_url)}
+        {post.display_aspect_ratio ? (
+          <div className="memory-card__photo">
+            <MemoryMediaLayout
+              items={mediaItems}
+              layout={post.memory_layout ?? (mediaItems.length > 1 ? 'mosaic' : 'single')}
+              aspectRatio={post.display_aspect_ratio}
               alt={post.caption}
-              loading="lazy"
-              style={{ aspectRatio }}
-              onLoad={(event) => {
-                const image = event.currentTarget;
-                if (!image.naturalWidth || !image.naturalHeight) return;
-                setAspectRatio(Math.max(0.86, Math.min(1.55, image.naturalWidth / image.naturalHeight)));
-              }}
-              onError={() => setImageFailed(true)}
+              onSelect={(_, index) => onOpen(index)}
             />
-          ) : (
-            <span><ImageOff size={28} /> Foto indisponível</span>
-          )}
-        </button>
+          </div>
+        ) : (
+          <button
+            className="memory-card__photo is-legacy-aspect"
+            type="button"
+            onClick={() => onOpen(0)}
+            aria-label={`Abrir memória: ${post.caption}`}
+          >
+            {!imageFailed ? (
+              <>
+                {!imageReady ? <span className="memory-card__photo-skeleton skeleton-panel" aria-hidden="true" /> : null}
+                <img
+                  className={imageReady ? 'is-ready' : ''}
+                  src={getCloudinaryImageUrl(post.media_url)}
+                  alt={post.caption}
+                  loading="lazy"
+                  onLoad={(event) => {
+                    const image = event.currentTarget;
+                    const reveal = () => setImageReady(true);
+                    if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(reveal);
+                    else reveal();
+                  }}
+                  onError={() => setImageFailed(true)}
+                />
+              </>
+            ) : <span className="memory-card__photo-error"><ImageOff size={28} /> Foto indisponível</span>}
+          </button>
+        )}
         <div className="memory-card__footer">
           <p className="memory-card__caption" title={post.caption}>{post.caption}</p>
           <div className="memory-card__interactions">
-            <button
-              type="button"
-              className={isLiked ? 'is-active' : ''}
-              aria-label={isLiked ? 'Remover curtida' : 'Curtir memória'}
-              aria-pressed={isLiked}
-              onClick={() => onInteraction(post.id, !isLiked, isFavorited)}
-            >
-              <Heart size={20} fill={isLiked ? 'currentColor' : 'none'} />
-            </button>
-            <span aria-label={`${likeCount} curtida${likeCount === 1 ? '' : 's'}`}>{likeCount}</span>
+            <span className="memory-card__like">
+              <button
+                type="button"
+                className={isLiked ? 'is-active' : ''}
+                aria-label={isLiked ? 'Remover curtida' : 'Curtir memória'}
+                aria-pressed={isLiked}
+                onClick={() => onInteraction(post.id, !isLiked, isFavorited)}
+              >
+                <Heart size={20} fill={isLiked ? 'currentColor' : 'none'} />
+              </button>
+              <span aria-label={`${likeCount} curtida${likeCount === 1 ? '' : 's'}`}>{likeCount}</span>
+            </span>
             <button
               type="button"
               className={isFavorited ? 'is-active' : ''}
@@ -179,8 +243,9 @@ function downloadExtension(url: string, mime: string) {
   return 'jpg';
 }
 
-function MemoryViewerActions({ post, currentUserId, requesterName, onRequest, onRespond }: {
+function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onRequest, onRespond }: {
   post: CouplePost;
+  imageUrl: string;
   currentUserId?: string | null;
   requesterName: string;
   onRequest: () => Promise<void>;
@@ -193,7 +258,7 @@ function MemoryViewerActions({ post, currentUserId, requesterName, onRequest, on
     setIsDownloading(true);
     setDownloadError(null);
     try {
-      const response = await fetch(post.media_url);
+      const response = await fetch(imageUrl);
       if (!response.ok) throw new Error('download-failed');
       const blob = await response.blob();
       const objectUrl = URL.createObjectURL(blob);
@@ -201,7 +266,7 @@ function MemoryViewerActions({ post, currentUserId, requesterName, onRequest, on
       const date = Number.isNaN(created.getTime()) ? 'foto' : created.toISOString().slice(0, 10);
       const anchor = document.createElement('a');
       anchor.href = objectUrl;
-      anchor.download = `memoria-love-jt-${date}.${downloadExtension(post.media_url, blob.type)}`;
+      anchor.download = `memoria-love-jt-${date}.${downloadExtension(imageUrl, blob.type)}`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -236,12 +301,13 @@ export function MemoriesPage() {
   const { user, partner, userId } = useSessionBootstrap();
   const memories = useMemories();
   const requestedId = (location.state as { photoId?: string } | null)?.photoId;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'favorites'>('all');
+  const [view, setView] = useState<'feed' | 'gallery'>('feed');
 
   useEffect(() => {
     if (requestedId && memories.items.length) {
-      setSelectedId(memories.items.some((post) => post.id === requestedId) ? requestedId : null);
+      setSelectedPhotoId(memories.items.some((post) => post.id === requestedId) ? `${requestedId}:primary` : null);
       navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.pathname, memories.items, navigate, requestedId]);
@@ -261,58 +327,113 @@ export function MemoriesPage() {
       : memories.items,
     [filter, memories.items, userId]
   );
-  const selected = memories.items.find((post) => post.id === selectedId) ?? null;
+  const viewerPhotos = useMemo(() => visibleItems.flatMap((post) => {
+    const mediaItems = postMediaItems(post);
+    return mediaItems.map((media, index) => ({
+      id: media.id,
+      postId: post.id,
+      imageUrl: media.url,
+      alt: `${post.caption}${mediaItems.length > 1 ? ` — foto ${index + 1}` : ''}`
+    }));
+  }), [visibleItems]);
+  const galleryPhotos = useMemo(() => galleryPhotosForPosts(visibleItems), [visibleItems]);
+  const galleryGroups = useMemo(() => {
+    const groups: Array<{ key: string; label: string; photos: GalleryPhoto[] }> = [];
+    for (const photo of galleryPhotos) {
+      const current = groups[groups.length - 1];
+      if (current?.key === photo.groupKey) current.photos.push(photo);
+      else groups.push({ key: photo.groupKey, label: photo.groupLabel, photos: [photo] });
+    }
+    return groups;
+  }, [galleryPhotos]);
+  const activeViewerPhotos = view === 'gallery' ? galleryPhotos : viewerPhotos;
+  const selectedPhotoIndex = activeViewerPhotos.findIndex((photo) => photo.id === selectedPhotoId);
+  const selectedPhoto = selectedPhotoIndex >= 0 ? activeViewerPhotos[selectedPhotoIndex] : null;
+  const selected = memories.items.find((post) => post.id === selectedPhoto?.postId) ?? null;
 
   return (
     <PageTransition>
       <div className="app-page memories-page">
-        <PageHeader
-          eyebrow="SÓ PARA VOCÊS DOIS"
-          title="Memórias"
-          action={
-            <Link className="button button--primary button--compact" to="/app/memories/new">
-              <Plus size={18} /> <span>Nova</span>
-            </Link>
-          }
-        />
-        <div className={`memories-filter${filter === 'favorites' ? ' is-favorites' : ''}`} role="group" aria-label="Filtrar memórias">
-          <span className="memories-filter__indicator" aria-hidden="true" />
-          <button type="button" className={filter === 'all' ? 'is-active' : ''} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Todas</button>
-          <button type="button" className={filter === 'favorites' ? 'is-active' : ''} aria-pressed={filter === 'favorites'} onClick={() => setFilter('favorites')}>Favoritas</button>
-        </div>
-
-        <div className={`memories-filter-content memories-filter-content--${filter}`}>
-          {memories.status === 'loading' ? (
-            <ContentSkeleton variant="memories" label="Carregando suas memórias…" />
-          ) : memories.status === 'error' ? (
-            <ErrorState message={memories.error ?? undefined} onRetry={() => void memories.refresh()} />
-          ) : memories.items.length === 0 ? (
-            <EmptyState
-              icon={Images}
-              title="Sua história começa aqui"
-              description="A primeira foto de vocês vai transformar este espaço."
-              action={<Link className="button button--primary" to="/app/memories/new"><Plus size={17} /> Criar memória</Link>}
-            />
-          ) : visibleItems.length === 0 ? (
-            <EmptyState compact icon={Bookmark} title="Nenhuma favorita ainda" description="Toque no marcador de uma memória para encontrá-la aqui." />
+        <div className={`memories-view memories-view--${view}`}>
+          {view === 'gallery' ? (
+            <>
+              <button className="gallery-back" type="button" onClick={() => { setSelectedPhotoId(null); setView('feed'); }}>
+                <ArrowLeft size={17} /> Memórias
+              </button>
+              <PageHeader eyebrow="TODAS AS FOTOS" title="Galeria" />
+            </>
           ) : (
-            <div className="memories-feed">
-              {visibleItems.map((post) => {
-                const author = authors.get(post.author_user_id) ?? { name: 'Seu amor', photo: null };
-                return (
-                  <MemoryCard
-                    key={post.id}
-                    post={post}
-                    authorName={author.name}
-                    authorPhoto={author.photo}
-                    currentUserId={userId}
-                    onOpen={() => setSelectedId(post.id)}
-                    onInteraction={(postId, liked, favorited) => void memories.setInteraction(postId, liked, favorited)}
-                  />
-                );
-              })}
-            </div>
+            <PageHeader
+              eyebrow="SÓ PARA VOCÊS DOIS"
+              title="Memórias"
+              action={
+                <Link className="button button--primary button--compact" to="/app/memories/new">
+                  <Plus size={18} /> <span>Nova</span>
+                </Link>
+              }
+            />
           )}
+          <div className="memories-toolbar">
+            <div className={`memories-filter${filter === 'favorites' ? ' is-favorites' : ''}`} role="group" aria-label="Filtrar memórias">
+              <span className="memories-filter__indicator" aria-hidden="true" />
+              <button type="button" className={filter === 'all' ? 'is-active' : ''} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Todas</button>
+              <button type="button" className={filter === 'favorites' ? 'is-active' : ''} aria-pressed={filter === 'favorites'} onClick={() => setFilter('favorites')}>Favoritas</button>
+            </div>
+            {view === 'feed' ? (
+              <button className="open-gallery-button" type="button" onClick={() => { setSelectedPhotoId(null); setFilter('all'); setView('gallery'); }}>
+                <Grid2X2 size={15} /> Abrir galeria
+              </button>
+            ) : null}
+          </div>
+
+          <div className={`memories-filter-content memories-filter-content--${filter}`}>
+            {memories.status === 'loading' ? (
+              <ContentSkeleton variant="memories" label="Carregando suas memórias…" />
+            ) : memories.status === 'error' ? (
+              <ErrorState message={memories.error ?? undefined} onRetry={() => void memories.refresh()} />
+            ) : memories.items.length === 0 ? (
+              <EmptyState
+                icon={Images}
+                title="Sua história começa aqui"
+                description="A primeira foto de vocês vai transformar este espaço."
+                action={<Link className="button button--primary" to="/app/memories/new"><Plus size={17} /> Criar memória</Link>}
+              />
+            ) : visibleItems.length === 0 ? (
+              <EmptyState compact icon={Bookmark} title="Nenhuma favorita ainda" description="Toque no marcador de uma memória para encontrá-la aqui." />
+            ) : view === 'gallery' ? (
+              <div className="memory-gallery" aria-label="Galeria de fotos das memórias">
+                {galleryGroups.map((group) => (
+                  <section className="memory-gallery__group" key={group.key}>
+                    <h2>{group.label}</h2>
+                    <div className="memory-gallery__grid">
+                      {group.photos.map((photo) => (
+                        <button key={photo.id} type="button" onClick={() => setSelectedPhotoId(photo.id)} aria-label={`Abrir ${photo.alt}`}>
+                          <img src={getCloudinaryImageUrl(photo.imageUrl, 'thumbnail')} alt="" loading="lazy" decoding="async" />
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <div className="memories-feed">
+                {visibleItems.map((post) => {
+                  const author = authors.get(post.author_user_id) ?? { name: 'Seu amor', photo: null };
+                  return (
+                    <MemoryCard
+                      key={post.id}
+                      post={post}
+                      authorName={author.name}
+                      authorPhoto={author.photo}
+                      currentUserId={userId}
+                      onOpen={(photoIndex) => setSelectedPhotoId(postMediaItems(post)[photoIndex]?.id ?? `${post.id}:primary`)}
+                      onInteraction={(postId, liked, favorited) => void memories.setInteraction(postId, liked, favorited)}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         {memories.status === 'ready' ? (
@@ -324,13 +445,24 @@ export function MemoriesPage() {
 
         <PhotoViewer
           isOpen={Boolean(selected)}
-          imageUrl={selected?.media_url ?? ''}
-          alt={selected?.caption ?? 'Memória do casal'}
-          onClose={() => setSelectedId(null)}
+          imageKey={selectedPhoto?.id ?? ''}
+          imageUrl={selectedPhoto?.imageUrl ?? ''}
+          alt={selectedPhoto?.alt ?? 'Memória do casal'}
+          caption={selected?.caption}
+          previousImageUrl={activeViewerPhotos[selectedPhotoIndex - 1]?.imageUrl}
+          nextImageUrl={activeViewerPhotos[selectedPhotoIndex + 1]?.imageUrl}
+          previousImageKey={activeViewerPhotos[selectedPhotoIndex - 1]?.id}
+          nextImageKey={activeViewerPhotos[selectedPhotoIndex + 1]?.id}
+          onPrevious={selectedPhotoIndex > 0 ? () => setSelectedPhotoId(activeViewerPhotos[selectedPhotoIndex - 1].id) : undefined}
+          onNext={selectedPhotoIndex >= 0 && selectedPhotoIndex < activeViewerPhotos.length - 1
+            ? () => setSelectedPhotoId(activeViewerPhotos[selectedPhotoIndex + 1].id)
+            : undefined}
+          onClose={() => setSelectedPhotoId(null)}
           actions={selected ? (
             <MemoryViewerActions
               key={selected.id}
               post={selected}
+              imageUrl={selectedPhoto?.imageUrl ?? selected.media_url}
               currentUserId={userId}
               requesterName={authors.get(selected.delete_request?.requested_by)?.name ?? 'Seu amor'}
               onRequest={() => memories.requestDeletion(selected.id)}

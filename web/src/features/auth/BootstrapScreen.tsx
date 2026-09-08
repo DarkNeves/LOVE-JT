@@ -1,5 +1,4 @@
-import { Heart } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Heart, Send } from 'lucide-react';
 
 import { Brand } from '../../components/common/Brand';
 import { Button } from '../../components/common/Button';
@@ -8,10 +7,25 @@ import { ErrorState, LoadingState } from '../../components/common/PageStatus';
 import { useSessionBootstrap } from './SessionBootstrapProvider';
 import { useSupabaseAuth } from './SupabaseAuthProvider';
 
-export function ServerWakeScreen() {
+const WAKE_HEARTS = Array.from({ length: 10 }, (_, index) => index + 1);
+
+export function ServerWakeScreen({ isExiting = false }: { isExiting?: boolean }) {
   return (
-    <main className="center-screen server-wake-screen" role="status" aria-live="polite">
+    <main className={`center-screen server-wake-screen${isExiting ? ' is-exiting' : ''}`} role="status" aria-live="polite">
       <Brand />
+      <div className="server-wake-screen__decorations" aria-hidden="true">
+        <div className="server-wake-screen__floating-hearts">
+          {WAKE_HEARTS.map((heart) => <Heart key={heart} fill="currentColor" />)}
+        </div>
+        <Send className="server-wake-screen__plane server-wake-screen__plane--one" fill="currentColor" strokeWidth={1.35} />
+        <Send className="server-wake-screen__plane server-wake-screen__plane--two" fill="currentColor" strokeWidth={1.35} />
+        <span className="server-wake-screen__dot server-wake-screen__dot--one" />
+        <span className="server-wake-screen__dot server-wake-screen__dot--two" />
+        <span className="server-wake-screen__dot server-wake-screen__dot--three" />
+        <i className="server-wake-screen__sparkle server-wake-screen__sparkle--one">✦</i>
+        <i className="server-wake-screen__sparkle server-wake-screen__sparkle--two">✧</i>
+        <i className="server-wake-screen__sparkle server-wake-screen__sparkle--three">✦</i>
+      </div>
       <div className="server-wake-screen__heart" aria-hidden="true">
         <span /><Heart fill="currentColor" />
       </div>
@@ -23,19 +37,7 @@ export function ServerWakeScreen() {
   );
 }
 
-export function BootstrapScreen() {
-  const { status, isInitialBootstrap } = useSessionBootstrap();
-  const [showWakeExperience, setShowWakeExperience] = useState(false);
-
-  useEffect(() => {
-    if (status !== 'loading' || !isInitialBootstrap) {
-      setShowWakeExperience(false);
-      return;
-    }
-    const delay = window.setTimeout(() => setShowWakeExperience(true), 1250);
-    return () => window.clearTimeout(delay);
-  }, [isInitialBootstrap, status]);
-
+export function BootstrapScreen({ showWakeExperience = false }: { showWakeExperience?: boolean }) {
   if (showWakeExperience) {
     return <ServerWakeScreen />;
   }

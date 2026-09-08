@@ -1,5 +1,14 @@
 import * as calendarService from "../services/calendarService";
 import type { AuthenticatedRequest } from "../middleware/auth";
+import type { Response } from "express";
+
+interface DeleteEventParams {
+  eventId: string;
+}
+
+interface DeleteEventBody {
+  room_id?: string;
+}
 
 export async function fetchUpcomingEvents(req: any, res: any) {
   try {
@@ -132,5 +141,43 @@ export async function createEvent(req: any, res: any) {
   } catch (error) {
     console.error("Error creating event:", error);
     return res.status(400).json({ error: "Unable to create event" });
+  }
+}
+
+export async function deleteCalendarEvent(
+  req: AuthenticatedRequest<DeleteEventParams, unknown, DeleteEventBody>,
+  res: Response
+): Promise<void> {
+  try {
+    const eventId = typeof req.params.eventId === "string" ? req.params.eventId.trim() : "";
+    const roomId = typeof req.body?.room_id === "string" ? req.body.room_id.trim() : "";
+    const requesterUserId = req.user?.id ?? "";
+
+    if (!requesterUserId) {
+      res.status(401).json({ error: "Authentication is required" });
+      return;
+    }
+    if (!eventId || !roomId) {
+      res.status(400).json({ error: "A valid event and room are required" });
+      return;
+    }
+
+    const deleted = await calendarService.deleteEvent({
+      event_id: eventId,
+      room_id: roomId,
+      requester_user_id: requesterUserId,
+    });
+    if (!deleted) {
+      res.status(404).json({ error: "Event not found" });
+      return;
+    }
+    res.status(204).send();
+  } catch (error) {
+    console.error("Error deleting event:", error);
+    if (error instanceof Error && error.message === "User is not a member of this room") {
+      res.status(403).json({ error: "User is not authorized to delete this event" });
+      return;
+    }
+    res.status(500).json({ error: "Unable to delete event" });
   }
 }
