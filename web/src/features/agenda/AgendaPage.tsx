@@ -197,9 +197,7 @@ export function AgendaPage() {
           </section>
         ) : reminders.status === 'unsupported' ? (
           <p className="agenda-reminder-state" role="status"><BellOff size={15} /> Notificações não são compatíveis com este navegador.</p>
-        ) : (
-          <p className="agenda-reminder-state" role="status">Verificando notificações…</p>
-        )}
+        ) : null}
 
         <section className="agenda-list-section">
           <header>

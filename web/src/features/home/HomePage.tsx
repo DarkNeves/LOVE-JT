@@ -1,5 +1,6 @@
-import { CalendarDays, Heart, Images, NotebookPen, Plus, RefreshCw } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { CalendarDays, Camera, Clapperboard, Coffee, Heart, Images, MapPin, NotebookPen, Pizza, Plane, Plus, RefreshCw, Sparkles, Star, Target, Trophy, Utensils, Waves } from 'lucide-react';
+import { useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
 import { Brand } from '../../components/common/Brand';
@@ -22,10 +23,33 @@ function SectionAction({ to, label }: { to: string; label: string }) {
   );
 }
 
+function MonthlyGoalVisual({ text }: { text: string }) {
+  const normalized = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
+  const Icon = /filme|cinema|serie/.test(normalized) ? Clapperboard
+    : /pizza/.test(normalized) ? Pizza
+      : /jantar|restaurante|comer|almoco/.test(normalized) ? Utensils
+        : /viagem|viajar|aviao/.test(normalized) ? Plane
+          : /praia|mar/.test(normalized) ? Waves
+            : /cafe/.test(normalized) ? Coffee
+              : /foto|fotografia/.test(normalized) ? Camera
+                : /passeio|parque|trilha|sair/.test(normalized) ? MapPin
+                  : Sparkles;
+  return <span className="monthly-goal-preview__visual" aria-hidden="true"><Icon /></span>;
+}
+
 export function HomePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, partner, room } = useSessionBootstrap();
   const data = useHomeData();
+
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('focus') !== 'shared-note') return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById('shared-note')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [location.search, data.noteStatus]);
 
   const sections = {
     memories: (
@@ -94,6 +118,7 @@ export function HomePage() {
     note: (
       <HomeSection
         key="note"
+        id="shared-note"
         title="Um recado para nós"
         icon={Heart}
         href="/app/note"
@@ -119,6 +144,39 @@ export function HomePage() {
           <ErrorState compact title="Recado indisponível" message="Não foi possível carregar o recado agora." />
         ) : (
           <EmptyState compact icon={Heart} title="Deixe um recadinho" description="Escreva algo para seu amor ver aqui." />
+        )}
+      </HomeSection>
+    ),
+    'monthly-goal': (
+      <HomeSection
+        key="monthly-goal"
+        title="Meta do mês"
+        icon={Target}
+        href="/app/monthly-goal"
+        naturalHeight
+      >
+        {data.monthlyGoalStatus === 'loading' ? (
+          <ContentSkeleton variant="home-note" label="Carregando meta do mês…" />
+        ) : data.monthlyGoal?.chosen_option ? (
+          <Link className={`monthly-goal-preview${data.monthlyGoal.completed_at ? ' is-completed' : ''}`} to="/app/monthly-goal">
+            {data.monthlyGoal.completion_photos[0] ? (
+              <img src={getCloudinaryImageUrl(data.monthlyGoal.completion_photos[0].media_url, 'thumbnail')} alt="" loading="lazy" />
+            ) : <MonthlyGoalVisual text={data.monthlyGoal.chosen_option} />}
+            <span className="monthly-goal-preview__decor" aria-hidden="true"><Heart fill="currentColor" /><Star /><Trophy /><Sparkles /><Heart fill="currentColor" /><Heart fill="currentColor" /><Star /><Sparkles /></span>
+            <span className="monthly-goal-preview__content">
+              <small>META DE {new Date(`${data.monthlyGoal.goal_month}T12:00:00`).toLocaleDateString('pt-BR', { month: 'long' }).toUpperCase()}</small>
+              <strong>{data.monthlyGoal.chosen_option}</strong>
+              <span>{data.monthlyGoal.completed_at ? <><Trophy size={14} /> Meta cumprida ❤️</> : 'Ainda vamos cumprir'}</span>
+            </span>
+          </Link>
+        ) : data.monthlyGoalStatus === 'error' ? (
+          <ErrorState compact title="Meta indisponível" message="Não foi possível carregar a meta deste mês." />
+        ) : (
+          <Link className="monthly-goal-empty" to="/app/monthly-goal">
+            <span><Target size={24} /></span>
+            <strong>A meta deste mês ainda não foi escolhida</strong>
+            <small>Adicionem ideias e girem a roleta juntos.</small>
+          </Link>
         )}
       </HomeSection>
     )

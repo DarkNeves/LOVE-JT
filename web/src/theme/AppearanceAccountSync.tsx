@@ -13,9 +13,11 @@ import {
 const PENDING_SYNC_KEY = 'love-jt/pending-appearance-sync-v1';
 const LAST_ACCOUNT_KEY = 'love-jt/last-appearance-account-v1';
 const validModes = new Set(['light', 'dark', 'system']);
+const validDarkBackgrounds = new Set(['black', 'dark', 'gray']);
 const validThemes = new Set(['wine', 'pink', 'purple', 'blue', 'green', 'coral', 'lavender', 'red', 'deep-blue', 'custom']);
 const defaultPreferences: AccountAppearancePreferences = {
   appearanceMode: 'system',
+  darkBackgroundStyle: 'dark',
   presetId: 'wine',
   customColor: '#A94262',
   isHomeCardFilled: false
@@ -30,6 +32,9 @@ function preferencesFromUser(user: AppUser): AccountAppearancePreferences | null
     : '#A94262';
   return {
     appearanceMode: user.appearance_mode!,
+    darkBackgroundStyle: validDarkBackgrounds.has(user.dark_background_style ?? '')
+      ? user.dark_background_style!
+      : 'dark',
     presetId: user.primary_theme!,
     customColor,
     isHomeCardFilled: user.home_relationship_card_filled
@@ -39,6 +44,7 @@ function preferencesFromUser(user: AppUser): AccountAppearancePreferences | null
 function updateInput(preferences: AccountAppearancePreferences): UpdateProfileInput {
   return {
     appearance_mode: preferences.appearanceMode,
+    dark_background_style: preferences.darkBackgroundStyle,
     primary_theme: preferences.presetId,
     custom_primary_color: preferences.presetId === 'custom' ? preferences.customColor : null,
     home_relationship_card_filled: preferences.isHomeCardFilled

@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
-import type { CouplePost } from '../../types/domain';
+import type { CouplePost, MonthlyGoal } from '../../types/domain';
 import { loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 export function useMemories() {
-  const { posts } = useAppServices();
+  const { posts, monthlyGoals } = useAppServices();
   const { room, userId } = useSessionBootstrap();
   const cacheKey = `memories:${room?.room_id ?? ''}:${userId ?? ''}`;
+  const monthlyGoalCacheKey = `memory-monthly-goals:${room?.room_id ?? ''}:${userId ?? ''}`;
   const cached = readSessionData<CouplePost[]>(cacheKey);
+  const cachedMonthlyGoals = readSessionData<MonthlyGoal[]>(monthlyGoalCacheKey);
+  const hadCachedMonthlyGoalsRef = useRef(cachedMonthlyGoals.hit);
   const [items, setItems] = useState<CouplePost[]>(() => cached.hit ? cached.value : []);
+  const [monthlyGoalItems, setMonthlyGoalItems] = useState<MonthlyGoal[]>(() => cachedMonthlyGoals.hit ? cachedMonthlyGoals.value : []);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => cached.hit ? 'ready' : 'loading');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +28,22 @@ export function useMemories() {
     try {
       const data = await loadSessionData(cacheKey, () => posts.list(room.room_id, userId, 100), refreshing);
       setItems(data);
+      try {
+        const goals = await loadSessionData(monthlyGoalCacheKey, async () => {
+          const [currentGoal, historicalGoals] = await Promise.all([
+            monthlyGoals.getCurrent(room.room_id),
+            monthlyGoals.getHistory(room.room_id)
+          ]);
+          return [...(currentGoal ? [currentGoal] : []), ...historicalGoals].filter(
+            (entry) => Boolean(entry.completed_at && entry.completion_photos.length)
+          );
+        }, refreshing || hadCachedMonthlyGoalsRef.current);
+        setMonthlyGoalItems(goals);
+      } catch {
+        if (!readSessionData<MonthlyGoal[]>(monthlyGoalCacheKey).hit) {
+          setMonthlyGoalItems([]);
+        }
+      }
       setStatus('ready');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível carregar as memórias.');
@@ -31,7 +51,7 @@ export function useMemories() {
     } finally {
       if (!silent) setIsRefreshing(false);
     }
-  }, [cacheKey, posts, room?.room_id, userId]);
+  }, [cacheKey, monthlyGoalCacheKey, monthlyGoals, posts, room?.room_id, userId]);
 
   const applyDeleteRequest = useCallback((request: NonNullable<CouplePost['delete_request']>) => {
     setItems((current) => {
@@ -67,9 +87,11 @@ export function useMemories() {
       name: 'love-jt-posts',
       roomId: room.room_id,
       posts: true,
+      monthlyGoals: true,
       postDeletes: true,
       deleteRequests: true,
       onPostsChanged: () => void load(true, true),
+      onMonthlyGoalsChanged: () => void load(true, true),
       onPostDeleted: removePost,
       onDeleteRequestChanged: applyDeleteRequest
     });
@@ -133,6 +155,57 @@ export function useMemories() {
     }
   }, [cacheKey, items, posts, userId]);
 
+  const setMonthlyGoalInteraction = useCallback(async (goalId: string, liked: boolean, favorited: boolean) => {
+    if (!room?.room_id || !userId) return;
+    const previous = monthlyGoalItems.find((goal) => goal.id === goalId);
+    if (!previous) return;
+    const optimistic = {
+      goal_id: goalId,
+      user_id: userId,
+      liked,
+      favorited,
+      updated_at: new Date().toISOString()
+    };
+    const replace = (goals: MonthlyGoal[], interaction: typeof optimistic) => goals.map((goal) => goal.id === goalId ? {
+      ...goal,
+      interactions: [...(goal.interactions ?? []).filter((item) => item.user_id !== userId), interaction]
+    } : goal);
+    setMonthlyGoalItems((current) => {
+      const next = replace(current, optimistic);
+      writeSessionData(monthlyGoalCacheKey, next);
+      return next;
+    });
+    try {
+      const saved = await monthlyGoals.updateInteraction(room.room_id, goalId, liked, favorited);
+      setMonthlyGoalItems((current) => {
+        const next = replace(current, saved);
+        writeSessionData(monthlyGoalCacheKey, next);
+        return next;
+      });
+    } catch {
+      setMonthlyGoalItems((current) => {
+        const next = current.map((goal) => goal.id === goalId ? previous : goal);
+        writeSessionData(monthlyGoalCacheKey, next);
+        return next;
+      });
+    }
+  }, [monthlyGoalCacheKey, monthlyGoalItems, monthlyGoals, room?.room_id, userId]);
+
+  const deleteMonthlyGoal = useCallback(async (goalId: string) => {
+    if (!room?.room_id) return;
+    await monthlyGoals.delete(room.room_id, goalId);
+    setMonthlyGoalItems((current) => {
+      const next = current.filter((goal) => goal.id !== goalId);
+      writeSessionData(monthlyGoalCacheKey, next);
+      return next;
+    });
+    if (userId) {
+      const currentGoalKey = `monthly-goal:${room.room_id}:${userId}`;
+      const cachedCurrent = readSessionData<MonthlyGoal | null>(currentGoalKey);
+      if (cachedCurrent.hit && cachedCurrent.value?.id === goalId) writeSessionData(currentGoalKey, null);
+    }
+  }, [monthlyGoalCacheKey, monthlyGoals, room?.room_id, userId]);
+
   const requestDeletion = useCallback(async (postId: string) => {
     const request = await posts.requestDeletion(postId);
     applyDeleteRequest(request);
@@ -146,11 +219,14 @@ export function useMemories() {
 
   return {
     items,
+    monthlyGoals: monthlyGoalItems,
     status,
     error,
     isRefreshing,
     refresh: () => load(true),
     setInteraction,
+    setMonthlyGoalInteraction,
+    deleteMonthlyGoal,
     requestDeletion,
     respondToDeletion
   };

@@ -3,6 +3,7 @@ import {
   type PropsWithChildren,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,6 +19,7 @@ interface ModalProps extends PropsWithChildren {
   overlay?: ReactNode;
   size?: 'sm' | 'md' | 'lg';
   backdropVariant?: 'default' | 'strong-blur';
+  resetScrollOnOpen?: boolean;
 }
 
 const focusableSelector =
@@ -32,9 +34,17 @@ export function Modal({
   overlay,
   size = 'md',
   backdropVariant = 'default',
+  resetScrollOnOpen = false,
   children
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useLayoutEffect(() => {
+    if (!isOpen || !resetScrollOnOpen || !panelRef.current) return;
+    panelRef.current.scrollTop = 0;
+  }, [isOpen, resetScrollOnOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -49,7 +59,7 @@ export function Modal({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !panelRef.current) return;
@@ -74,7 +84,7 @@ export function Modal({
       document.body.style.overflow = previousOverflow;
       previousFocus?.focus();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose();

@@ -16,6 +16,7 @@ export interface AppUser {
   profile_card_style?: ProfileCardStyle | null;
   profile_card_color?: string | null;
   appearance_mode?: AppearanceModePreference | null;
+  dark_background_style?: DarkBackgroundStylePreference | null;
   primary_theme?: PrimaryThemePreference | null;
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean | null;
@@ -24,6 +25,7 @@ export interface AppUser {
 
 export type ProfileCardStyle = 'minimal' | 'romantic' | 'colorful';
 export type AppearanceModePreference = 'light' | 'dark' | 'system';
+export type DarkBackgroundStylePreference = 'black' | 'dark' | 'gray';
 export type PrimaryThemePreference =
   | 'wine'
   | 'pink'
@@ -168,9 +170,46 @@ export interface UpdateProfileInput {
   profile_card_style?: ProfileCardStyle;
   profile_card_color?: string | null;
   appearance_mode?: AppearanceModePreference;
+  dark_background_style?: DarkBackgroundStylePreference;
   primary_theme?: PrimaryThemePreference;
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;
+}
+
+export interface MonthlyGoalPhoto {
+  id: string;
+  goal_id: string;
+  media_url: string;
+  cloudinary_public_id: string | null;
+  display_order: number;
+  created_at: string;
+}
+
+export interface MonthlyGoalInteraction {
+  goal_id: string;
+  user_id: string;
+  liked: boolean;
+  favorited: boolean;
+  updated_at: string;
+}
+
+export interface MonthlyGoal {
+  id: string;
+  room_id: string;
+  goal_month: string;
+  options: string[];
+  chosen_option: string | null;
+  created_by: string;
+  spun_by: string | null;
+  spun_at: string | null;
+  completion_date: string | null;
+  completion_caption: string | null;
+  completed_by: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  completion_photos: MonthlyGoalPhoto[];
+  interactions: MonthlyGoalInteraction[];
 }
 
 export type ResourceStatus = 'idle' | 'loading' | 'ready' | 'error';

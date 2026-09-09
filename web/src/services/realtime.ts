@@ -11,12 +11,14 @@ interface RoomSubscriptionOptions {
   deleteRequests?: boolean;
   notes?: boolean;
   events?: boolean;
+  monthlyGoals?: boolean;
   room?: boolean;
   onPostsChanged?: (change: RoomChangeEvent) => void;
   onPostDeleted?: (postId: string) => void;
   onDeleteRequestChanged?: (request: CouplePostDeleteRequest) => void;
   onNotesChanged?: (change: RoomChangeEvent) => void;
   onEventsChanged?: (change: RoomChangeEvent) => void;
+  onMonthlyGoalsChanged?: (change: RoomChangeEvent) => void;
   onRoomChanged?: (room: Room) => void;
   onUnavailable?: () => void;
 }
@@ -69,6 +71,13 @@ export function subscribeToRoomChanges(options: RoomSubscriptionOptions) {
       'postgres_changes',
       { event: '*', schema: 'public', table: 'events', filter: `room_id=eq.${options.roomId}` },
       (payload) => options.onEventsChanged?.({ eventType: payload.eventType, occurredAt: Date.now() })
+    );
+  }
+  if (options.monthlyGoals) {
+    channel = channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'couple_monthly_goals', filter: `room_id=eq.${options.roomId}` },
+      (payload) => options.onMonthlyGoalsChanged?.({ eventType: payload.eventType, occurredAt: Date.now() })
     );
   }
   if (options.room) {

@@ -13,6 +13,7 @@ import { CreateTogetherPage } from '../features/create/CreateTogetherPage';
 import { HomePage } from '../features/home/HomePage';
 import { MemoriesPage } from '../features/memories/MemoriesPage';
 import { MemoryComposerPage } from '../features/memories/MemoryComposerPage';
+import { MonthlyGoalPage } from '../features/monthlyGoals/MonthlyGoalPage';
 import { SharedNotePage } from '../features/notes/SharedNotePage';
 import { ProfilePage } from '../features/profile/ProfilePage';
 import { NotFoundPage } from './NotFoundPage';
@@ -100,6 +101,7 @@ export function AppRouter() {
           <Route path="create" element={<CreateTogetherPage />} />
           <Route path="agenda" element={<AgendaPage />} />
           <Route path="note" element={<SharedNotePage />} />
+          <Route path="monthly-goal" element={<MonthlyGoalPage />} />
           <Route path="profile" element={<ProfilePage />} />
         </Route>
 

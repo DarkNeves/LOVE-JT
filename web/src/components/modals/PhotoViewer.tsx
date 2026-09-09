@@ -24,12 +24,15 @@ interface ViewerTransform extends Point {
   scale: number;
 }
 
+const SLIDE_GUTTER_PX = 12;
+
 interface PhotoViewerProps {
   isOpen: boolean;
   imageKey: string;
   imageUrl: string;
   alt: string;
   caption?: string | null;
+  contextLabel?: string;
   previousImageUrl?: string;
   nextImageUrl?: string;
   previousImageKey?: string;
@@ -55,6 +58,7 @@ export function PhotoViewer({
   imageUrl,
   alt,
   caption,
+  contextLabel,
   previousImageUrl,
   nextImageUrl,
   previousImageKey,
@@ -358,7 +362,8 @@ export function PhotoViewer({
       const destinationReady = swipeX < 0 ? gesture.canSwipeNext : gesture.canSwipePrevious;
       if ((distance >= threshold || intentionalFlick) && navigate && destinationReady) {
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        applySwipe(swipeX < 0 ? -boundsRef.current.viewportWidth : boundsRef.current.viewportWidth, !reducedMotion);
+        const slideTravel = boundsRef.current.viewportWidth + SLIDE_GUTTER_PX;
+        applySwipe(swipeX < 0 ? -slideTravel : slideTravel, !reducedMotion);
         swipeTimeoutRef.current = window.setTimeout(() => {
           swipeTimeoutRef.current = 0;
           navigate();
@@ -471,8 +476,9 @@ export function PhotoViewer({
                 ) : null}
               </div>
             </div>
-            {visibleCaption || actions ? (
+            {contextLabel || visibleCaption || actions ? (
               <div className="photo-viewer__footer">
+                {contextLabel ? <span className="photo-viewer__context">{contextLabel}</span> : null}
                 {visibleCaption ? <p className="photo-viewer__caption">{visibleCaption}</p> : null}
                 {actions ? <div className="photo-viewer__actions">{actions}</div> : null}
               </div>

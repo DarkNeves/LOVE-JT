@@ -11,6 +11,7 @@ import {
 
 export type AppearanceMode = 'light' | 'dark' | 'system';
 export type ResolvedAppearance = Exclude<AppearanceMode, 'system'>;
+export type DarkBackgroundStyle = 'black' | 'dark' | 'gray';
 export type LoveAccentPresetId =
   | 'wine'
   | 'pink'
@@ -61,6 +62,7 @@ export const LOVE_ACCENTS: readonly LoveAccentPreset[] = [
 const STORAGE_KEY = 'love-jt/personal-accent-v1';
 const CUSTOM_COLOR_STORAGE_KEY = 'love-jt/custom-accent-v1';
 const APPEARANCE_STORAGE_KEY = 'love-jt/appearance-v1';
+const DARK_BACKGROUND_STORAGE_KEY = 'love-jt/dark-background-v1';
 const HOME_CARD_STORAGE_KEY = 'love-jt/filled-home-card-v1';
 const DEFAULT_PRESET = LOVE_ACCENTS[0];
 const DEFAULT_CUSTOM_COLOR = '#A94262';
@@ -76,11 +78,13 @@ interface LoveThemeValue {
   accent: LoveAccentColors;
   appearanceMode: AppearanceMode;
   resolvedAppearance: ResolvedAppearance;
+  darkBackgroundStyle: DarkBackgroundStyle;
   customColor: string;
   isHomeCardFilled: boolean;
   appearancePreferences: AccountAppearancePreferences;
   hydrateAccountPreferences: (userId: string, preferences: AccountAppearancePreferences) => void;
   setAppearanceMode: (mode: AppearanceMode) => void;
+  setDarkBackgroundStyle: (style: DarkBackgroundStyle) => void;
   setCustomColor: (color: string) => void;
   setPreset: (presetId: LoveAccentPresetId) => void;
   setHomeCardFilled: (isFilled: boolean) => void;
@@ -92,16 +96,19 @@ const LoveThemeContext = createContext<LoveThemeValue>({
   accent: DEFAULT_PRESET.colors,
   appearanceMode: 'system',
   resolvedAppearance: 'light',
+  darkBackgroundStyle: 'dark',
   customColor: DEFAULT_CUSTOM_COLOR,
   isHomeCardFilled: false,
   appearancePreferences: {
     appearanceMode: 'system',
+    darkBackgroundStyle: 'dark',
     presetId: DEFAULT_PRESET.id,
     customColor: DEFAULT_CUSTOM_COLOR,
     isHomeCardFilled: false
   },
   hydrateAccountPreferences: () => undefined,
   setAppearanceMode: () => undefined,
+  setDarkBackgroundStyle: () => undefined,
   setCustomColor: () => undefined,
   setPreset: () => undefined,
   setHomeCardFilled: () => undefined,
@@ -118,6 +125,10 @@ function isAccentSelectionId(value: string | null | undefined): value is LoveAcc
 
 function isAppearanceMode(value: string | null | undefined): value is AppearanceMode {
   return value === 'light' || value === 'dark' || value === 'system';
+}
+
+function isDarkBackgroundStyle(value: string | null | undefined): value is DarkBackgroundStyle {
+  return value === 'black' || value === 'dark' || value === 'gray';
 }
 
 function normalizeHexColor(value: string | null) {
@@ -170,7 +181,7 @@ function contrastRatio(first: string, second: string) {
 }
 
 function ensureAccentContrast(primary: string, appearance: ResolvedAppearance) {
-  const surface = appearance === 'dark' ? '#121012' : '#FFFDFC';
+  const surface = appearance === 'dark' ? '#0B0B0D' : '#FFFDFC';
   let adjusted = primary;
 
   for (let step = 1; contrastRatio(adjusted, '#FFFFFF') < 4.5 && step <= 40; step += 1) {
@@ -192,10 +203,10 @@ function deriveAccent(primarySource: string, appearance: ResolvedAppearance): Lo
 
   return {
     primary,
-    primaryPressed: mixHex(primary, '#130D0F', isDark ? 0.1 : 0.16),
-    primarySoft: mixHex(primary, isDark ? '#191517' : '#FFFDFC', isDark ? 0.76 : 0.86),
+    primaryPressed: mixHex(primary, isDark ? '#101012' : '#130D0F', isDark ? 0.1 : 0.16),
+    primarySoft: mixHex(primary, isDark ? '#151517' : '#FFFDFC', isDark ? 0.76 : 0.86),
     primaryMuted: mixHex(primary, isDark ? '#FFFFFF' : '#FFFDFC', isDark ? 0.28 : 0.38),
-    primaryBorder: mixHex(primary, '#130D0F', isDark ? 0.06 : 0.14),
+    primaryBorder: mixHex(primary, isDark ? '#101012' : '#130D0F', isDark ? 0.06 : 0.14),
     onPrimary: '#FFFFFF'
   };
 }
@@ -240,8 +251,18 @@ function readStoredHomeCardPreference() {
   }
 }
 
+function readStoredDarkBackgroundStyle(): DarkBackgroundStyle {
+  try {
+    const stored = window.localStorage.getItem(DARK_BACKGROUND_STORAGE_KEY);
+    return isDarkBackgroundStyle(stored) ? stored : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
 export interface AccountAppearancePreferences {
   appearanceMode: AppearanceMode;
+  darkBackgroundStyle: DarkBackgroundStyle;
   presetId: LoveAccentSelectionId;
   customColor: string;
   isHomeCardFilled: boolean;
@@ -253,11 +274,13 @@ export function readAccountAppearancePreferences(userId: string): AccountAppeara
   try {
     const value = JSON.parse(window.localStorage.getItem(`${ACCOUNT_CACHE_KEY}:${userId}`) ?? 'null') as Partial<AccountAppearancePreferences> | null;
     const appearanceMode = value?.appearanceMode;
+    const darkBackgroundStyle = value?.darkBackgroundStyle;
     const presetId = value?.presetId;
     const customColor = normalizeHexColor(value?.customColor ?? null);
     if (value && isAppearanceMode(appearanceMode) && isAccentSelectionId(presetId)) {
       return {
         appearanceMode,
+        darkBackgroundStyle: isDarkBackgroundStyle(darkBackgroundStyle) ? darkBackgroundStyle : 'dark',
         presetId,
         customColor: customColor ?? DEFAULT_CUSTOM_COLOR,
         isHomeCardFilled: value.isHomeCardFilled === true
@@ -273,6 +296,7 @@ export function cacheAccountAppearancePreferences(userId: string, preferences: A
   try {
     window.localStorage.setItem(`${ACCOUNT_CACHE_KEY}:${userId}`, JSON.stringify(preferences));
     window.localStorage.setItem(APPEARANCE_STORAGE_KEY, preferences.appearanceMode);
+    window.localStorage.setItem(DARK_BACKGROUND_STORAGE_KEY, preferences.darkBackgroundStyle);
     window.localStorage.setItem(STORAGE_KEY, preferences.presetId);
     window.localStorage.setItem(CUSTOM_COLOR_STORAGE_KEY, preferences.customColor);
     window.localStorage.setItem(HOME_CARD_STORAGE_KEY, String(preferences.isHomeCardFilled));
@@ -285,6 +309,7 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
   const [presetId, setPresetId] = useState<LoveAccentSelectionId>(readStoredAccentSelection);
   const [customColor, setCustomColorValue] = useState(readStoredCustomColor);
   const [appearanceMode, setAppearanceModeValue] = useState<AppearanceMode>(readStoredAppearanceMode);
+  const [darkBackgroundStyle, setDarkBackgroundStyleValue] = useState<DarkBackgroundStyle>(readStoredDarkBackgroundStyle);
   const [systemAppearance, setSystemAppearance] = useState<ResolvedAppearance>(readSystemAppearance);
   const [isHomeCardFilled, setIsHomeCardFilled] = useState(readStoredHomeCardPreference);
   const resolvedAppearance = appearanceMode === 'system' ? systemAppearance : appearanceMode;
@@ -296,10 +321,11 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
   );
   const appearancePreferences = useMemo<AccountAppearancePreferences>(() => ({
     appearanceMode,
+    darkBackgroundStyle,
     presetId,
     customColor,
     isHomeCardFilled
-  }), [appearanceMode, customColor, isHomeCardFilled, presetId]);
+  }), [appearanceMode, customColor, darkBackgroundStyle, isHomeCardFilled, presetId]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
@@ -315,6 +341,7 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.appearance = resolvedAppearance;
+    root.dataset.darkBackground = darkBackgroundStyle;
     root.style.setProperty('--color-primary', accent.primary);
     root.style.setProperty('--color-primary-pressed', accent.primaryPressed);
     root.style.setProperty('--color-primary-soft', accent.primarySoft);
@@ -322,10 +349,11 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     root.style.setProperty('--color-primary-border', accent.primaryBorder);
     root.style.setProperty('--color-on-primary', accent.onPrimary);
 
-  }, [accent, resolvedAppearance]);
+  }, [accent, darkBackgroundStyle, resolvedAppearance]);
 
   const hydrateAccountPreferences = useCallback((userId: string, preferences: AccountAppearancePreferences) => {
     setAppearanceModeValue(preferences.appearanceMode);
+    setDarkBackgroundStyleValue(preferences.darkBackgroundStyle);
     setPresetId(preferences.presetId);
     setCustomColorValue(preferences.customColor);
     setIsHomeCardFilled(preferences.isHomeCardFilled);
@@ -336,6 +364,15 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     setAppearanceModeValue(mode);
     try {
       window.localStorage.setItem(APPEARANCE_STORAGE_KEY, mode);
+    } catch {
+      // Keep the preference for this session if storage is unavailable.
+    }
+  }, []);
+
+  const setDarkBackgroundStyle = useCallback((style: DarkBackgroundStyle) => {
+    setDarkBackgroundStyleValue(style);
+    try {
+      window.localStorage.setItem(DARK_BACKGROUND_STORAGE_KEY, style);
     } catch {
       // Keep the preference for this session if storage is unavailable.
     }
@@ -378,11 +415,13 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
       accent,
       appearanceMode,
       resolvedAppearance,
+      darkBackgroundStyle,
       customColor,
       isHomeCardFilled,
       appearancePreferences,
       hydrateAccountPreferences,
       setAppearanceMode,
+      setDarkBackgroundStyle,
       setCustomColor,
       setPreset,
       setHomeCardFilled,
@@ -393,11 +432,13 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
       appearancePreferences,
       appearanceMode,
       customColor,
+      darkBackgroundStyle,
       isHomeCardFilled,
       hydrateAccountPreferences,
       presetId,
       resolvedAppearance,
       setAppearanceMode,
+      setDarkBackgroundStyle,
       setCustomColor,
       setHomeCardFilled,
       setPreset

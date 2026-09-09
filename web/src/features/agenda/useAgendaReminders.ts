@@ -55,9 +55,9 @@ export function useAgendaReminders() {
       return;
     }
 
-    setStatus('available');
-    void navigator.serviceWorker.getRegistration()
-      .then((registration) => registration?.active ? registration.pushManager.getSubscription() : null)
+    setStatus('checking');
+    void getActiveServiceWorkerRegistration()
+      .then((registration) => registration.pushManager.getSubscription())
       .then(async (subscription) => {
         if (subscription) await notifications.registerWebPushSubscription(serializeSubscription(subscription));
         if (active) setStatus(subscription ? 'subscribed' : 'available');

@@ -1,4 +1,4 @@
-export type HomeSectionId = 'memories' | 'agenda' | 'note';
+export type HomeSectionId = 'memories' | 'agenda' | 'note' | 'monthly-goal';
 
 export interface HomeActivity {
   section: HomeSectionId;
@@ -19,7 +19,7 @@ export function readHomeActivity(roomId: string): HomeActivity | null {
     if (!value) return null;
     const parsed = JSON.parse(value) as Partial<HomeActivity>;
     if (
-      !['memories', 'agenda', 'note'].includes(parsed.section ?? '')
+      !['memories', 'agenda', 'note', 'monthly-goal'].includes(parsed.section ?? '')
       || typeof parsed.occurredAt !== 'number'
       || !Number.isFinite(parsed.occurredAt)
     ) return null;

@@ -61,11 +61,13 @@ export function ProfilePage() {
   const {
     accent,
     appearanceMode,
+    darkBackgroundStyle,
     customColor,
     isHomeCardFilled,
     presetId,
     resolvedAppearance,
     setAppearanceMode,
+    setDarkBackgroundStyle,
     setCustomColor,
     setHomeCardFilled,
     setPreset,
@@ -490,6 +492,31 @@ export function ProfilePage() {
               </button>
             </div>
           </div>
+
+          {resolvedAppearance === 'dark' ? (
+            <div className="appearance-group">
+              <p className="appearance-group__label">ESTILO DO FUNDO ESCURO</p>
+              <div className="dark-background-picker" role="radiogroup" aria-label="Estilo do fundo escuro">
+                {([
+                  ['black', 'Preto', 'Base quase preta'],
+                  ['dark', 'Escuro', 'Preto suave neutro'],
+                  ['gray', 'Cinza', 'Grafite neutro']
+                ] as const).map(([value, label, description]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={darkBackgroundStyle === value}
+                    className={darkBackgroundStyle === value ? 'is-selected' : ''}
+                    onClick={() => setDarkBackgroundStyle(value)}
+                  >
+                    <span className={`dark-background-picker__swatch is-${value}`} aria-hidden="true" />
+                    <span><strong>{label}</strong><small>{description}</small></span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           <div className="appearance-group">
             <p className="appearance-group__label">COR PRINCIPAL</p>

@@ -5,6 +5,7 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 interface HomeSectionProps extends PropsWithChildren {
+  id?: string;
   title: string;
   icon: LucideIcon;
   href?: string;
@@ -12,7 +13,7 @@ interface HomeSectionProps extends PropsWithChildren {
   naturalHeight?: boolean;
 }
 
-export function HomeSection({ title, icon: Icon, href, action, naturalHeight, children }: HomeSectionProps) {
+export function HomeSection({ id, title, icon: Icon, href, action, naturalHeight, children }: HomeSectionProps) {
   const reduceMotion = useReducedMotion();
   const titleContent = (
     <>
@@ -24,6 +25,7 @@ export function HomeSection({ title, icon: Icon, href, action, naturalHeight, ch
 
   return (
     <motion.section
+      id={id}
       className={`home-section${naturalHeight ? ' home-section--natural' : ''}`}
       layout="position"
       transition={reduceMotion ? { duration: 0 } : { duration: 0.3, ease: [0.22, 1, 0.36, 1] }}

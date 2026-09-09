@@ -75,6 +75,7 @@ export const RelationshipCard = memo(function RelationshipCard({ relationshipSta
         <div className="relationship-card__floating-hearts" aria-hidden="true">
           <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
           <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
+          <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
         </div>
         <header>
           <div>

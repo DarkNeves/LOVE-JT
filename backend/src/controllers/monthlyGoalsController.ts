@@ -1,0 +1,100 @@
+import { NextFunction, Response } from "express";
+
+import type { AuthenticatedRequest } from "../middleware/auth";
+import * as monthlyGoalsService from "../services/monthlyGoalsService";
+
+function identity(req: AuthenticatedRequest<{ roomId: string }>) {
+  return { roomId: req.params.roomId?.trim(), userId: req.user?.id };
+}
+
+export async function getCurrent(req: AuthenticatedRequest<{ roomId: string }>, res: Response, next: NextFunction) {
+  try {
+    const { roomId, userId } = identity(req);
+    if (!roomId || !userId) { res.status(400).json({ error: "Room is required" }); return; }
+    res.status(200).json({ data: await monthlyGoalsService.fetchCurrent(roomId, userId) });
+  } catch (error) { next(error); }
+}
+
+export async function getHistory(req: AuthenticatedRequest<{ roomId: string }>, res: Response, next: NextFunction) {
+  try {
+    const { roomId, userId } = identity(req);
+    if (!roomId || !userId) { res.status(400).json({ error: "Room is required" }); return; }
+    res.status(200).json({ data: await monthlyGoalsService.fetchHistory(roomId, userId) });
+  } catch (error) { next(error); }
+}
+
+export async function saveOptions(req: AuthenticatedRequest<{ roomId: string }>, res: Response, next: NextFunction) {
+  try {
+    const { roomId, userId } = identity(req);
+    const body = req.body as { options?: unknown };
+    const options = Array.isArray(body.options) ? body.options : null;
+    if (!roomId || !userId || !options || options.some((value: unknown) => typeof value !== "string")) {
+      res.status(400).json({ error: "Provide a valid option list" }); return;
+    }
+    res.status(200).json({ data: await monthlyGoalsService.saveOptions(roomId, userId, options) });
+  } catch (error) { next(error); }
+}
+
+export async function spin(req: AuthenticatedRequest<{ roomId: string }>, res: Response, next: NextFunction) {
+  try {
+    const { roomId, userId } = identity(req);
+    if (!roomId || !userId) { res.status(400).json({ error: "Room is required" }); return; }
+    res.status(200).json({ data: await monthlyGoalsService.spin(roomId, userId) });
+  } catch (error) { next(error); }
+}
+
+export async function complete(req: AuthenticatedRequest<{ roomId: string }>, res: Response, next: NextFunction) {
+  try {
+    const { roomId, userId } = identity(req);
+    const body = req.body as { completion_date?: unknown; caption?: unknown; photos?: unknown };
+    const completionDate = typeof body.completion_date === "string" ? body.completion_date : "";
+    const caption = typeof body.caption === "string" ? body.caption.trim() || null : null;
+    const photos = Array.isArray(body.photos) ? body.photos : null;
+    if (!roomId || !userId || !/^\d{4}-\d{2}-\d{2}$/.test(completionDate) || !photos?.length) {
+      res.status(400).json({ error: "Completion date and at least one photo are required" }); return;
+    }
+    res.status(200).json({ data: await monthlyGoalsService.complete({
+      room_id: roomId,
+      user_id: userId,
+      completion_date: completionDate,
+      caption,
+      photos,
+    }) });
+  } catch (error) { next(error); }
+}
+
+export async function remove(req: AuthenticatedRequest<{ roomId: string; goalId: string }>, res: Response, next: NextFunction) {
+  try {
+    const roomId = req.params.roomId?.trim();
+    const goalId = req.params.goalId?.trim();
+    const userId = req.user?.id;
+    if (!roomId || !userId || !goalId) { res.status(400).json({ error: "Meta inválida" }); return; }
+    res.status(200).json({ data: await monthlyGoalsService.deleteGoal(roomId, goalId, userId) });
+  } catch (error) {
+    if (error instanceof monthlyGoalsService.MonthlyGoalDeleteError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
+}
+
+export async function updateInteraction(req: AuthenticatedRequest<{ roomId: string; goalId: string }>, res: Response, next: NextFunction) {
+  try {
+    const roomId = req.params.roomId?.trim();
+    const goalId = req.params.goalId?.trim();
+    const userId = req.user?.id;
+    const { liked, favorited } = req.body as { liked?: unknown; favorited?: unknown };
+    if (!roomId || !goalId || !userId || typeof liked !== "boolean" || typeof favorited !== "boolean") {
+      res.status(400).json({ error: "Meta, curtida e favorito são obrigatórios" });
+      return;
+    }
+    res.status(200).json({ data: await monthlyGoalsService.updateInteraction({
+      room_id: roomId,
+      goal_id: goalId,
+      user_id: userId,
+      liked,
+      favorited,
+    }) });
+  } catch (error) { next(error); }
+}

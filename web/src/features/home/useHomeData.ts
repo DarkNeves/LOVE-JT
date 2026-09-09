@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
-import type { CalendarEvent, CoupleNote, CouplePost, ResourceStatus } from '../../types/domain';
+import type { CalendarEvent, CoupleNote, CouplePost, MonthlyGoal, ResourceStatus } from '../../types/domain';
 import {
   HOME_ACTIVITY_WINDOW_MS,
   type HomeActivity,
@@ -18,9 +18,11 @@ interface HomeState {
   posts: CouplePost[];
   events: CalendarEvent[];
   note: CoupleNote | null;
+  monthlyGoal: MonthlyGoal | null;
   postsStatus: ResourceStatus;
   eventsStatus: ResourceStatus;
   noteStatus: ResourceStatus;
+  monthlyGoalStatus: ResourceStatus;
   isRefreshing: boolean;
 }
 
@@ -28,19 +30,23 @@ const initialState: HomeState = {
   posts: [],
   events: [],
   note: null,
+  monthlyGoal: null,
   postsStatus: 'loading',
   eventsStatus: 'loading',
   noteStatus: 'loading',
+  monthlyGoalStatus: 'loading',
   isRefreshing: false
 };
 
 const curatedSectionOrders: readonly (readonly HomeSectionId[])[] = [
-  ['memories', 'agenda', 'note'],
-  ['agenda', 'note', 'memories'],
-  ['note', 'memories', 'agenda'],
-  ['memories', 'note', 'agenda'],
-  ['agenda', 'memories', 'note'],
-  ['note', 'agenda', 'memories']
+  ['memories', 'agenda', 'monthly-goal', 'note'],
+  ['agenda', 'note', 'memories', 'monthly-goal'],
+  ['monthly-goal', 'memories', 'note', 'agenda'],
+  ['note', 'monthly-goal', 'agenda', 'memories'],
+  ['memories', 'monthly-goal', 'agenda', 'note'],
+  ['agenda', 'memories', 'note', 'monthly-goal'],
+  ['note', 'agenda', 'monthly-goal', 'memories'],
+  ['monthly-goal', 'note', 'memories', 'agenda']
 ];
 
 function getCurrentTimeSlotOrder(now = new Date()): HomeSectionId[] {
@@ -56,24 +62,28 @@ function timestamp(value?: string | null) {
 }
 
 export function useHomeData() {
-  const { posts, calendar, notes } = useAppServices();
+  const { posts, calendar, notes, monthlyGoals } = useAppServices();
   const { userId, room, refresh: refreshSession } = useSessionBootstrap();
   const cachePrefix = `${room?.room_id ?? ''}:${userId ?? ''}`;
   const postsKey = `home-posts:${cachePrefix}`;
   const eventsKey = `home-events:${cachePrefix}`;
   const noteKey = `note:${cachePrefix}`;
+  const monthlyGoalKey = `monthly-goal:${cachePrefix}`;
   const [state, setState] = useState<HomeState>(() => {
     const cachedPosts = readSessionData<CouplePost[]>(postsKey);
     const cachedEvents = readSessionData<CalendarEvent[]>(eventsKey);
     const cachedNote = readSessionData<CoupleNote | null>(noteKey);
+    const cachedMonthlyGoal = readSessionData<MonthlyGoal | null>(monthlyGoalKey);
     return {
       ...initialState,
       posts: cachedPosts.hit ? cachedPosts.value : [],
       events: cachedEvents.hit ? cachedEvents.value : [],
       note: cachedNote.hit ? cachedNote.value : null,
+      monthlyGoal: cachedMonthlyGoal.hit ? cachedMonthlyGoal.value : null,
       postsStatus: cachedPosts.hit ? 'ready' : 'loading',
       eventsStatus: cachedEvents.hit ? 'ready' : 'loading',
-      noteStatus: cachedNote.hit ? 'ready' : 'loading'
+      noteStatus: cachedNote.hit ? 'ready' : 'loading',
+      monthlyGoalStatus: cachedMonthlyGoal.hit ? 'ready' : 'loading'
     };
   });
   const [activityVersion, setActivityVersion] = useState(0);
@@ -89,10 +99,12 @@ export function useHomeData() {
     if (newestPost) candidates.push({ section: 'memories', occurredAt: newestPost });
     const noteUpdatedAt = timestamp(state.note?.updated_at);
     if (noteUpdatedAt) candidates.push({ section: 'note', occurredAt: noteUpdatedAt });
+    const goalUpdatedAt = timestamp(state.monthlyGoal?.updated_at);
+    if (goalUpdatedAt) candidates.push({ section: 'monthly-goal', occurredAt: goalUpdatedAt });
     return candidates
       .filter((activity) => activity.occurredAt + HOME_ACTIVITY_WINDOW_MS > activityNow)
       .sort((left, right) => right.occurredAt - left.occurredAt)[0] ?? null;
-  }, [activityNow, activityVersion, room?.room_id, state.note?.updated_at, state.posts]);
+  }, [activityNow, activityVersion, room?.room_id, state.monthlyGoal?.updated_at, state.note?.updated_at, state.posts]);
 
   const sectionOrder = useMemo(() => recentActivity
     ? [recentActivity.section, ...timeSlotOrder.filter((section) => section !== recentActivity.section)]
@@ -141,9 +153,22 @@ export function useHomeData() {
     }
   }, [noteKey, notes, room?.room_id, userId]);
 
+  const loadMonthlyGoal = useCallback(async (force = false) => {
+    if (!room?.room_id || !userId) return;
+    if (!force && !readSessionData<MonthlyGoal | null>(monthlyGoalKey).hit) {
+      setState((current) => ({ ...current, monthlyGoalStatus: 'loading' }));
+    }
+    try {
+      const data = await loadSessionData(monthlyGoalKey, () => monthlyGoals.getCurrent(room.room_id), force);
+      setState((current) => ({ ...current, monthlyGoal: data, monthlyGoalStatus: 'ready' }));
+    } catch {
+      setState((current) => ({ ...current, monthlyGoalStatus: 'error' }));
+    }
+  }, [monthlyGoalKey, monthlyGoals, room?.room_id, userId]);
+
   const loadContent = useCallback(async () => {
-    await Promise.allSettled([loadPosts(), loadEvents(), loadNote()]);
-  }, [loadEvents, loadNote, loadPosts]);
+    await Promise.allSettled([loadPosts(), loadEvents(), loadNote(), loadMonthlyGoal()]);
+  }, [loadEvents, loadMonthlyGoal, loadNote, loadPosts]);
 
   const refresh = useCallback(async (silent = false) => {
     if (!silent) setState((current) => ({ ...current, isRefreshing: true }));
@@ -151,10 +176,11 @@ export function useHomeData() {
       loadPosts(true),
       loadEvents(true),
       loadNote(true),
+      loadMonthlyGoal(true),
       refreshSession({ silent: true })
     ]);
     if (!silent) setState((current) => ({ ...current, isRefreshing: false }));
-  }, [loadEvents, loadNote, loadPosts, refreshSession]);
+  }, [loadEvents, loadMonthlyGoal, loadNote, loadPosts, refreshSession]);
 
   useEffect(() => {
     if (!room?.room_id || !userId) {
@@ -188,6 +214,7 @@ export function useHomeData() {
       posts: true,
       notes: true,
       events: true,
+      monthlyGoals: true,
       onPostsChanged: (change) => {
         markHomeActivity(room.room_id, 'memories', change.occurredAt);
         void loadPosts(true);
@@ -199,9 +226,13 @@ export function useHomeData() {
       onEventsChanged: (change) => {
         if (change.eventType !== 'DELETE') markHomeActivity(room.room_id, 'agenda', change.occurredAt);
         void loadEvents(true);
+      },
+      onMonthlyGoalsChanged: (change) => {
+        if (change.eventType !== 'DELETE') markHomeActivity(room.room_id, 'monthly-goal', change.occurredAt);
+        void loadMonthlyGoal(true);
       }
     });
-  }, [loadEvents, loadNote, loadPosts, room?.room_id]);
+  }, [loadEvents, loadMonthlyGoal, loadNote, loadPosts, room?.room_id]);
 
   useEffect(() => {
     const refreshOnFocus = () => void refresh(true);

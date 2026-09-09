@@ -20,6 +20,8 @@ interface BottomSheetProps extends PropsWithChildren {
 
 export function BottomSheet({ isOpen, onClose, ariaLabel, className = '', style, children }: BottomSheetProps) {
   const sheetRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -28,7 +30,7 @@ export function BottomSheet({ isOpen, onClose, ariaLabel, className = '', style,
     document.body.style.overflow = 'hidden';
     const frame = window.requestAnimationFrame(() => sheetRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus());
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') onCloseRef.current();
     };
     document.addEventListener('keydown', closeOnEscape);
     return () => {
@@ -37,7 +39,7 @@ export function BottomSheet({ isOpen, onClose, ariaLabel, className = '', style,
       document.removeEventListener('keydown', closeOnEscape);
       previousFocus?.focus();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose();
