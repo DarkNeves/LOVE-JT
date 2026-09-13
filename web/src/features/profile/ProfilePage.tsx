@@ -26,6 +26,11 @@ import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
+import {
+  readNotificationIconPreference,
+  saveNotificationIconPreference,
+  type NotificationIconStyle
+} from '../../services/notificationIconPreference';
 import { updatePwaAndReload } from '../../services/pwaUpdate';
 import type { ProfileCardStyle, UpdateProfileInput } from '../../types/domain';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
@@ -99,6 +104,7 @@ export function ProfilePage() {
   const [profileTagline, setProfileTagline] = useState(user?.profile_tagline ?? '');
   const [profileCardStyle, setProfileCardStyle] = useState<ProfileCardStyle>(user?.profile_card_style ?? 'minimal');
   const [profileCardColor, setProfileCardColor] = useState(user?.profile_card_color ?? '#7A3148');
+  const [notificationIconStyle, setNotificationIconStyle] = useState<NotificationIconStyle>(readNotificationIconPreference);
 
   const previewUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => {
@@ -116,6 +122,11 @@ export function ProfilePage() {
   useEffect(() => {
     setRelationshipDate(room?.relationship_start_date ?? '');
   }, [room?.relationship_start_date]);
+
+  const chooseNotificationIcon = (style: NotificationIconStyle) => {
+    setNotificationIconStyle(style);
+    void saveNotificationIconPreference(style).catch(() => undefined);
+  };
 
   const choosePhoto = (event: ChangeEvent<HTMLInputElement>) => {
     setPhoto(event.target.files?.[0] ?? null);
@@ -542,6 +553,28 @@ export function ProfilePage() {
               <span><strong>Cor personalizada</strong><small>Escolha uma cor; o contraste é ajustado automaticamente.</small></span>
               <input type="color" value={customColor} onChange={(event) => setCustomColor(event.target.value)} aria-label="Escolher cor principal personalizada" />
             </label>
+          </div>
+
+          <div className="appearance-group">
+            <p className="appearance-group__label">ÍCONE DAS NOTIFICAÇÕES</p>
+            <p className="appearance-group__description">Escolha como o símbolo aparece nas notificações deste aparelho.</p>
+            <div className="notification-icon-picker" role="radiogroup" aria-label="Ícone das notificações">
+              {([['neutral', 'Neutro', '/icons/neutro.png'], ['colored', 'Colorido', '/icons/notification-icon.png']] as const)
+                .map(([style, label, src]) => (
+                  <button
+                    key={style}
+                    type="button"
+                    role="radio"
+                    aria-checked={notificationIconStyle === style}
+                    className={notificationIconStyle === style ? 'is-selected' : ''}
+                    onClick={() => chooseNotificationIcon(style)}
+                  >
+                    <img src={src} alt="" aria-hidden="true" />
+                    <span>{label}</span>
+                    {notificationIconStyle === style ? <Check size={15} aria-hidden="true" /> : null}
+                  </button>
+                ))}
+            </div>
           </div>
 
           <div className="appearance-group">
