@@ -40,6 +40,8 @@ interface DeliveryRow {
   event_start_time: string;
 }
 
+type DeliveryCandidate = Omit<DeliveryRow, "id">;
+
 function dueReminderOffset(event: AgendaEvent, now: Date): ReminderOffset | null {
   const eventStart = new Date(event.start_time).getTime();
   if (!Number.isFinite(eventStart)) return null;
@@ -114,7 +116,7 @@ function isTransientReadError(error: unknown) {
 }
 
 async function readWithTransientRetry<T>(
-  label: "events" | "recipients" | "subscriptions",
+  label: "events" | "recipients" | "subscriptions" | "delivery-claim",
   operation: () => PromiseLike<{ data: T | null; error: unknown }>,
 ): Promise<T | null> {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -259,7 +261,7 @@ Deno.serve(async (request) => {
       console.log("[agenda-reminders] subscriptions-ok", { eventId: String(event.id), count });
     }
 
-    const candidateRows = eligibleEvents.flatMap(({ event, minutesBefore }) =>
+    const candidateRows: DeliveryCandidate[] = eligibleEvents.flatMap(({ event, minutesBefore }) =>
       recipientsForEvent(event)
         .flatMap((userId) => (subscriptionsByUser.get(userId) ?? []).map((subscription) => ({
           event_id: String(event.id),
@@ -273,16 +275,118 @@ Deno.serve(async (request) => {
     }
 
     stage = "delivery-insert";
-    const { data: claimedData, error: claimError } = await supabase
-      .from("agenda_reminder_deliveries")
-      .upsert(candidateRows, {
-        onConflict: "event_id,user_id,subscription_id,minutes_before",
-        ignoreDuplicates: true,
-      })
-      .select("id, event_id, user_id, subscription_id, minutes_before, event_start_time");
-    if (claimError) throw claimError;
+    const claimDelivery = async (candidate: DeliveryCandidate): Promise<DeliveryRow | null> => {
+      const claimId = crypto.randomUUID();
+      const claim = { id: claimId, ...candidate };
+      const readStageClaim = () => readWithTransientRetry("delivery-claim", () => supabase
+        .from("agenda_reminder_deliveries")
+        .select("id, event_id, user_id, subscription_id, minutes_before, event_start_time")
+        .eq("event_id", candidate.event_id)
+        .eq("user_id", candidate.user_id)
+        .eq("subscription_id", candidate.subscription_id)
+        .eq("minutes_before", candidate.minutes_before)
+        .maybeSingle());
 
-    const claimed = (claimedData ?? []) as DeliveryRow[];
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        let claimData: DeliveryRow | null = null;
+        let claimError: unknown = null;
+        try {
+          const result = await supabase
+            .from("agenda_reminder_deliveries")
+            .upsert(claim, {
+              onConflict: "event_id,user_id,subscription_id,minutes_before",
+              ignoreDuplicates: true,
+            })
+            .select("id, event_id, user_id, subscription_id, minutes_before, event_start_time")
+            .maybeSingle();
+          claimData = result.data as DeliveryRow | null;
+          claimError = result.error;
+        } catch (error) {
+          claimError = error;
+        }
+
+        if (!claimError) {
+          return claimData?.id === claimId ? claimData : null;
+        }
+
+        const failure = errorDetails(claimError);
+        if (!isTransientReadError(claimError)) {
+          console.error("[agenda-reminders] delivery-claim-failed", {
+            eventId: candidate.event_id,
+            minutesBefore: candidate.minutes_before,
+            userId: candidate.user_id,
+            message: failure.message,
+            code: failure.code,
+          });
+          return null;
+        }
+
+        try {
+          const existingClaim = await readStageClaim() as DeliveryRow | null;
+          if (existingClaim) {
+            if (existingClaim.id === claimId) {
+              console.log("[agenda-reminders] delivery-claim-reconciled", {
+                eventId: candidate.event_id,
+                minutesBefore: candidate.minutes_before,
+                userId: candidate.user_id,
+              });
+              return existingClaim;
+            }
+            return null;
+          }
+        } catch (reconciliationError) {
+          const reconciliationFailure = errorDetails(reconciliationError);
+          console.error("[agenda-reminders] delivery-claim-failed", {
+            eventId: candidate.event_id,
+            minutesBefore: candidate.minutes_before,
+            userId: candidate.user_id,
+            message: reconciliationFailure.message,
+            code: reconciliationFailure.code,
+          });
+          return null;
+        }
+
+        if (attempt === 2) {
+          console.error("[agenda-reminders] delivery-claim-failed", {
+            eventId: candidate.event_id,
+            minutesBefore: candidate.minutes_before,
+            userId: candidate.user_id,
+            message: failure.message,
+            code: failure.code,
+          });
+          return null;
+        }
+        console.log("[agenda-reminders] delivery-claim-retry", {
+          eventId: candidate.event_id,
+          minutesBefore: candidate.minutes_before,
+          userId: candidate.user_id,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      return null;
+    };
+
+    const claimed: DeliveryRow[] = [];
+    for (let offset = 0; offset < candidateRows.length; offset += 20) {
+      const results = await Promise.all(candidateRows.slice(offset, offset + 20).map(async (candidate) => {
+        try {
+          return await claimDelivery(candidate);
+        } catch (error) {
+          const failure = errorDetails(error);
+          console.error("[agenda-reminders] delivery-claim-failed", {
+            eventId: candidate.event_id,
+            minutesBefore: candidate.minutes_before,
+            userId: candidate.user_id,
+            message: failure.message,
+            code: failure.code,
+          });
+          return null;
+        }
+      }));
+      for (const result of results) {
+        if (result) claimed.push(result);
+      }
+    }
     console.log("[agenda-reminders] delivery-insert-ok", {
       candidates: candidateRows.length,
       claimed: claimed.length,

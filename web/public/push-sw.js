@@ -11,8 +11,8 @@ self.addEventListener('push', (event) => {
   const url = typeof payload.url === 'string' ? payload.url : '/app/agenda';
   event.waitUntil(self.registration.showNotification(title, {
     body,
-    icon: '/icons/notification-icon.png',
-    badge: '/icons/notification-icon.png',
+    icon: '/icons/neutro.png',
+    badge: '/icons/neutro.png',
     tag: typeof payload.tag === 'string' ? payload.tag : 'love-jt-agenda-reminder',
     renotify: false,
     data: { url }
