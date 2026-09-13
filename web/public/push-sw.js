@@ -1,21 +1,3 @@
-const NOTIFICATION_ICON_CACHE = 'love-jt-notification-preferences-v1';
-const NOTIFICATION_ICON_PREFERENCE = '/__love-jt/notification-icon-style';
-const NOTIFICATION_ICONS = {
-  neutral: '/icons/neutro.png',
-  colored: '/icons/notification-icon.png'
-};
-
-async function getNotificationIcon() {
-  try {
-    const cache = await caches.open(NOTIFICATION_ICON_CACHE);
-    const response = await cache.match(NOTIFICATION_ICON_PREFERENCE);
-    const style = response ? await response.text() : 'neutral';
-    return style === 'colored' ? NOTIFICATION_ICONS.colored : NOTIFICATION_ICONS.neutral;
-  } catch {
-    return NOTIFICATION_ICONS.neutral;
-  }
-}
-
 self.addEventListener('push', (event) => {
   let payload = {};
   try {
@@ -27,17 +9,14 @@ self.addEventListener('push', (event) => {
   const title = typeof payload.title === 'string' ? payload.title : 'Love JT';
   const body = typeof payload.body === 'string' ? payload.body : 'Vocês têm um momento chegando.';
   const url = typeof payload.url === 'string' ? payload.url : '/app/agenda';
-  event.waitUntil((async () => {
-    const notificationIcon = await getNotificationIcon();
-    return self.registration.showNotification(title, {
-      body,
-      icon: notificationIcon,
-      badge: notificationIcon,
-      tag: typeof payload.tag === 'string' ? payload.tag : 'love-jt-agenda-reminder',
-      renotify: false,
-      data: { url }
-    });
-  })());
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    icon: '/icons/notification-icon.png',
+    badge: '/icons/badge-notification.png',
+    tag: typeof payload.tag === 'string' ? payload.tag : 'love-jt-agenda-reminder',
+    renotify: false,
+    data: { url }
+  }));
 });
 
 self.addEventListener('notificationclick', (event) => {

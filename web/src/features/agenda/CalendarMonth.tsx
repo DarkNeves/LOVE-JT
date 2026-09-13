@@ -29,16 +29,12 @@ export function CalendarMonth({ month, events, selectedDate, onMonthChange, onSe
   );
   while (cells.length % 7) cells.push(null);
 
-  const currentMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  const canGoBack = new Date(year, monthIndex, 1).getTime() > currentMonth.getTime();
-
   return (
     <section className="calendar-month" aria-label={`${MONTHS[monthIndex]} de ${year}`}>
       <header>
         <button
           type="button"
           onClick={() => onMonthChange(new Date(year, monthIndex - 1, 1))}
-          disabled={!canGoBack}
           aria-label="Mês anterior"
         >
           <ChevronLeft />
@@ -55,14 +51,12 @@ export function CalendarMonth({ month, events, selectedDate, onMonthChange, onSe
         {cells.map((day, index) => {
           if (!day) return <span key={`empty-${index}`} />;
           const key = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-          const isPast = key < today;
           return (
             <button
               key={key}
               type="button"
               className={`${key === today ? 'is-today ' : ''}${key === selectedDate ? 'is-selected ' : ''}${eventDays.has(key) ? 'has-event' : ''}`}
               onClick={() => onSelectDate(key)}
-              disabled={isPast}
               aria-label={new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full' }).format(new Date(year, monthIndex, day))}
               aria-pressed={key === selectedDate}
             >

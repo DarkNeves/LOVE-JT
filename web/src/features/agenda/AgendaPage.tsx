@@ -67,11 +67,15 @@ export function AgendaPage() {
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedDateEvents, setSelectedDateEvents] = useState<CalendarEvent[]>([]);
+  const [selectedDateStatus, setSelectedDateStatus] = useState<'loading' | 'ready' | 'error'>('ready');
+  const [selectedDateError, setSelectedDateError] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeletingEvent, setIsDeletingEvent] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const handledDeepLinkRef = useRef<string | null>(null);
+  const selectedDateRequestRef = useRef(0);
   const reminders = useAgendaReminders();
   const requestedEventId = new URLSearchParams(location.search).get('event');
 
@@ -96,16 +100,61 @@ export function AgendaPage() {
     }
   }, [cacheKey, calendar, room?.room_id, userId]);
 
+  const loadSelectedDate = useCallback(async (date: string, refreshing = false) => {
+    if (!room?.room_id || !userId) return;
+    const requestId = ++selectedDateRequestRef.current;
+    const dayCacheKey = `agenda-day:${room.room_id}:${userId}:${date}`;
+    if (!readSessionData<CalendarEvent[]>(dayCacheKey).hit) setSelectedDateStatus('loading');
+    setSelectedDateError(null);
+
+    try {
+      const startOfDay = new Date(`${date}T00:00:00`);
+      const data = await loadSessionData(
+        dayCacheKey,
+        async () => {
+          const candidates = await calendar.listUpcoming(room.room_id, userId, {
+            from: startOfDay.toISOString(),
+            limit: 100
+          });
+          return candidates.filter(
+            (event) => dateKeyInTimeZone(event.start_time, event.start_timezone) === date
+          );
+        },
+        refreshing
+      );
+      if (selectedDateRequestRef.current !== requestId) return;
+      setSelectedDateEvents(data);
+      setSelectedDateStatus('ready');
+    } catch (reason) {
+      if (selectedDateRequestRef.current !== requestId) return;
+      setSelectedDateError(reason instanceof Error ? reason.message : 'Não foi possível carregar os planos deste dia.');
+      setSelectedDateStatus('error');
+    }
+  }, [calendar, room?.room_id, userId]);
+
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!selectedDate) {
+      selectedDateRequestRef.current += 1;
+      setSelectedDateEvents([]);
+      setSelectedDateError(null);
+      setSelectedDateStatus('ready');
+      return;
+    }
+    void loadSelectedDate(selectedDate);
+  }, [loadSelectedDate, selectedDate]);
   useEffect(() => {
     if (!room?.room_id) return;
     return subscribeToRoomChanges({
       name: 'love-jt-agenda',
       roomId: room.room_id,
       events: true,
-      onEventsChanged: () => void load(true, true)
+      onEventsChanged: () => {
+        void load(true, true);
+        if (selectedDate) void loadSelectedDate(selectedDate, true);
+      }
     });
-  }, [load, room?.room_id]);
+  }, [load, loadSelectedDate, room?.room_id, selectedDate]);
 
   useEffect(() => {
     if (!requestedEventId || handledDeepLinkRef.current === requestedEventId) return;
@@ -117,9 +166,15 @@ export function AgendaPage() {
 
   const visibleEvents = useMemo(
     () => selectedDate
-      ? events.filter((event) => dateKeyInTimeZone(event.start_time, event.start_timezone) === selectedDate)
-      : events,
-    [events, selectedDate]
+      ? selectedDateEvents
+      : events.filter((event) => new Date(event.start_time).getTime() >= Date.now()),
+    [events, selectedDate, selectedDateEvents]
+  );
+  const calendarEvents = useMemo(
+    () => selectedDateEvents.length === 0
+      ? events
+      : [...new Map([...events, ...selectedDateEvents].map((event) => [event.id, event])).values()],
+    [events, selectedDateEvents]
   );
   const selectedEventFormatted = useMemo(
     () => selectedEvent ? formatEventDate(selectedEvent.start_time, selectedEvent.start_timezone) : null,
@@ -139,12 +194,18 @@ export function AgendaPage() {
     setDeleteError(null);
     try {
       await calendar.remove(selectedEvent.id, room.room_id);
+      const eventDate = dateKeyInTimeZone(selectedEvent.start_time, selectedEvent.start_timezone);
       setEvents((current) => {
         const next = current.filter((event) => event.id !== selectedEvent.id);
         writeSessionData(cacheKey, next);
         const homeCacheKey = `home-events:${room.room_id}:${userId ?? ''}`;
         const homeCached = readSessionData<CalendarEvent[]>(homeCacheKey);
         if (homeCached.hit) writeSessionData(homeCacheKey, next.slice(0, 3));
+        return next;
+      });
+      setSelectedDateEvents((current) => {
+        const next = current.filter((event) => event.id !== selectedEvent.id);
+        writeSessionData(`agenda-day:${room.room_id}:${userId ?? ''}:${eventDate}`, next);
         return next;
       });
       setSelectedEvent(null);
@@ -167,7 +228,7 @@ export function AgendaPage() {
 
         <CalendarMonth
           month={month}
-          events={events}
+          events={calendarEvents}
           selectedDate={selectedDate}
           onMonthChange={setMonth}
           onSelectDate={(date) => setSelectedDate((current) => current === date ? null : date)}
@@ -212,10 +273,13 @@ export function AgendaPage() {
             ) : null}
           </header>
 
-          {status === 'loading' ? (
+          {(selectedDate ? selectedDateStatus : status) === 'loading' ? (
             <ContentSkeleton variant="agenda" label="Carregando seus planos…" />
-          ) : status === 'error' ? (
-            <ErrorState message={error ?? undefined} onRetry={() => void load()} />
+          ) : (selectedDate ? selectedDateStatus : status) === 'error' ? (
+            <ErrorState
+              message={(selectedDate ? selectedDateError : error) ?? undefined}
+              onRetry={() => selectedDate ? void loadSelectedDate(selectedDate, true) : void load()}
+            />
           ) : visibleEvents.length === 0 ? (
             <EmptyState
               icon={CalendarDays}
@@ -249,18 +313,33 @@ export function AgendaPage() {
         <EventComposerModal
           isOpen={isComposerOpen}
           onClose={() => setIsComposerOpen(false)}
-          onCreated={(created) => setEvents((current) => {
-            const unique = new Map(current.map((event) => [event.id, event]));
-            unique.set(created.id, created);
-            const next = [...unique.values()].sort(
-              (left, right) => new Date(left.start_time).getTime() - new Date(right.start_time).getTime()
-            );
-            writeSessionData(cacheKey, next);
-            const homeCacheKey = `home-events:${room?.room_id ?? ''}:${userId ?? ''}`;
-            const homeCached = readSessionData<CalendarEvent[]>(homeCacheKey);
-            if (homeCached.hit) writeSessionData(homeCacheKey, [...next].slice(0, 3));
-            return next;
-          })}
+          onCreated={(created) => {
+            setEvents((current) => {
+              const unique = new Map(current.map((event) => [event.id, event]));
+              unique.set(created.id, created);
+              const next = [...unique.values()].sort(
+                (left, right) => new Date(left.start_time).getTime() - new Date(right.start_time).getTime()
+              );
+              writeSessionData(cacheKey, next);
+              const homeCacheKey = `home-events:${room?.room_id ?? ''}:${userId ?? ''}`;
+              const homeCached = readSessionData<CalendarEvent[]>(homeCacheKey);
+              if (homeCached.hit) writeSessionData(homeCacheKey, [...next].slice(0, 3));
+              return next;
+            });
+
+            const createdDate = dateKeyInTimeZone(created.start_time, created.start_timezone);
+            if (createdDate === selectedDate) {
+              setSelectedDateEvents((current) => {
+                const unique = new Map(current.map((event) => [event.id, event]));
+                unique.set(created.id, created);
+                const next = [...unique.values()].sort(
+                  (left, right) => new Date(left.start_time).getTime() - new Date(right.start_time).getTime()
+                );
+                writeSessionData(`agenda-day:${room?.room_id ?? ''}:${userId ?? ''}:${createdDate}`, next);
+                return next;
+              });
+            }
+          }}
         />
 
         <Modal
