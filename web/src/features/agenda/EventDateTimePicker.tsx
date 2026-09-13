@@ -13,7 +13,7 @@ interface EventDateTimePickerProps {
 }
 
 const hours = Array.from({ length: 24 }, (_, index) => index);
-const minutes = Array.from({ length: 12 }, (_, index) => index * 5);
+const minutes = Array.from({ length: 60 }, (_, index) => index);
 const pad = (value: number) => String(value).padStart(2, '0');
 
 export function EventDateTimePicker({

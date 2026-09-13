@@ -1,8 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import webpush from "npm:web-push@3.6.7";
 
-const DAY_MS = 86_400_000;
-const SEND_AFTER_LOCAL_HOUR = 9;
+const MINUTE_MS = 60_000;
+const DELIVERY_GRACE_MS = 2 * MINUTE_MS;
+const REMINDER_OFFSETS = [1440, 1200, 960, 420, 180, 30, 15, 0] as const;
+type ReminderOffset = typeof REMINDER_OFFSETS[number];
 
 interface AgendaEvent {
   id: string | number;
@@ -34,51 +36,34 @@ interface DeliveryRow {
   event_id: string;
   user_id: string;
   subscription_id: string;
-  days_before: 1 | 2;
+  minutes_before: ReminderOffset;
   event_start_time: string;
 }
 
-function zonedParts(date: Date, timeZone: string) {
-  try {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(date);
-    const value = (type: Intl.DateTimeFormatPartTypes) =>
-      Number(parts.find((part) => part.type === type)?.value ?? NaN);
-    const year = value("year");
-    const month = value("month");
-    const day = value("day");
-    const hour = value("hour");
-    if (![year, month, day, hour].every(Number.isFinite)) return null;
-    return { year, month, day, hour };
-  } catch {
-    return null;
-  }
+function dueReminderOffset(event: AgendaEvent, now: Date): ReminderOffset | null {
+  const eventStart = new Date(event.start_time).getTime();
+  if (!Number.isFinite(eventStart)) return null;
+  return REMINDER_OFFSETS.find((minutesBefore) => {
+    const scheduledAt = eventStart - minutesBefore * MINUTE_MS;
+    const elapsed = now.getTime() - scheduledAt;
+    return elapsed >= 0 && elapsed < DELIVERY_GRACE_MS;
+  }) ?? null;
 }
 
-function reminderDaysBefore(event: AgendaEvent, now: Date): 1 | 2 | null {
-  const current = zonedParts(now, event.start_timezone);
-  const start = zonedParts(new Date(event.start_time), event.start_timezone);
-  if (!current || !start || current.hour < SEND_AFTER_LOCAL_HOUR) return null;
-  const currentDay = Date.UTC(current.year, current.month - 1, current.day) / DAY_MS;
-  const eventDay = Date.UTC(start.year, start.month - 1, start.day) / DAY_MS;
-  const difference = eventDay - currentDay;
-  return difference === 1 || difference === 2 ? difference : null;
-}
-
-function notificationPayload(event: AgendaEvent, daysBefore: 1 | 2) {
+function notificationPayload(event: AgendaEvent, minutesBefore: ReminderOffset) {
+  const copy = minutesBefore === 1440
+    ? { title: "Seu momento está chegando 💙", body: `Falta 1 dia para “${event.title}”.` }
+    : minutesBefore === 1200 || minutesBefore === 960 || minutesBefore === 420 || minutesBefore === 180
+      ? { title: "Seu momento está chegando 💙", body: `Faltam ${minutesBefore / 60} horas para “${event.title}”.` }
+      : minutesBefore === 30
+        ? { title: "Está quase na hora 💙", body: `Faltam 30 minutos para “${event.title}”.` }
+        : minutesBefore === 15
+          ? { title: "Falta pouquinho ❤️", body: `Faltam 15 minutos para “${event.title}”.` }
+          : { title: "É agora ❤️", body: `“${event.title}” está começando.` };
   return JSON.stringify({
-    title: daysBefore === 2 ? "💗 Ei, não esqueçam!" : "❤️ É amanhã!",
-    body: daysBefore === 2
-      ? `Faltam 2 dias para ${event.title}.`
-      : `Amanhã vocês têm ${event.title}.`,
+    ...copy,
     url: `/app/agenda?event=${encodeURIComponent(String(event.id))}`,
-    tag: `agenda-${String(event.id)}-${daysBefore}`,
+    tag: `agenda-${String(event.id)}-${minutesBefore}`,
   });
 }
 
@@ -89,129 +74,304 @@ function response(status: number, body: Record<string, unknown>) {
   });
 }
 
-Deno.serve(async (request) => {
-  const cronSecret = Deno.env.get("AGENDA_REMINDER_CRON_SECRET") ?? "";
-  if (!cronSecret || request.headers.get("Authorization") !== `Bearer ${cronSecret}`) {
-    return response(401, { error: "Unauthorized" });
+interface SafeErrorDetails {
+  name: string;
+  message: string;
+  code?: string;
+  details?: string;
+  hint?: string;
+}
+
+function errorDetails(error: unknown): SafeErrorDetails {
+  if (error instanceof Error) {
+    return { name: error.name, message: error.message };
   }
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const vapidPublicKey = Deno.env.get("WEB_PUSH_VAPID_PUBLIC_KEY");
-  const vapidPrivateKey = Deno.env.get("WEB_PUSH_VAPID_PRIVATE_KEY");
-  const vapidSubject = Deno.env.get("WEB_PUSH_VAPID_SUBJECT");
-  if (!supabaseUrl || !serviceRoleKey || !vapidPublicKey || !vapidPrivateKey || !vapidSubject) {
-    return response(500, { error: "Agenda reminder secrets are incomplete" });
+  if (typeof error === "object" && error !== null) {
+    const value = error as {
+      name?: unknown;
+      message?: unknown;
+      code?: unknown;
+      details?: unknown;
+      hint?: unknown;
+    };
+    return {
+      name: typeof value.name === "string" ? value.name : "UnknownError",
+      message: typeof value.message === "string" ? value.message : String(error),
+      code: typeof value.code === "string" ? value.code : undefined,
+      details: typeof value.details === "string" ? value.details : undefined,
+      hint: typeof value.hint === "string" ? value.hint : undefined,
+    };
   }
+  return { name: "UnknownError", message: String(error) };
+}
 
-  webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-  const now = new Date();
-  const upperBound = new Date(now.getTime() + 3 * DAY_MS).toISOString();
-  const { data: eventData, error: eventsError } = await supabase
-    .from("events")
-    .select("id, room_id, user_1, user_2, title, start_time, start_timezone")
-    .gt("start_time", now.toISOString())
-    .lte("start_time", upperBound)
-    .order("start_time", { ascending: true });
-  if (eventsError) return response(500, { error: eventsError.message });
+function isTransientReadError(error: unknown) {
+  const details = errorDetails(error);
+  const searchable = [details.message, details.code, details.details, details.hint]
+    .filter((value): value is string => Boolean(value))
+    .join(" ");
+  return /gateway timeout|timed?\s*out|timeout|\b502\b|\b503\b|\b504\b|failed to fetch|fetch failed|network|econnreset|connection reset|temporar/i.test(searchable);
+}
 
-  const events = (eventData ?? []) as AgendaEvent[];
-  const eligibleEvents = events
-    .map((event) => ({ event, daysBefore: reminderDaysBefore(event, now) }))
-    .filter((item): item is { event: AgendaEvent; daysBefore: 1 | 2 } => item.daysBefore !== null);
-  if (eligibleEvents.length === 0) return response(200, { sent: 0, eligible: 0 });
+async function readWithTransientRetry<T>(
+  label: "events" | "recipients" | "subscriptions",
+  operation: () => PromiseLike<{ data: T | null; error: unknown }>,
+): Promise<T | null> {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const result = await operation();
+      if (!result.error) return result.data;
 
-  const roomIds = Array.from(new Set(eligibleEvents.map(({ event }) => event.room_id)));
-  const { data: roomData, error: roomsError } = await supabase
-    .from("room")
-    .select("room_id, user_1, user_2")
-    .in("room_id", roomIds);
-  if (roomsError) return response(500, { error: roomsError.message });
-  const roomById = new Map(((roomData ?? []) as RoomRow[]).map((room) => [room.room_id, room]));
-  const recipientsForEvent = (event: AgendaEvent) => {
-    const room = roomById.get(event.room_id);
-    return room ? Array.from(new Set([room.user_1, room.user_2].filter((userId): userId is string => Boolean(userId)))) : [];
-  };
-
-  const userIds = Array.from(new Set(eligibleEvents.flatMap(({ event }) => recipientsForEvent(event))
-    .filter((userId): userId is string => Boolean(userId))));
-  const { data: subscriptionData, error: subscriptionsError } = await supabase
-    .from("user_web_push_subscriptions")
-    .select("id, user_id, endpoint, p256dh, auth, expiration_time")
-    .in("user_id", userIds);
-  if (subscriptionsError) return response(500, { error: subscriptionsError.message });
-
-  const subscriptions = ((subscriptionData ?? []) as WebPushSubscriptionRow[])
-    .filter((subscription) => !subscription.expiration_time || new Date(subscription.expiration_time) > now);
-  const subscriptionsByUser = new Map<string, WebPushSubscriptionRow[]>();
-  for (const subscription of subscriptions) {
-    const current = subscriptionsByUser.get(subscription.user_id) ?? [];
-    current.push(subscription);
-    subscriptionsByUser.set(subscription.user_id, current);
-  }
-
-  const candidateRows = eligibleEvents.flatMap(({ event, daysBefore }) =>
-    recipientsForEvent(event)
-      .flatMap((userId) => (subscriptionsByUser.get(userId) ?? []).map((subscription) => ({
-        event_id: String(event.id),
-        user_id: userId,
-        subscription_id: subscription.id,
-        days_before: daysBefore,
-        event_start_time: event.start_time,
-      }))));
-  if (candidateRows.length === 0) return response(200, { sent: 0, eligible: eligibleEvents.length });
-
-  const { data: claimedData, error: claimError } = await supabase
-    .from("agenda_reminder_deliveries")
-    .upsert(candidateRows, {
-      onConflict: "event_id,user_id,subscription_id,days_before,event_start_time",
-      ignoreDuplicates: true,
-    })
-    .select("id, event_id, user_id, subscription_id, days_before, event_start_time");
-  if (claimError) return response(500, { error: claimError.message });
-
-  const claimed = (claimedData ?? []) as DeliveryRow[];
-  const eventById = new Map(events.map((event) => [String(event.id), event]));
-  const subscriptionById = new Map(subscriptions.map((subscription) => [subscription.id, subscription]));
-  const failedDeliveryIds: string[] = [];
-  const invalidSubscriptionIds: string[] = [];
-  let sent = 0;
-
-  for (let offset = 0; offset < claimed.length; offset += 20) {
-    const chunk = claimed.slice(offset, offset + 20);
-    const results = await Promise.all(chunk.map(async (delivery) => {
-      const event = eventById.get(delivery.event_id);
-      const subscription = subscriptionById.get(delivery.subscription_id);
-      if (!event || !subscription) return { delivery, sent: false, invalid: false };
-      try {
-        await webpush.sendNotification({
-          endpoint: subscription.endpoint,
-          keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-        }, notificationPayload(event, delivery.days_before), { TTL: 86_400, urgency: "normal" });
-        return { delivery, sent: true, invalid: false };
-      } catch (error) {
-        const statusCode = typeof error === "object" && error && "statusCode" in error
-          ? Number((error as { statusCode?: unknown }).statusCode)
-          : 0;
-        return { delivery, sent: false, invalid: statusCode === 404 || statusCode === 410 };
-      }
-    }));
-    for (const result of results) {
-      if (result.sent) sent += 1;
-      else failedDeliveryIds.push(result.delivery.id);
-      if (result.invalid) invalidSubscriptionIds.push(result.delivery.subscription_id);
+      const details = errorDetails(result.error);
+      console.error(`[agenda-reminders] ${label}-query-failed`, {
+        message: details.message,
+        code: details.code,
+        details: details.details,
+        hint: details.hint,
+        attempt,
+      });
+      if (attempt === 2 || !isTransientReadError(result.error)) throw result.error;
+    } catch (error) {
+      const details = errorDetails(error);
+      if (attempt === 2 || !isTransientReadError(error)) throw error;
+      console.error(`[agenda-reminders] ${label}-query-failed`, {
+        message: details.message,
+        code: details.code,
+        details: details.details,
+        hint: details.hint,
+        attempt,
+      });
     }
+    await new Promise((resolve) => setTimeout(resolve, 300));
   }
+  throw new Error(`Unreachable ${label} read state`);
+}
 
-  if (failedDeliveryIds.length > 0) {
-    await supabase.from("agenda_reminder_deliveries").delete().in("id", failedDeliveryIds);
+async function secretsMatch(provided: string, expected: string) {
+  const encoder = new TextEncoder();
+  const [providedHash, expectedHash] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(provided)),
+    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+  ]);
+  const providedBytes = new Uint8Array(providedHash);
+  const expectedBytes = new Uint8Array(expectedHash);
+  let difference = 0;
+  for (let index = 0; index < expectedBytes.length; index += 1) {
+    difference |= providedBytes[index] ^ expectedBytes[index];
   }
-  if (invalidSubscriptionIds.length > 0) {
-    await supabase.from("user_web_push_subscriptions").delete().in("id", Array.from(new Set(invalidSubscriptionIds)));
-  }
+  return difference === 0;
+}
 
-  return response(200, { sent, eligible: eligibleEvents.length, claimed: claimed.length });
+Deno.serve(async (request) => {
+  let stage = "authentication";
+  try {
+    const cronSecret = Deno.env.get("AGENDA_REMINDER_CRON_SECRET") ?? "";
+    const providedCronSecret = request.headers.get("x-cron-secret") ?? "";
+    if (!cronSecret || !providedCronSecret || !await secretsMatch(providedCronSecret, cronSecret)) {
+      return response(401, { error: "Unauthorized" });
+    }
+
+    stage = "config";
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const vapidPublicKey = Deno.env.get("WEB_PUSH_VAPID_PUBLIC_KEY");
+    const vapidPrivateKey = Deno.env.get("WEB_PUSH_VAPID_PRIVATE_KEY");
+    const vapidSubject = Deno.env.get("WEB_PUSH_VAPID_SUBJECT");
+    if (!supabaseUrl || !serviceRoleKey || !vapidPublicKey || !vapidPrivateKey || !vapidSubject) {
+      throw new Error("Agenda reminder configuration is incomplete");
+    }
+    console.log("[agenda-reminders] config-ok");
+
+    const supabase = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const now = new Date();
+    const dueEventWindows = REMINDER_OFFSETS.map((minutesBefore) => {
+      const scheduledStart = now.getTime() + minutesBefore * MINUTE_MS;
+      const lowerBound = new Date(scheduledStart - DELIVERY_GRACE_MS).toISOString();
+      const upperBound = new Date(scheduledStart).toISOString();
+      return `and(start_time.gt.${lowerBound},start_time.lte.${upperBound})`;
+    }).join(",");
+
+    stage = "query-events";
+    const queryDueEvents = () => supabase
+      .from("events")
+      .select("id, room_id, user_1, user_2, title, start_time, start_timezone")
+      .or(dueEventWindows)
+      .order("start_time", { ascending: true });
+    const eventData = await readWithTransientRetry("events", queryDueEvents);
+
+    const events = (eventData ?? []) as AgendaEvent[];
+    console.log("[agenda-reminders] events-query-ok", { count: events.length });
+    stage = "process-event";
+    const eligibleEvents = events
+      .map((event) => ({ event, minutesBefore: dueReminderOffset(event, now) }))
+      .filter((item): item is { event: AgendaEvent; minutesBefore: ReminderOffset } => item.minutesBefore !== null);
+    for (const { event, minutesBefore } of eligibleEvents) {
+      console.log("[agenda-reminders] due-event", { eventId: String(event.id), minutesBefore });
+    }
+    if (eligibleEvents.length === 0) return response(200, { sent: 0, eligible: 0 });
+
+    stage = "recipients";
+    const roomIds = Array.from(
+      new Set(eligibleEvents.map(({ event }) => event.room_id))
+    );
+    const roomData = await readWithTransientRetry("recipients", () => supabase
+      .from("room")
+      .select("room_id, user_1, user_2")
+      .in("room_id", roomIds));
+    const roomById = new Map(((roomData ?? []) as RoomRow[]).map((room) => [room.room_id, room]));
+    const recipientsForEvent = (event: AgendaEvent) => {
+      const room = roomById.get(event.room_id);
+      return room
+        ? Array.from(new Set([room.user_1, room.user_2].filter((userId): userId is string => Boolean(userId))))
+        : [];
+    };
+    for (const { event } of eligibleEvents) {
+      console.log("[agenda-reminders] recipients-ok", {
+        eventId: String(event.id),
+        count: recipientsForEvent(event).length,
+      });
+    }
+
+    const userIds = Array.from(new Set(eligibleEvents.flatMap(({ event }) => recipientsForEvent(event))));
+    if (userIds.length === 0) {
+      return response(200, { sent: 0, eligible: eligibleEvents.length, recipients: 0 });
+    }
+
+    stage = "subscriptions";
+    const subscriptionData = await readWithTransientRetry("subscriptions", () => supabase
+      .from("user_web_push_subscriptions")
+      .select("id, user_id, endpoint, p256dh, auth, expiration_time")
+      .in("user_id", userIds));
+
+    const subscriptions = ((subscriptionData ?? []) as WebPushSubscriptionRow[])
+      .filter((subscription) => !subscription.expiration_time || new Date(subscription.expiration_time) > now);
+    const subscriptionsByUser = new Map<string, WebPushSubscriptionRow[]>();
+    for (const subscription of subscriptions) {
+      const current = subscriptionsByUser.get(subscription.user_id) ?? [];
+      current.push(subscription);
+      subscriptionsByUser.set(subscription.user_id, current);
+    }
+    for (const { event } of eligibleEvents) {
+      const count = recipientsForEvent(event)
+        .reduce((total, userId) => total + (subscriptionsByUser.get(userId)?.length ?? 0), 0);
+      console.log("[agenda-reminders] subscriptions-ok", { eventId: String(event.id), count });
+    }
+
+    const candidateRows = eligibleEvents.flatMap(({ event, minutesBefore }) =>
+      recipientsForEvent(event)
+        .flatMap((userId) => (subscriptionsByUser.get(userId) ?? []).map((subscription) => ({
+          event_id: String(event.id),
+          user_id: userId,
+          subscription_id: subscription.id,
+          minutes_before: minutesBefore,
+          event_start_time: event.start_time,
+        }))));
+    if (candidateRows.length === 0) {
+      return response(200, { sent: 0, eligible: eligibleEvents.length, subscriptions: 0 });
+    }
+
+    stage = "delivery-insert";
+    const { data: claimedData, error: claimError } = await supabase
+      .from("agenda_reminder_deliveries")
+      .upsert(candidateRows, {
+        onConflict: "event_id,user_id,subscription_id,minutes_before",
+        ignoreDuplicates: true,
+      })
+      .select("id, event_id, user_id, subscription_id, minutes_before, event_start_time");
+    if (claimError) throw claimError;
+
+    const claimed = (claimedData ?? []) as DeliveryRow[];
+    console.log("[agenda-reminders] delivery-insert-ok", {
+      candidates: candidateRows.length,
+      claimed: claimed.length,
+    });
+    const eventById = new Map(events.map((event) => [String(event.id), event]));
+    const subscriptionById = new Map(subscriptions.map((subscription) => [subscription.id, subscription]));
+    const failedDeliveryIds: string[] = [];
+    const invalidSubscriptionIds: string[] = [];
+    let sent = 0;
+
+    stage = "push";
+    // Use the same proven VAPID initialization as note-updates.
+    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
+    for (let offset = 0; offset < claimed.length; offset += 20) {
+      const chunk = claimed.slice(offset, offset + 20);
+      const results = await Promise.all(chunk.map(async (delivery) => {
+        const event = eventById.get(delivery.event_id);
+        const subscription = subscriptionById.get(delivery.subscription_id);
+        if (!event || !subscription) {
+          console.error("[agenda-reminders] push-context-missing", {
+            eventId: delivery.event_id,
+            minutesBefore: delivery.minutes_before,
+          });
+          return { delivery, sent: false, invalid: false };
+        }
+        try {
+          await webpush.sendNotification({
+            endpoint: subscription.endpoint,
+            keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+          }, notificationPayload(event, delivery.minutes_before), { TTL: 300, urgency: "normal" });
+          console.log("[agenda-reminders] push-ok", {
+            eventId: delivery.event_id,
+            minutesBefore: delivery.minutes_before,
+          });
+          return { delivery, sent: true, invalid: false };
+        } catch (error) {
+          const statusCode = typeof error === "object" && error && "statusCode" in error
+            ? Number((error as { statusCode?: unknown }).statusCode)
+            : 0;
+          console.error("[agenda-reminders] push-failed", {
+            eventId: delivery.event_id,
+            minutesBefore: delivery.minutes_before,
+            statusCode,
+            name: error instanceof Error ? error.name : "UnknownError",
+            message: error instanceof Error ? error.message : String(error),
+          });
+          return { delivery, sent: false, invalid: statusCode === 404 || statusCode === 410 };
+        }
+      }));
+      for (const result of results) {
+        if (result.sent) sent += 1;
+        else failedDeliveryIds.push(result.delivery.id);
+        if (result.invalid) invalidSubscriptionIds.push(result.delivery.subscription_id);
+      }
+    }
+
+    stage = "cleanup";
+    if (failedDeliveryIds.length > 0) {
+      const { error: cleanupError } = await supabase
+        .from("agenda_reminder_deliveries")
+        .delete()
+        .in("id", failedDeliveryIds);
+      if (cleanupError) {
+        console.error("[agenda-reminders] delivery-cleanup-failed", { message: cleanupError.message });
+      }
+    }
+    if (invalidSubscriptionIds.length > 0) {
+      const { error: cleanupError } = await supabase
+        .from("user_web_push_subscriptions")
+        .delete()
+        .in("id", Array.from(new Set(invalidSubscriptionIds)));
+      if (cleanupError) {
+        console.error("[agenda-reminders] subscription-cleanup-failed", { message: cleanupError.message });
+      }
+    }
+
+    console.log("[agenda-reminders] complete", {
+      eligible: eligibleEvents.length,
+      claimed: claimed.length,
+      sent,
+      failed: failedDeliveryIds.length,
+    });
+    return response(200, { sent, eligible: eligibleEvents.length, claimed: claimed.length });
+  } catch (error) {
+    const details = errorDetails(error);
+    console.error("[agenda-reminders] fatal", {
+      stage,
+      ...details,
+    });
+    return response(500, { error: "Agenda reminder processing failed", stage });
+  }
 });
