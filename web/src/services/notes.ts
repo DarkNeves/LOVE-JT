@@ -3,17 +3,15 @@ import type { ApiClient, ApiEnvelope } from './http';
 
 export function createNoteService(api: ApiClient) {
   return {
-    async get(roomId: string, userId: string) {
-      const query = new URLSearchParams({ userId });
+    async get(roomId: string) {
       const result = await api.get<ApiEnvelope<CoupleNote | null>>(
-        `/notes/${encodeURIComponent(roomId)}?${query}`
+        `/notes/${encodeURIComponent(roomId)}`
       );
       return result.data;
     },
 
-    async update(roomId: string, authorUserId: string, title: string, description?: string) {
+    async update(roomId: string, title: string, description?: string) {
       const result = await api.put<ApiEnvelope<CoupleNote>>(`/notes/${encodeURIComponent(roomId)}`, {
-        author_user_id: authorUserId,
         title,
         description: description?.trim() || null
       });

@@ -146,7 +146,7 @@ export function useHomeData() {
       setState((current) => ({ ...current, noteStatus: 'loading' }));
     }
     try {
-      const data = await loadSessionData(noteKey, () => notes.get(room.room_id, userId), force);
+      const data = await loadSessionData(noteKey, () => notes.get(room.room_id), force);
       setState((current) => ({ ...current, note: data, noteStatus: 'ready' }));
     } catch {
       setState((current) => ({ ...current, noteStatus: 'error' }));

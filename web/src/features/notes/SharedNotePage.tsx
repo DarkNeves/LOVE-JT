@@ -33,7 +33,7 @@ export function SharedNotePage() {
     if (!room?.room_id || !userId) return;
     if (!preserveDraft && !readSessionData<CoupleNote | null>(cacheKey).hit) setStatus('loading');
     try {
-      const current = await loadSessionData(cacheKey, () => notes.get(room.room_id, userId), force);
+      const current = await loadSessionData(cacheKey, () => notes.get(room.room_id), force);
       setNote(current);
       if (!preserveDraft) {
         setTitle(current?.title ?? '');
@@ -65,7 +65,7 @@ export function SharedNotePage() {
     setIsSaving(true);
     setError(null);
     try {
-      const updated = await notes.update(room.room_id, userId, title.trim(), description);
+      const updated = await notes.update(room.room_id, title.trim(), description);
       writeSessionData(cacheKey, updated);
       setNote(updated);
       setTitle(updated.title);
