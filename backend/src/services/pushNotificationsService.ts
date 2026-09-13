@@ -51,23 +51,24 @@ export async function unregisterWebPushSubscription(input: {
   await pushNotificationsModel.deleteWebPushSubscriptionForUser(input);
 }
 
-export async function notifyPartnerOfSharedNoteUpdate(note: CoupleNote): Promise<void> {
+export async function notifyPartnerOfSharedNoteUpdate(
+  note: CoupleNote,
+  userAccessToken: string
+): Promise<void> {
   const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error("Supabase service configuration is required for shared-note Web Push");
+  if (!supabaseUrl || !userAccessToken) {
+    throw new Error("Supabase URL and authenticated user token are required for shared-note Web Push");
   }
 
   const response = await fetch(`${supabaseUrl}/functions/v1/note-updates`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${serviceRoleKey}`,
+      Authorization: `Bearer ${userAccessToken}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
       note_id: note.id,
       room_id: note.room_id,
-      author_user_id: note.author_user_id,
       updated_at: note.updated_at,
     }),
   });

@@ -20,15 +20,21 @@ export async function fetchNote(input: {
 export async function saveNote(input: {
   room_id: string;
   author_user_id: string;
+  user_access_token: string;
   title: string;
   description: string | null;
 }) {
   await assertRoomMember(input.room_id, input.author_user_id);
-  const savedNote = await notesModel.upsertNote(input);
+  const savedNote = await notesModel.upsertNote({
+    room_id: input.room_id,
+    author_user_id: input.author_user_id,
+    title: input.title,
+    description: input.description,
+  });
 
   // Persistence is authoritative: a push failure must never roll back or reject the saved note.
   try {
-    await notifyPartnerOfSharedNoteUpdate(savedNote);
+    await notifyPartnerOfSharedNoteUpdate(savedNote, input.user_access_token);
   } catch (error) {
     console.error("Failed to notify the partner about a shared-note update", error);
   }

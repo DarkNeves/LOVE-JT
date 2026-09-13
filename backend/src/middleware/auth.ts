@@ -12,6 +12,7 @@ interface AuthenticatedFields {
     id: string;
     email: string;
   };
+  accessToken?: string;
   supabase?: SupabaseClient;
 }
 
@@ -44,6 +45,7 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
     }
 
     req.user = { id: data.user.id, email: data.user.email ?? '' };
+    req.accessToken = token;
     const requestSupabase = createAuthenticatedSupabaseClient(token);
     req.supabase = requestSupabase;
     runWithSupabaseClient(requestSupabase, next);

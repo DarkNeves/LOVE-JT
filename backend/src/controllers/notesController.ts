@@ -3,6 +3,12 @@ import { NextFunction, Request, Response } from "express";
 import * as notesService from "../services/notesService";
 import type { AuthenticatedRequest } from "../middleware/auth";
 
+interface SaveNoteBody {
+  message?: string;
+  title?: string;
+  description?: string | null;
+}
+
 export async function fetchNote(
   req: Request<{ roomId: string }, {}, {}, { userId?: string }>,
   res: Response,
@@ -30,13 +36,14 @@ export async function fetchNote(
 }
 
 export async function saveNote(
-  req: Request<{ roomId: string }>,
+  req: AuthenticatedRequest<{ roomId: string }, unknown, SaveNoteBody>,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
     const roomId = req.params.roomId?.trim();
-    const authorUserId = (req as AuthenticatedRequest).user?.id ?? "";
+    const authorUserId = req.user?.id ?? "";
+    const userAccessToken = req.accessToken ?? "";
     const legacyMessage =
       typeof req.body.message === "string" ? req.body.message.trim() : "";
     const requestedTitle =
@@ -47,7 +54,7 @@ export async function saveNote(
         ? req.body.description.trim() || null
         : legacyMessage || null;
 
-    if (!roomId || !authorUserId || !title) {
+    if (!roomId || !authorUserId || !userAccessToken || !title) {
       res
         .status(400)
         .json({ error: "A room, author, and title are required" });
@@ -64,6 +71,7 @@ export async function saveNote(
     const note = await notesService.saveNote({
       room_id: roomId,
       author_user_id: authorUserId,
+      user_access_token: userAccessToken,
       title,
       description,
     });

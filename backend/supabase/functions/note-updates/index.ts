@@ -4,7 +4,6 @@ import webpush from "npm:web-push@3.6.7";
 interface NotePushRequest {
   note_id?: string;
   room_id?: string;
-  author_user_id?: string;
   updated_at?: string;
 }
 
@@ -30,27 +29,34 @@ Deno.serve(async (request) => {
   const vapidPublicKey = Deno.env.get("WEB_PUSH_VAPID_PUBLIC_KEY") ?? "";
   const vapidPrivateKey = Deno.env.get("WEB_PUSH_VAPID_PRIVATE_KEY") ?? "";
   const vapidSubject = Deno.env.get("WEB_PUSH_VAPID_SUBJECT") ?? "";
-  if (!serviceRoleKey || request.headers.get("Authorization") !== `Bearer ${serviceRoleKey}`) {
-    return response(401, { error: "Unauthorized" });
-  }
-  if (!supabaseUrl || !vapidPublicKey || !vapidPrivateKey || !vapidSubject) {
+  if (!supabaseUrl || !serviceRoleKey || !vapidPublicKey || !vapidPrivateKey || !vapidSubject) {
     return response(500, { error: "Web Push secrets are incomplete" });
   }
 
-  const input = await request.json().catch(() => ({})) as NotePushRequest;
-  if (!input.note_id || !input.room_id || !input.author_user_id || !input.updated_at) {
-    return response(400, { error: "Invalid note update payload" });
-  }
+  const authorization = request.headers.get("Authorization") ?? "";
+  const userAccessToken = authorization.startsWith("Bearer ")
+    ? authorization.slice(7).trim()
+    : "";
+  if (!userAccessToken) return response(401, { error: "Unauthorized" });
 
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+  const { data: authData, error: authError } = await supabase.auth.getUser(userAccessToken);
+  const actorUserId = authData.user?.id;
+  if (authError || !actorUserId) return response(401, { error: "Unauthorized" });
+
+  const input = await request.json().catch(() => ({})) as NotePushRequest;
+  if (!input.note_id || !input.room_id || !input.updated_at) {
+    return response(400, { error: "Invalid note update payload" });
+  }
+
   const { data: note, error: noteError } = await supabase
     .from("couple_notes")
     .select("id, room_id, author_user_id, updated_at")
     .eq("id", input.note_id)
     .eq("room_id", input.room_id)
-    .eq("author_user_id", input.author_user_id)
+    .eq("author_user_id", actorUserId)
     .eq("updated_at", input.updated_at)
     .maybeSingle();
   if (noteError) return response(500, { error: noteError.message });
@@ -62,12 +68,12 @@ Deno.serve(async (request) => {
     .eq("room_id", input.room_id)
     .maybeSingle();
   if (roomError) return response(500, { error: roomError.message });
-  const partnerUserId = room?.user_1 === input.author_user_id
+  const partnerUserId = room?.user_1 === actorUserId
     ? room.user_2
-    : room?.user_2 === input.author_user_id
+    : room?.user_2 === actorUserId
       ? room.user_1
       : null;
-  if (!partnerUserId || partnerUserId === input.author_user_id) return response(200, { sent: 0 });
+  if (!partnerUserId || partnerUserId === actorUserId) return response(200, { sent: 0 });
 
   const now = new Date();
   const { data: subscriptionData, error: subscriptionsError } = await supabase
