@@ -36,17 +36,27 @@ import {
 type ExportAction = 'download' | 'share';
 
 const focusableSelector = 'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function browserSupportsFileShare() {
-  return typeof navigator !== 'undefined'
-    && typeof File === 'function'
-    && typeof navigator.share === 'function'
-    && typeof navigator.canShare === 'function';
-}
+const unsupportedShareMessage = "Este dispositivo não permite compartilhar a imagem diretamente. Use 'Baixar imagem' para salvá-la.";
 
 function canShareFile(file: File) {
-  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
-  return navigator.canShare({ files: [file] });
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
+  return typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+}
+
+function shareErrorName(reason: unknown) {
+  if (!reason || typeof reason !== 'object') return '';
+  const name = (reason as { name?: unknown }).name;
+  return typeof name === 'string' ? name : '';
+}
+
+function isCanceledShare(reason: unknown) {
+  return shareErrorName(reason) === 'AbortError';
+}
+
+function isUnsupportedShare(reason: unknown) {
+  return reason instanceof TypeError
+    || shareErrorName(reason) === 'NotSupportedError'
+    || shareErrorName(reason) === 'DataError';
 }
 
 function ColorControl({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
@@ -90,7 +100,7 @@ export function MemoryShareStudio({
   }));
   const [cardScale, setCardScale] = useState(0);
   const [action, setAction] = useState<ExportAction | null>(null);
-  const [preparedExport, setPreparedExport] = useState<{ key: string; blob: Blob; shareable: boolean } | null>(null);
+  const [preparedExport, setPreparedExport] = useState<{ key: string; blob: Blob; shareable: boolean | null } | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const sceneRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -98,7 +108,6 @@ export function MemoryShareStudio({
   const assetCacheRef = useRef<MemoryShareAssetCache>(new Map());
   const actionRef = useRef<ExportAction | null>(null);
   const onCloseRef = useRef(onClose);
-  const supportsFileShare = useMemo(browserSupportsFileShare, []);
   actionRef.current = action;
   onCloseRef.current = onClose;
 
@@ -134,6 +143,60 @@ export function MemoryShareStudio({
       reportMemoryShareExportFailure('download', reason);
       setFeedback({ type: 'error', message: 'Não foi possível baixar a imagem. Tente novamente.' });
       return false;
+    }
+  }, []);
+
+  const shareExport = useCallback(async (blob: Blob, filename: string, generatedDuringThisTap: boolean) => {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof File !== 'function') {
+      setFeedback({ type: 'error', message: unsupportedShareMessage });
+      return false;
+    }
+
+    let file: File;
+    try {
+      file = new File([blob], filename, { type: 'image/png' });
+    } catch (reason) {
+      reportMemoryShareExportFailure('file', reason);
+      setFeedback({ type: 'error', message: unsupportedShareMessage });
+      return false;
+    }
+
+    try {
+      if (!canShareFile(file)) {
+        setFeedback({ type: 'error', message: unsupportedShareMessage });
+        return false;
+      }
+    } catch (reason) {
+      reportMemoryShareExportFailure('share', reason);
+      setFeedback({ type: 'error', message: unsupportedShareMessage });
+      return false;
+    }
+
+    try {
+      await navigator.share({
+        files: [file],
+        title: 'Nossa memória no Love JT',
+        text: 'Um momento nosso, guardado no Love JT 💙'
+      });
+      setFeedback({ type: 'success', message: 'Memória pronta para compartilhar.' });
+      return true;
+    } catch (reason) {
+      if (isCanceledShare(reason)) {
+        setFeedback(null);
+        return true;
+      }
+      reportMemoryShareExportFailure('share', reason);
+      if (isUnsupportedShare(reason)) {
+        setFeedback({ type: 'error', message: unsupportedShareMessage });
+        return false;
+      }
+      setFeedback({
+        type: 'error',
+        message: generatedDuringThisTap
+          ? 'A imagem está pronta. Toque em Compartilhar novamente para abrir as opções do celular.'
+          : "Não foi possível abrir o compartilhamento. Tente novamente ou use 'Baixar imagem'."
+      });
+      return true;
     }
   }, []);
 
@@ -227,31 +290,12 @@ export function MemoryShareStudio({
         cloudinary.fetchExportImage
       );
       const filename = memoryShareFilename(post, settings.format);
-      let shareable = false;
-      if (nextAction === 'share' && supportsFileShare) {
-        let file: File | null = null;
-        try {
-          file = new File([blob], filename, { type: 'image/png' });
-        } catch (reason) {
-          reportMemoryShareExportFailure('file', reason);
-        }
-        if (file) {
-          try {
-            shareable = canShareFile(file);
-          } catch (reason) {
-            reportMemoryShareExportFailure('share', reason);
-          }
-        }
-      }
-      setPreparedExport({ key: exportKey, blob, shareable });
-      if (nextAction === 'download' || !shareable) {
-        downloadExport(
-          blob,
-          filename,
-          nextAction === 'share' ? 'Compartilhamento indisponível aqui — a imagem foi baixada.' : 'Memória salva com carinho.'
-        );
+      setPreparedExport({ key: exportKey, blob, shareable: null });
+      if (nextAction === 'download') {
+        downloadExport(blob, filename, 'Memória salva com carinho.');
       } else {
-        setFeedback({ type: 'success', message: 'Imagem em alta qualidade pronta. Toque em compartilhar novamente.' });
+        const shareable = await shareExport(blob, filename, true);
+        setPreparedExport((current) => current?.key === exportKey ? { ...current, shareable } : current);
       }
     } catch (reason) {
       reportMemoryShareExportFailure('blob', reason);
@@ -260,56 +304,27 @@ export function MemoryShareStudio({
       actionRef.current = null;
       setAction(null);
     }
-  }, [cloudinary, downloadExport, exportKey, post, settings.format, supportsFileShare]);
+  }, [cloudinary, downloadExport, exportKey, post, settings.format, shareExport]);
 
   const sharePrepared = useCallback(() => {
-    if (!post || !preparedExport || preparedExport.key !== exportKey || actionRef.current) {
+    if (!post || actionRef.current) return;
+    if (!preparedExport || preparedExport.key !== exportKey) {
       void createExport('share');
       return;
     }
     const filename = memoryShareFilename(post, settings.format);
-    if (!preparedExport.shareable) {
-      downloadExport(preparedExport.blob, filename, 'Compartilhamento indisponível aqui — a imagem foi baixada.');
-      return;
-    }
-    let file: File;
-    try {
-      file = new File([preparedExport.blob], filename, { type: 'image/png' });
-    } catch (reason) {
-      reportMemoryShareExportFailure('file', reason);
-      downloadExport(preparedExport.blob, filename, 'Compartilhamento de arquivo indisponível — a imagem foi baixada.');
-      return;
-    }
-    let canShare = false;
-    try {
-      canShare = canShareFile(file);
-    } catch (reason) {
-      reportMemoryShareExportFailure('share', reason);
-    }
-    if (!canShare) {
-      downloadExport(preparedExport.blob, filename, 'Compartilhamento indisponível aqui — a imagem foi baixada.');
-      return;
-    }
     actionRef.current = 'share';
     setAction('share');
     setFeedback(null);
-    try {
-      const request = navigator.share({ files: [file], title: 'Nossa memória no Love JT', text: 'Um momento nosso, guardado no Love JT 💙' });
-      void request.then(() => setFeedback({ type: 'success', message: 'Memória pronta para compartilhar.' })).catch((reason: unknown) => {
-        if (reason instanceof DOMException && reason.name === 'AbortError') return;
-        reportMemoryShareExportFailure('share', reason);
-        downloadExport(preparedExport.blob, filename, 'Não foi possível abrir o compartilhamento — a imagem foi baixada.');
-      }).finally(() => {
+    void shareExport(preparedExport.blob, filename, false)
+      .then((shareable) => {
+        setPreparedExport((current) => current?.key === exportKey ? { ...current, shareable } : current);
+      })
+      .finally(() => {
         actionRef.current = null;
         setAction(null);
       });
-    } catch (reason) {
-      reportMemoryShareExportFailure('share', reason);
-      downloadExport(preparedExport.blob, filename, 'Não foi possível abrir o compartilhamento — a imagem foi baixada.');
-      actionRef.current = null;
-      setAction(null);
-    }
-  }, [createExport, downloadExport, exportKey, post, preparedExport, settings.format]);
+  }, [createExport, exportKey, post, preparedExport, settings.format, shareExport]);
 
   const downloadArtwork = useCallback(() => {
     if (!post || actionRef.current) return;
