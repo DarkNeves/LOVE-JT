@@ -1,4 +1,3 @@
-import { AnimatePresence } from 'framer-motion';
 import { CalendarDays, Heart, Images, UserRound, type LucideIcon } from 'lucide-react';
 import {
   type PointerEvent as ReactPointerEvent,
@@ -256,9 +255,7 @@ export function AppShell() {
         >
           {previousTab ? <TabPreview tab={previousTab} side="previous" /> : null}
           <div ref={currentPageRef} className="app-tab-swipe__current">
-            <AnimatePresence mode="wait" initial={false}>
-              <Outlet key={location.pathname} />
-            </AnimatePresence>
+            <Outlet />
           </div>
           {nextTab ? <TabPreview tab={nextTab} side="next" /> : null}
         </div>

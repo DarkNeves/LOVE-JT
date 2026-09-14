@@ -23,6 +23,16 @@ export function createMonthlyGoalService(api: ApiClient) {
     }) {
       return (await api.post<ApiEnvelope<MonthlyGoal>>(path(roomId, 'complete'), input)).data;
     },
+    async updatePhotos(roomId: string, goalId: string, photos: Array<{
+      id?: string;
+      media_url?: string;
+      cloudinary_public_id?: string;
+    }>) {
+      return (await api.put<ApiEnvelope<MonthlyGoal>>(
+        `/monthly-goals/${encodeURIComponent(roomId)}/${encodeURIComponent(goalId)}/photos`,
+        { photos }
+      )).data;
+    },
     async delete(roomId: string, goalId: string) {
       return (await api.delete<ApiEnvelope<{ goal_id: string }>>(`/monthly-goals/${encodeURIComponent(roomId)}/${encodeURIComponent(goalId)}`)).data;
     },

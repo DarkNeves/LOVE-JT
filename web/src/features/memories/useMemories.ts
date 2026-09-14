@@ -206,6 +206,26 @@ export function useMemories() {
     }
   }, [monthlyGoalCacheKey, monthlyGoals, room?.room_id, userId]);
 
+  const updateMonthlyGoalPhotos = useCallback(async (goalId: string, photos: Array<{
+    id?: string;
+    media_url?: string;
+    cloudinary_public_id?: string;
+  }>) => {
+    if (!room?.room_id) throw new Error('Sala do casal indisponível.');
+    const saved = await monthlyGoals.updatePhotos(room.room_id, goalId, photos);
+    setMonthlyGoalItems((current) => {
+      const next = current.map((goal) => goal.id === goalId ? saved : goal);
+      writeSessionData(monthlyGoalCacheKey, next);
+      return next;
+    });
+    if (userId) {
+      const currentGoalKey = `monthly-goal:${room.room_id}:${userId}`;
+      const cachedCurrent = readSessionData<MonthlyGoal | null>(currentGoalKey);
+      if (cachedCurrent.hit && cachedCurrent.value?.id === goalId) writeSessionData(currentGoalKey, saved);
+    }
+    return saved;
+  }, [monthlyGoalCacheKey, monthlyGoals, room?.room_id, userId]);
+
   const requestDeletion = useCallback(async (postId: string) => {
     const request = await posts.requestDeletion(postId);
     applyDeleteRequest(request);
@@ -226,6 +246,7 @@ export function useMemories() {
     refresh: () => load(true),
     setInteraction,
     setMonthlyGoalInteraction,
+    updateMonthlyGoalPhotos,
     deleteMonthlyGoal,
     requestDeletion,
     respondToDeletion

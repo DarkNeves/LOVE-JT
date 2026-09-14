@@ -1,0 +1,434 @@
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { Check, Download, Heart, Image as ImageIcon, Layers3, Palette, Send, Sparkles, X } from 'lucide-react';
+import {
+  type CSSProperties,
+  type MouseEvent,
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
+import { createPortal } from 'react-dom';
+
+import { Button } from '../../components/common/Button';
+import { useAppServices } from '../../services/AppServicesProvider';
+import { getCloudinaryImageUrl } from '../../services/posts';
+import { useLoveTheme } from '../../theme/LoveThemeProvider';
+import type { CouplePost } from '../../types/domain';
+import { postMediaItems } from '../../utils/memoryDisplay';
+import { MemoryCardVisual } from './MemoryCardVisual';
+import {
+  downloadMemoryShareBlob,
+  MEMORY_SHARE_GRADIENTS,
+  memoryShareBackgroundPhoto,
+  memoryShareBackgroundStyle,
+  memoryShareFilename,
+  reportMemoryShareExportFailure,
+  renderMemoryShareElement,
+  type MemoryShareAssetCache,
+  type MemoryShareBackground,
+  type MemoryShareSettings
+} from './memoryShareArtwork';
+
+type ExportAction = 'download' | 'share';
+
+const focusableSelector = 'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function browserSupportsFileShare() {
+  return typeof navigator !== 'undefined'
+    && typeof File === 'function'
+    && typeof navigator.share === 'function'
+    && typeof navigator.canShare === 'function';
+}
+
+function canShareFile(file: File) {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
+  return navigator.canShare({ files: [file] });
+}
+
+function ColorControl({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="memory-share-color-control">
+      <span>{label}</span>
+      <span style={{ '--share-color': value } as CSSProperties}>
+        <input type="color" value={value} onChange={(event) => onChange(event.target.value)} />
+        <b>{value.toUpperCase()}</b>
+      </span>
+    </label>
+  );
+}
+
+export function MemoryShareStudio({
+  post,
+  authorName,
+  authorPhoto,
+  currentUserId,
+  onClose
+}: {
+  post: CouplePost | null;
+  authorName: string;
+  authorPhoto?: string | null;
+  currentUserId?: string | null;
+  onClose: () => void;
+}) {
+  const { cloudinary } = useAppServices();
+  const { accent, darkBackgroundStyle, resolvedAppearance } = useLoveTheme();
+  const reduceMotion = useReducedMotion();
+  const media = useMemo(() => post ? postMediaItems(post) : [], [post]);
+  const [settings, setSettings] = useState<MemoryShareSettings>(() => ({
+    format: '9:16',
+    background: 'gradient',
+    solidColor: '#251A20',
+    gradientColors: ['#183A47', '#6F7771', '#D6B58F'],
+    gradientDirection: 'diagonal-down',
+    backgroundPhotoId: '',
+    backgroundBlur: 14,
+    showBranding: true
+  }));
+  const [cardScale, setCardScale] = useState(0);
+  const [action, setAction] = useState<ExportAction | null>(null);
+  const [preparedExport, setPreparedExport] = useState<{ key: string; blob: Blob; shareable: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const sceneRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const assetCacheRef = useRef<MemoryShareAssetCache>(new Map());
+  const actionRef = useRef<ExportAction | null>(null);
+  const onCloseRef = useRef(onClose);
+  const supportsFileShare = useMemo(browserSupportsFileShare, []);
+  actionRef.current = action;
+  onCloseRef.current = onClose;
+
+  const exportKey = useMemo(() => post
+    ? `${post.id}:${post.updated_at}:${authorName}:${authorPhoto ?? ''}:${currentUserId ?? ''}:${resolvedAppearance}:${darkBackgroundStyle}:${accent.primary}:${JSON.stringify(settings)}`
+    : '', [accent.primary, authorName, authorPhoto, currentUserId, darkBackgroundStyle, post, resolvedAppearance, settings]);
+  const hasPreparedExport = preparedExport?.key === exportKey;
+  const previewBackgroundPhoto = post && settings.background === 'photo'
+    ? memoryShareBackgroundPhoto(post, settings.backgroundPhotoId, 'feed')
+    : '';
+  const exportBackgroundPhoto = post && settings.background === 'photo'
+    ? memoryShareBackgroundPhoto(post, settings.backgroundPhotoId, 'viewer')
+    : '';
+
+  const updateSettings = useCallback((change: Partial<MemoryShareSettings>) => {
+    setSettings((current) => ({ ...current, ...change }));
+  }, []);
+
+  const updateGradientColor = useCallback((index: number, value: string) => {
+    setSettings((current) => {
+      const colors: [string, string, string] = [...current.gradientColors];
+      colors[index] = value;
+      return { ...current, gradientColors: colors };
+    });
+  }, []);
+
+  const downloadExport = useCallback((blob: Blob, filename: string, successMessage: string) => {
+    try {
+      downloadMemoryShareBlob(blob, filename);
+      setFeedback({ type: 'success', message: successMessage });
+      return true;
+    } catch (reason) {
+      reportMemoryShareExportFailure('download', reason);
+      setFeedback({ type: 'error', message: 'Não foi possível baixar a imagem. Tente novamente.' });
+      return false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (media.length === 0) return;
+    setSettings((current) => media.some((item) => item.id === current.backgroundPhotoId)
+      ? current
+      : { ...current, backgroundPhotoId: media[0].id });
+  }, [media]);
+
+  useEffect(() => {
+    setFeedback(null);
+    setPreparedExport(null);
+  }, [exportKey]);
+
+  useLayoutEffect(() => {
+    if (!post || !sceneRef.current || !cardRef.current) return;
+    const scene = sceneRef.current;
+    const card = cardRef.current;
+    const measure = () => {
+      const availableWidth = scene.clientWidth * 0.82;
+      const availableHeight = scene.clientHeight * 0.82;
+      const nextScale = Math.min(1, availableWidth / card.offsetWidth, availableHeight / card.offsetHeight);
+      if (Number.isFinite(nextScale) && nextScale > 0) {
+        setCardScale((current) => Math.abs(current - nextScale) < 0.001 ? current : nextScale);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(scene);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [post, settings.format, settings.showBranding]);
+
+  useEffect(() => {
+    if (!post) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    let scrollLocked = false;
+    const lockTimer = window.setTimeout(() => {
+      document.body.style.overflow = 'hidden';
+      scrollLocked = true;
+      panelRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus();
+    }, reduceMotion ? 0 : 230);
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !actionRef.current) {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !panelRef.current) return;
+      const focusable = [...panelRef.current.querySelectorAll<HTMLElement>(focusableSelector)];
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.clearTimeout(lockTimer);
+      if (scrollLocked) document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+      assetCacheRef.current.clear();
+      previousFocus?.focus();
+    };
+  }, [post, reduceMotion]);
+
+  const createExport = useCallback(async (nextAction: ExportAction) => {
+    const scene = sceneRef.current;
+    if (!post || !scene || actionRef.current) return;
+    actionRef.current = nextAction;
+    setAction(nextAction);
+    setFeedback(null);
+    try {
+      const blob = await renderMemoryShareElement(
+        scene,
+        settings.format,
+        assetCacheRef.current,
+        cloudinary.fetchExportImage
+      );
+      const filename = memoryShareFilename(post, settings.format);
+      let shareable = false;
+      if (nextAction === 'share' && supportsFileShare) {
+        let file: File | null = null;
+        try {
+          file = new File([blob], filename, { type: 'image/png' });
+        } catch (reason) {
+          reportMemoryShareExportFailure('file', reason);
+        }
+        if (file) {
+          try {
+            shareable = canShareFile(file);
+          } catch (reason) {
+            reportMemoryShareExportFailure('share', reason);
+          }
+        }
+      }
+      setPreparedExport({ key: exportKey, blob, shareable });
+      if (nextAction === 'download' || !shareable) {
+        downloadExport(
+          blob,
+          filename,
+          nextAction === 'share' ? 'Compartilhamento indisponível aqui — a imagem foi baixada.' : 'Memória salva com carinho.'
+        );
+      } else {
+        setFeedback({ type: 'success', message: 'Imagem em alta qualidade pronta. Toque em compartilhar novamente.' });
+      }
+    } catch (reason) {
+      reportMemoryShareExportFailure('blob', reason);
+      setFeedback({ type: 'error', message: 'Não foi possível preparar a imagem em alta qualidade.' });
+    } finally {
+      actionRef.current = null;
+      setAction(null);
+    }
+  }, [cloudinary, downloadExport, exportKey, post, settings.format, supportsFileShare]);
+
+  const sharePrepared = useCallback(() => {
+    if (!post || !preparedExport || preparedExport.key !== exportKey || actionRef.current) {
+      void createExport('share');
+      return;
+    }
+    const filename = memoryShareFilename(post, settings.format);
+    if (!preparedExport.shareable) {
+      downloadExport(preparedExport.blob, filename, 'Compartilhamento indisponível aqui — a imagem foi baixada.');
+      return;
+    }
+    let file: File;
+    try {
+      file = new File([preparedExport.blob], filename, { type: 'image/png' });
+    } catch (reason) {
+      reportMemoryShareExportFailure('file', reason);
+      downloadExport(preparedExport.blob, filename, 'Compartilhamento de arquivo indisponível — a imagem foi baixada.');
+      return;
+    }
+    let canShare = false;
+    try {
+      canShare = canShareFile(file);
+    } catch (reason) {
+      reportMemoryShareExportFailure('share', reason);
+    }
+    if (!canShare) {
+      downloadExport(preparedExport.blob, filename, 'Compartilhamento indisponível aqui — a imagem foi baixada.');
+      return;
+    }
+    actionRef.current = 'share';
+    setAction('share');
+    setFeedback(null);
+    try {
+      const request = navigator.share({ files: [file], title: 'Nossa memória no Love JT', text: 'Um momento nosso, guardado no Love JT 💙' });
+      void request.then(() => setFeedback({ type: 'success', message: 'Memória pronta para compartilhar.' })).catch((reason: unknown) => {
+        if (reason instanceof DOMException && reason.name === 'AbortError') return;
+        reportMemoryShareExportFailure('share', reason);
+        downloadExport(preparedExport.blob, filename, 'Não foi possível abrir o compartilhamento — a imagem foi baixada.');
+      }).finally(() => {
+        actionRef.current = null;
+        setAction(null);
+      });
+    } catch (reason) {
+      reportMemoryShareExportFailure('share', reason);
+      downloadExport(preparedExport.blob, filename, 'Não foi possível abrir o compartilhamento — a imagem foi baixada.');
+      actionRef.current = null;
+      setAction(null);
+    }
+  }, [createExport, downloadExport, exportKey, post, preparedExport, settings.format]);
+
+  const downloadArtwork = useCallback(() => {
+    if (!post || actionRef.current) return;
+    if (preparedExport?.key === exportKey) {
+      downloadExport(preparedExport.blob, memoryShareFilename(post, settings.format), 'Memória salva com carinho.');
+      return;
+    }
+    void createExport('download');
+  }, [createExport, downloadExport, exportKey, post, preparedExport, settings.format]);
+
+  const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget && !action) onClose();
+  };
+
+  return createPortal(
+    <AnimatePresence>
+      {post ? (
+        <motion.div className="memory-share-backdrop" onMouseDown={closeFromBackdrop} initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduceMotion ? undefined : { opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.2 }}>
+          <motion.section ref={panelRef} className="memory-share-studio" role="dialog" aria-modal="true" aria-labelledby="memory-share-title" initial={reduceMotion ? false : { opacity: 0, y: 24, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reduceMotion ? undefined : { opacity: 0, y: 16, scale: 0.99 }} transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}>
+            <header className="memory-share-studio__header">
+              <div><span><Sparkles size={14} /> COMPARTILHAR</span><h2 id="memory-share-title">Sua memória, do jeitinho do app</h2><p>Escolha apenas o fundo. O cartão permanece exatamente como aparece nas Memórias.</p></div>
+              <button type="button" onClick={onClose} disabled={Boolean(action)} aria-label="Fechar compartilhamento"><X size={20} /></button>
+            </header>
+
+            <div className="memory-share-studio__content">
+              <div className="memory-share-preview-column">
+                <div className={`memory-share-preview memory-share-preview--${settings.format.replace(':', 'x')}`}>
+                  <div ref={sceneRef} className="memory-share-artwork" style={memoryShareBackgroundStyle(settings)} role="img" aria-label="Prévia da memória centralizada sobre o fundo escolhido">
+                    {previewBackgroundPhoto ? (
+                      <div className="memory-share-artwork__background" aria-hidden="true">
+                        <img src={previewBackgroundPhoto} data-export-src={exportBackgroundPhoto} crossOrigin="anonymous" alt="" style={{ filter: `blur(${settings.backgroundBlur}px)` }} />
+                      </div>
+                    ) : null}
+                    <div ref={cardRef} className="memory-share-artwork__card-positioner" style={{ '--memory-share-card-scale': cardScale } as CSSProperties}>
+                      {settings.showBranding ? <div className="memory-share-artwork__branding"><Heart fill="currentColor" /><strong>Love JT</strong></div> : null}
+                      <div className="memory-share-artwork__card memory-card">
+                        <MemoryCardVisual
+                          post={post}
+                          authorName={authorName}
+                          authorPhoto={authorPhoto}
+                          currentUserId={currentUserId}
+                          staticVisual
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <small>O mesmo cartão do feed · alta qualidade somente ao baixar ou compartilhar</small>
+              </div>
+
+              <div className="memory-share-controls">
+                <fieldset className="memory-share-formats">
+                  <legend>Formato final</legend>
+                  <div>
+                    <button type="button" className={settings.format === '9:16' ? 'is-selected' : ''} aria-pressed={settings.format === '9:16'} onClick={() => updateSettings({ format: '9:16' })}><span className="is-story" aria-hidden="true" /><strong>9:16</strong><small>Story</small></button>
+                    <button type="button" className={settings.format === '4:3' ? 'is-selected' : ''} aria-pressed={settings.format === '4:3'} onClick={() => updateSettings({ format: '4:3' })}><span className="is-post" aria-hidden="true" /><strong>4:3</strong><small>Post</small></button>
+                  </div>
+                </fieldset>
+
+                <fieldset className="memory-share-background-controls">
+                  <legend>Fundo da imagem</legend>
+                  <div className="memory-share-segmented" aria-label="Tipo de fundo">
+                    {([
+                      ['solid', 'Cor', <Palette size={14} />],
+                      ['gradient', 'Gradiente', <Layers3 size={14} />],
+                      ['photo', 'Foto', <ImageIcon size={14} />]
+                    ] as Array<[MemoryShareBackground, string, ReactElement]>).map(([id, label, icon]) => (
+                      <button key={id} type="button" className={settings.background === id ? 'is-selected' : ''} aria-pressed={settings.background === id} onClick={() => updateSettings({ background: id })}>{icon}{label}</button>
+                    ))}
+                  </div>
+
+                  {settings.background === 'solid' ? <ColorControl label="Cor do fundo" value={settings.solidColor} onChange={(solidColor) => updateSettings({ solidColor })} /> : null}
+                  {settings.background === 'gradient' ? (
+                    <div className="memory-share-gradient-controls">
+                      <div className="memory-share-color-row">
+                        {settings.gradientColors.map((color, index) => <ColorControl key={index} label={`Cor ${index + 1}`} value={color} onChange={(value) => updateGradientColor(index, value)} />)}
+                      </div>
+                      <span className="memory-share-control-label">Direção</span>
+                      <div className="memory-share-direction-strip">
+                        {MEMORY_SHARE_GRADIENTS.map((option) => <button key={option.id} type="button" className={settings.gradientDirection === option.id ? 'is-selected' : ''} aria-pressed={settings.gradientDirection === option.id} onClick={() => updateSettings({ gradientDirection: option.id })}>{option.label}</button>)}
+                      </div>
+                    </div>
+                  ) : null}
+                  {settings.background === 'photo' ? (
+                    <div className="memory-share-photo-background">
+                      <span className="memory-share-control-label">Foto de fundo</span>
+                      <div className="memory-share-photo-strip">
+                        {media.map((item, index) => (
+                          <button key={item.id} type="button" className={settings.backgroundPhotoId === item.id ? 'is-selected' : ''} aria-label={`Usar foto ${index + 1} como fundo`} aria-pressed={settings.backgroundPhotoId === item.id} onClick={() => updateSettings({ backgroundPhotoId: item.id })}>
+                            <img src={getCloudinaryImageUrl(item.url, 'thumbnail')} alt="" loading="lazy" />
+                            {settings.backgroundPhotoId === item.id ? <Check size={14} /> : null}
+                          </button>
+                        ))}
+                      </div>
+                      <label className="memory-share-range"><span><span>Desfoque do fundo</span><b>{settings.backgroundBlur}px</b></span><input type="range" min="0" max="30" step="1" value={settings.backgroundBlur} onChange={(event) => updateSettings({ backgroundBlur: Number(event.target.value) })} /></label>
+                    </div>
+                  ) : null}
+                </fieldset>
+
+                <fieldset className="memory-share-brand-control">
+                  <legend>Marca Love JT</legend>
+                  <button type="button" className={settings.showBranding ? 'is-selected' : ''} aria-pressed={settings.showBranding} onClick={() => updateSettings({ showBranding: !settings.showBranding })}>
+                    <span aria-hidden="true"><Heart size={15} fill="currentColor" /></span>
+                    <span><strong>{settings.showBranding ? 'Marca visível' : 'Marca oculta'}</strong><small>Logo e nome acima do cartão</small></span>
+                  </button>
+                </fieldset>
+
+                {feedback ? <p className={`memory-share-feedback is-${feedback.type}`} role="status">{feedback.type === 'success' ? <Check size={15} /> : null}{feedback.message}</p> : null}
+              </div>
+            </div>
+
+            <footer className="memory-share-studio__footer">
+              <Button variant="secondary" icon={<Download size={17} />} isLoading={action === 'download'} disabled={!cardScale || Boolean(action)} onClick={downloadArtwork}>Baixar imagem</Button>
+              <Button icon={<Send size={17} strokeWidth={1.9} />} isLoading={action === 'share'} disabled={!cardScale || Boolean(action)} onClick={sharePrepared}>{hasPreparedExport && preparedExport?.shareable ? 'Compartilhar agora' : 'Compartilhar'}</Button>
+            </footer>
+          </motion.section>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
+    document.body
+  );
+}

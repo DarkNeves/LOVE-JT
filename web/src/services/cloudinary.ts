@@ -62,6 +62,9 @@ export function createCloudinaryService(api: ApiClient) {
     },
     uploadMemoryImage(file: File) {
       return upload(file);
+    },
+    fetchExportImage(url: string) {
+      return api.getBlob(`/export-image?url=${encodeURIComponent(url)}`);
     }
   };
 }

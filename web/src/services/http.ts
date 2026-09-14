@@ -78,6 +78,46 @@ export class ApiClient {
     return this.request<T>(path, { method: 'GET' });
   }
 
+  async getBlob(path: string) {
+    const token = await this.getToken();
+    const headers = new Headers({ Accept: 'image/*' });
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, { headers });
+    } catch (error) {
+      throw new ApiError('Não foi possível carregar a imagem para exportação.', {
+        details: error,
+        isNetworkError: true,
+      });
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new ApiError(getMessage(payload, 'Não foi possível carregar a imagem para exportação.'), {
+        status: response.status,
+        details: payload,
+      });
+    }
+    const contentType = response.headers.get('Content-Type') ?? '';
+    if (!contentType.toLowerCase().startsWith('image/')) {
+      throw new ApiError('O recurso de exportação não é uma imagem válida.', {
+        status: response.status,
+        details: { contentType },
+      });
+    }
+    const blob = await response.blob();
+    if (!blob.size) {
+      throw new ApiError('O recurso de exportação está vazio.', { status: response.status });
+    }
+    if (!blob.type.startsWith('image/')) {
+      throw new ApiError('O recurso de exportação não é uma imagem válida.', {
+        status: response.status,
+        details: { contentType: blob.type },
+      });
+    }
+    return blob;
+  }
+
   post<T>(path: string, body?: unknown) {
     return this.request<T>(path, {
       method: 'POST',

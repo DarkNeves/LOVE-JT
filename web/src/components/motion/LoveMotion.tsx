@@ -6,10 +6,9 @@ export function PageTransition({ children }: PropsWithChildren) {
   return (
     <motion.div
       className="page-transition"
-      initial={reduceMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={reduceMotion ? undefined : { opacity: 0 }}
-      transition={{ duration: reduceMotion ? 0 : 0.21, ease: 'easeOut' }}
+      initial={reduceMotion ? false : { y: 3 }}
+      animate={{ y: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
     >
       {children}
     </motion.div>
