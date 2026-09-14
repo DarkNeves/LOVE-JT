@@ -193,6 +193,7 @@ export function ConquestPhotoEditor({
       size="lg"
       backdropVariant="strong-blur"
       resetScrollOnOpen
+      className="conquest-photo-editor-modal"
       footer={(
         <>
           <Button variant="ghost" onClick={close} disabled={isSaving}>Cancelar</Button>

@@ -38,6 +38,7 @@ export async function createPost(input: {
   frame_zoom: number;
   moment_date: string;
   memory_layout: postsModel.MemoryLayout;
+  card_color?: string;
   additional_media: postsModel.NewPostMedia[];
 }) {
   await assertRoomMember(input.room_id, input.author_user_id);

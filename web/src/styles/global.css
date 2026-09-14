@@ -8,7 +8,7 @@ html {
   width: 100%;
   max-width: 100%;
   min-height: 100%;
-  background: var(--background);
+  background: var(--app-background-color);
   scroll-behavior: smooth;
   transition: background-color 150ms ease;
 }
@@ -19,11 +19,11 @@ body {
   max-width: 100%;
   min-height: 100vh;
   min-height: 100dvh;
-  color: var(--text);
+  color: var(--app-background-foreground);
   background:
     radial-gradient(circle at 8% -4%, color-mix(in srgb, var(--color-primary-soft) 72%, transparent), transparent 31rem),
     radial-gradient(circle at 96% 22%, var(--body-ambient), transparent 27rem),
-    var(--background);
+    var(--app-background-color);
   transition: background-color 150ms ease, color 150ms ease;
 }
 

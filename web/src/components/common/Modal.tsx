@@ -20,6 +20,7 @@ interface ModalProps extends PropsWithChildren {
   size?: 'sm' | 'md' | 'lg';
   backdropVariant?: 'default' | 'strong-blur';
   resetScrollOnOpen?: boolean;
+  className?: string;
 }
 
 const focusableSelector =
@@ -35,6 +36,7 @@ export function Modal({
   size = 'md',
   backdropVariant = 'default',
   resetScrollOnOpen = false,
+  className,
   children
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -103,7 +105,7 @@ export function Modal({
         >
           <motion.div
             ref={panelRef}
-            className={`modal-card modal-card--${size}${overlay ? ' has-local-overlay' : ''}`}
+            className={`modal-card modal-card--${size}${overlay ? ' has-local-overlay' : ''}${className ? ` ${className}` : ''}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="modal-title"

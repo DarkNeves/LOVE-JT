@@ -1,4 +1,4 @@
-import { ArrowLeft, Bookmark, Download, Grid2X2, Heart, Images, MoreHorizontal, Pencil, Plus, RefreshCw, Send, Trash2, Trophy } from 'lucide-react';
+import { ArrowLeft, Bookmark, Download, Grid2X2, Heart, Images, Pencil, Plus, RefreshCw, Send, Trash2, Trophy } from 'lucide-react';
 import { Component, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
@@ -10,14 +10,13 @@ import { PhotoViewer } from '../../components/modals/PhotoViewer';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { AppUser, CouplePost, MonthlyGoal } from '../../types/domain';
-import { formatDateOnly } from '../../utils/date';
 import { postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { PartnerProfileSheet } from '../profile/PartnerProfileSheet';
 import { ConquestPhotoEditor, type ConquestPhotoUpdate } from './ConquestPhotoEditor';
 import { useMemories } from './useMemories';
 import { MemoryCardVisual } from './MemoryCardVisual';
-import { MemoryMediaLayout } from './MemoryMediaLayout';
+import { MonthlyGoalCardVisual } from './MonthlyGoalCardVisual';
 
 const MemoryShareStudio = lazy(() => import('./MemoryShareStudio').then((module) => ({ default: module.MemoryShareStudio })));
 
@@ -272,27 +271,19 @@ function galleryPhotosForGoals(goals: MonthlyGoal[]): GalleryPhoto[] {
   });
 }
 
-function MonthlyGoalMemoryCard({ goal, currentUserId, onOpen, onEditPhotos, onInteraction, onDelete }: {
+function MonthlyGoalMemoryCard({ goal, currentUserId, onOpen, onShare, onEditPhotos, onInteraction, onDelete }: {
   goal: MonthlyGoal;
   currentUserId?: string | null;
   onOpen: (index: number) => void;
+  onShare: () => void;
   onEditPhotos: () => void;
   onInteraction: (liked: boolean, favorited: boolean) => void;
   onDelete: () => Promise<void>;
 }) {
-  const date = goal.completion_date ? formatDateOnly(goal.completion_date, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
-  const interaction = goal.interactions?.find((item) => item.user_id === currentUserId);
-  const isLiked = interaction?.liked ?? false;
-  const isFavorited = interaction?.favorited ?? false;
-  const likeCount = goal.interactions?.filter((item) => item.liked).length ?? 0;
-  const goalMonth = new Date(`${goal.goal_month}T12:00:00`).toLocaleDateString('pt-BR', { month: 'long' });
-  const mediaItems = goal.completion_photos.map((photo) => ({ id: photo.id, url: photo.media_url, publicId: photo.cloudinary_public_id, order: photo.display_order, x: 50, y: 50, zoom: 1 }));
-  const collageLayout = mediaItems.length === 2 ? 'split' : mediaItems.length === 3 ? 'hero-pair' : mediaItems.length === 4 ? 'grid' : 'mosaic';
-
   const download = async () => {
     const photo = goal.completion_photos[0];
     if (!photo) return;
@@ -327,25 +318,16 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, onOpen, onEditPhotos, onIn
 
   return (
     <TapCard className="memory-card memory-card--monthly-goal">
-      <article>
-        <header className="monthly-goal-memory__header">
-          <span><Trophy /></span>
-          <strong>Conquista do mês</strong>
-          <time dateTime={goal.completion_date ?? goal.completed_at ?? undefined}>{date}</time>
-        </header>
-        {mediaItems.length === 1 ? <button className="monthly-goal-memory__single" type="button" onClick={() => onOpen(0)} aria-label="Abrir foto da conquista"><img src={getCloudinaryImageUrl(mediaItems[0].url)} alt={goal.chosen_option ?? 'Conquista do mês'} loading="lazy" decoding="async" /></button> : <div className="monthly-goal-memory__collage"><MemoryMediaLayout items={mediaItems} layout={collageLayout} aspectRatio="4:3" alt={goal.chosen_option ?? 'Conquista do mês'} onSelect={(_, index) => onOpen(index)} /></div>}
-        <div className="memory-card__footer monthly-goal-memory__footer">
-          <p className="monthly-goal-memory__context"><strong>{goal.chosen_option ?? 'Conquista do mês'}</strong><span>· {goalMonth}</span></p>
-          <div className="memory-card__interactions">
-            <div className="memory-card__actions-left">
-              <span className="memory-card__like"><button type="button" className={isLiked ? 'is-active' : ''} aria-label={isLiked ? 'Remover curtida' : 'Curtir conquista'} aria-pressed={isLiked} onClick={() => onInteraction(!isLiked, isFavorited)}><Heart size={20} fill={isLiked ? 'currentColor' : 'none'} /></button><span>{likeCount}</span></span>
-              <button type="button" className={isFavorited ? 'is-active' : ''} aria-label={isFavorited ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} aria-pressed={isFavorited} onClick={() => onInteraction(isLiked, !isFavorited)}><Bookmark size={20} fill={isFavorited ? 'currentColor' : 'none'} /></button>
-            </div>
-            <button type="button" aria-label="Mais opções" aria-expanded={menuOpen} onClick={() => { setMenuError(null); setConfirmingDelete(false); setMenuOpen(true); }}><MoreHorizontal size={21} /></button>
-          </div>
-          {goal.completion_caption ? <p className="memory-card__caption">{goal.completion_caption}</p> : null}
-        </div>
-        <BottomSheet isOpen={menuOpen} onClose={() => !isWorking && setMenuOpen(false)} ariaLabel="Opções da conquista" className="memory-options-sheet">
+      <MonthlyGoalCardVisual
+        goal={goal}
+        currentUserId={currentUserId}
+        moreExpanded={menuOpen}
+        onOpen={onOpen}
+        onShare={onShare}
+        onInteraction={onInteraction}
+        onMore={() => { setMenuError(null); setConfirmingDelete(false); setMenuOpen(true); }}
+      />
+      <BottomSheet isOpen={menuOpen} onClose={() => !isWorking && setMenuOpen(false)} ariaLabel="Opções da conquista" className="memory-options-sheet">
           <span className="memory-options-sheet__handle" aria-hidden="true" />
           <header><span className="eyebrow">CONQUISTA DO MÊS</span><h2>{confirmingDelete ? 'Excluir conquista?' : 'Opções'}</h2></header>
           {confirmingDelete ? (
@@ -374,8 +356,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, onOpen, onEditPhotos, onIn
             </div>
           )}
           {!confirmingDelete && menuError ? <p className="memory-options-sheet__error" role="alert">{menuError}</p> : null}
-        </BottomSheet>
-      </article>
+      </BottomSheet>
     </TapCard>
   );
 }
@@ -432,11 +413,11 @@ function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onS
   return (
     <div className="memory-viewer-actions memory-viewer-actions--post monthly-goal-viewer-actions">
       <div>
-        <button type="button" className={liked ? 'is-active' : ''} aria-pressed={liked} onClick={() => onInteraction(!liked, favorited)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /> Curtir</button>
-        <button type="button" className={favorited ? 'is-active' : ''} aria-pressed={favorited} onClick={() => onInteraction(liked, !favorited)}><Bookmark size={16} fill={favorited ? 'currentColor' : 'none'} /> Favoritar</button>
-        <button type="button" onClick={onShare}><Send size={16} strokeWidth={1.9} /> Compartilhar</button>
-        <button type="button" disabled={isDownloading} onClick={() => void downloadOriginal()}><Download size={16} /> {isDownloading ? 'Baixando…' : 'Baixar'}</button>
-        <button type="button" className="is-destructive" onClick={() => setDeletionOpen(true)}><Trash2 size={16} /> Apagar</button>
+        <button type="button" className={liked ? 'is-active' : ''} aria-label={liked ? 'Remover curtida' : 'Curtir'} title={liked ? 'Remover curtida' : 'Curtir'} aria-pressed={liked} onClick={() => onInteraction(!liked, favorited)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button>
+        <button type="button" className={favorited ? 'is-active' : ''} aria-label={favorited ? 'Remover dos favoritos' : 'Favoritar'} title={favorited ? 'Remover dos favoritos' : 'Favoritar'} aria-pressed={favorited} onClick={() => onInteraction(liked, !favorited)}><Bookmark size={16} fill={favorited ? 'currentColor' : 'none'} /></button>
+        <button type="button" aria-label="Compartilhar" title="Compartilhar" onClick={onShare}><Send size={16} strokeWidth={1.9} /></button>
+        <button type="button" aria-label={isDownloading ? 'Baixando imagem' : 'Baixar imagem'} title={isDownloading ? 'Baixando imagem' : 'Baixar imagem'} disabled={isDownloading} onClick={() => void downloadOriginal()}><Download size={16} /></button>
+        <button type="button" className="is-destructive" aria-label="Apagar memória" title="Apagar memória" onClick={() => setDeletionOpen(true)}><Trash2 size={16} /></button>
       </div>
       {deletionOpen || post.delete_request?.status === 'pending' ? (
         <MemoryDeleteControls
@@ -454,10 +435,11 @@ function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onS
   );
 }
 
-function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onInteraction, onDelete }: {
+function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onShare, onInteraction, onDelete }: {
   goal: MonthlyGoal;
   imageUrl: string;
   currentUserId?: string | null;
+  onShare: () => void;
   onInteraction: (liked: boolean, favorited: boolean) => void;
   onDelete: () => Promise<void>;
 }) {
@@ -495,10 +477,11 @@ function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onInteraction
   return (
     <div className="memory-viewer-actions monthly-goal-viewer-actions">
       <div>
-        <button type="button" className={liked ? 'is-active' : ''} onClick={() => onInteraction(!liked, favorited)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /> Curtir</button>
-        <button type="button" className={favorited ? 'is-active' : ''} onClick={() => onInteraction(liked, !favorited)}><Bookmark size={16} fill={favorited ? 'currentColor' : 'none'} /> Favoritar</button>
-        <button type="button" disabled={isWorking} onClick={() => void download()}><Download size={16} /> Baixar</button>
-        <button type="button" className="is-destructive" disabled={isWorking} onClick={() => { setError(null); setConfirming(true); }}><Trash2 size={16} /> Apagar</button>
+        <button type="button" className={liked ? 'is-active' : ''} aria-label={liked ? 'Remover curtida' : 'Curtir'} title={liked ? 'Remover curtida' : 'Curtir'} aria-pressed={liked} onClick={() => onInteraction(!liked, favorited)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button>
+        <button type="button" className={favorited ? 'is-active' : ''} aria-label={favorited ? 'Remover dos favoritos' : 'Favoritar'} title={favorited ? 'Remover dos favoritos' : 'Favoritar'} aria-pressed={favorited} onClick={() => onInteraction(liked, !favorited)}><Bookmark size={16} fill={favorited ? 'currentColor' : 'none'} /></button>
+        <button type="button" aria-label="Compartilhar" title="Compartilhar" onClick={onShare}><Send size={16} strokeWidth={1.9} /></button>
+        <button type="button" aria-label={isWorking ? 'Baixando imagem' : 'Baixar imagem'} title={isWorking ? 'Baixando imagem' : 'Baixar imagem'} disabled={isWorking} onClick={() => void download()}><Download size={16} /></button>
+        <button type="button" className="is-destructive" aria-label="Apagar conquista" title="Apagar conquista" disabled={isWorking} onClick={() => { setError(null); setConfirming(true); }}><Trash2 size={16} /></button>
       </div>
       {confirming ? <div className="monthly-goal-viewer-delete"><span>{goal.spun_by === currentUserId ? 'Excluir esta conquista definitivamente?' : 'Somente quem girou esta roleta pode excluir a meta.'}</span><div><button type="button" disabled={isWorking} onClick={() => setConfirming(false)}>Cancelar</button><button type="button" className="is-destructive" disabled={isWorking || goal.spun_by !== currentUserId} onClick={() => void remove()}>Excluir</button></div></div> : null}
       {error ? <p className="memory-download-error" role="alert">{error}</p> : null}
@@ -517,6 +500,7 @@ export function MemoriesPage() {
   const [view, setView] = useState<'feed' | 'gallery'>('feed');
   const [profileSheetUser, setProfileSheetUser] = useState<AppUser | null>(null);
   const [sharePost, setSharePost] = useState<CouplePost | null>(null);
+  const [shareGoal, setShareGoal] = useState<MonthlyGoal | null>(null);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -671,6 +655,7 @@ export function MemoriesPage() {
                       goal={entry.goal}
                       currentUserId={userId}
                       onOpen={(index) => setSelectedPhotoId(entry.goal.completion_photos[index]?.id ?? null)}
+                      onShare={() => setShareGoal(entry.goal)}
                       onEditPhotos={() => setEditingGoalId(entry.goal.id)}
                       onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(entry.goal.id, liked, favorited)}
                       onDelete={() => memories.deleteMonthlyGoal(entry.goal.id)}
@@ -711,7 +696,7 @@ export function MemoriesPage() {
         ) : null}
 
         <PhotoViewer
-          isOpen={!sharePost && !editingGoal && Boolean(selected || selectedGoal)}
+          isOpen={!sharePost && !shareGoal && !editingGoal && Boolean(selected || selectedGoal)}
           imageKey={selectedPhoto?.id ?? ''}
           imageUrl={selectedPhoto?.imageUrl ?? ''}
           alt={selectedPhoto?.alt ?? 'Memória do casal'}
@@ -738,7 +723,7 @@ export function MemoriesPage() {
               onRequest={() => memories.requestDeletion(selected.id)}
               onRespond={(decision) => memories.respondToDeletion(selected.delete_request!.id, decision)}
             />
-          ) : selectedGoal ? <MonthlyGoalViewerActions key={selectedGoal.id} goal={selectedGoal} imageUrl={selectedPhoto?.imageUrl ?? selectedGoal.completion_photos[0]?.media_url ?? ''} currentUserId={userId} onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(selectedGoal.id, liked, favorited)} onDelete={async () => { await memories.deleteMonthlyGoal(selectedGoal.id); setSelectedPhotoId(null); }} /> : null}
+          ) : selectedGoal ? <MonthlyGoalViewerActions key={selectedGoal.id} goal={selectedGoal} imageUrl={selectedPhoto?.imageUrl ?? selectedGoal.completion_photos[0]?.media_url ?? ''} currentUserId={userId} onShare={() => setShareGoal(selectedGoal)} onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(selectedGoal.id, liked, favorited)} onDelete={async () => { await memories.deleteMonthlyGoal(selectedGoal.id); setSelectedPhotoId(null); }} /> : null}
         />
         <ConquestPhotoEditor
           goal={editingGoal}
@@ -747,15 +732,16 @@ export function MemoriesPage() {
           onClose={() => setEditingGoalId(null)}
           onSave={saveConquestPhotos}
         />
-        {sharePost ? (
-          <MemoryShareBoundary resetKey={sharePost.id} onFailure={() => setSharePost(null)}>
+        {sharePost || shareGoal ? (
+          <MemoryShareBoundary resetKey={(sharePost ?? shareGoal)!.id} onFailure={() => { setSharePost(null); setShareGoal(null); }}>
             <Suspense fallback={null}>
               <MemoryShareStudio
                 post={sharePost}
-                authorName={authors.get(sharePost.author_user_id)?.name ?? 'Seu amor'}
-                authorPhoto={authors.get(sharePost.author_user_id)?.photo}
+                goal={shareGoal}
+                authorName={sharePost ? authors.get(sharePost.author_user_id)?.name ?? 'Seu amor' : undefined}
+                authorPhoto={sharePost ? authors.get(sharePost.author_user_id)?.photo : undefined}
                 currentUserId={userId}
-                onClose={() => setSharePost(null)}
+                onClose={() => { setSharePost(null); setShareGoal(null); }}
               />
             </Suspense>
           </MemoryShareBoundary>

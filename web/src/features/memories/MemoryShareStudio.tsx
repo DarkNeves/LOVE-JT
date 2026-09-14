@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Check, Download, Heart, Image as ImageIcon, Layers3, Palette, Send, Sparkles, X } from 'lucide-react';
+import { Check, Download, Image as ImageIcon, Layers3, Palette, Send, Sparkles, X } from 'lucide-react';
 import {
   type CSSProperties,
   type MouseEvent,
@@ -17,9 +17,10 @@ import { Button } from '../../components/common/Button';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
-import type { CouplePost } from '../../types/domain';
+import type { CouplePost, MonthlyGoal } from '../../types/domain';
 import { postMediaItems } from '../../utils/memoryDisplay';
 import { MemoryCardVisual } from './MemoryCardVisual';
+import { MonthlyGoalCardVisual } from './MonthlyGoalCardVisual';
 import {
   downloadMemoryShareBlob,
   MEMORY_SHARE_GRADIENTS,
@@ -73,13 +74,15 @@ function ColorControl({ label, value, onChange }: { label: string; value: string
 
 export function MemoryShareStudio({
   post,
+  goal,
   authorName,
   authorPhoto,
   currentUserId,
   onClose
 }: {
-  post: CouplePost | null;
-  authorName: string;
+  post?: CouplePost | null;
+  goal?: MonthlyGoal | null;
+  authorName?: string;
   authorPhoto?: string | null;
   currentUserId?: string | null;
   onClose: () => void;
@@ -87,7 +90,18 @@ export function MemoryShareStudio({
   const { cloudinary } = useAppServices();
   const { accent, darkBackgroundStyle, resolvedAppearance } = useLoveTheme();
   const reduceMotion = useReducedMotion();
-  const media = useMemo(() => post ? postMediaItems(post) : [], [post]);
+  const shareItem = post ?? goal ?? null;
+  const media = useMemo(() => post
+    ? postMediaItems(post)
+    : goal?.completion_photos.map((photo) => ({
+        id: photo.id,
+        url: photo.media_url,
+        publicId: photo.cloudinary_public_id,
+        order: photo.display_order,
+        x: 50,
+        y: 50,
+        zoom: 1
+      })) ?? [], [goal, post]);
   const [settings, setSettings] = useState<MemoryShareSettings>(() => ({
     format: '9:16',
     background: 'gradient',
@@ -96,9 +110,11 @@ export function MemoryShareStudio({
     gradientDirection: 'diagonal-down',
     backgroundPhotoId: '',
     backgroundBlur: 14,
+    cardScale: 100,
+    mediaHeight: 100,
     showBranding: true
   }));
-  const [cardScale, setCardScale] = useState(0);
+  const [fitScale, setFitScale] = useState(0);
   const [action, setAction] = useState<ExportAction | null>(null);
   const [preparedExport, setPreparedExport] = useState<{ key: string; blob: Blob; shareable: boolean | null } | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -111,15 +127,15 @@ export function MemoryShareStudio({
   actionRef.current = action;
   onCloseRef.current = onClose;
 
-  const exportKey = useMemo(() => post
-    ? `${post.id}:${post.updated_at}:${authorName}:${authorPhoto ?? ''}:${currentUserId ?? ''}:${resolvedAppearance}:${darkBackgroundStyle}:${accent.primary}:${JSON.stringify(settings)}`
-    : '', [accent.primary, authorName, authorPhoto, currentUserId, darkBackgroundStyle, post, resolvedAppearance, settings]);
+  const exportKey = useMemo(() => shareItem
+    ? `${shareItem.id}:${shareItem.updated_at}:${authorName ?? ''}:${authorPhoto ?? ''}:${currentUserId ?? ''}:${resolvedAppearance}:${darkBackgroundStyle}:${accent.primary}:${JSON.stringify(settings)}`
+    : '', [accent.primary, authorName, authorPhoto, currentUserId, darkBackgroundStyle, resolvedAppearance, settings, shareItem]);
   const hasPreparedExport = preparedExport?.key === exportKey;
-  const previewBackgroundPhoto = post && settings.background === 'photo'
-    ? memoryShareBackgroundPhoto(post, settings.backgroundPhotoId, 'feed')
+  const previewBackgroundPhoto = shareItem && settings.background === 'photo'
+    ? memoryShareBackgroundPhoto(shareItem, settings.backgroundPhotoId, 'feed')
     : '';
-  const exportBackgroundPhoto = post && settings.background === 'photo'
-    ? memoryShareBackgroundPhoto(post, settings.backgroundPhotoId, 'viewer')
+  const exportBackgroundPhoto = shareItem && settings.background === 'photo'
+    ? memoryShareBackgroundPhoto(shareItem, settings.backgroundPhotoId, 'viewer')
     : '';
 
   const updateSettings = useCallback((change: Partial<MemoryShareSettings>) => {
@@ -213,15 +229,15 @@ export function MemoryShareStudio({
   }, [exportKey]);
 
   useLayoutEffect(() => {
-    if (!post || !sceneRef.current || !cardRef.current) return;
+    if (!shareItem || !sceneRef.current || !cardRef.current) return;
     const scene = sceneRef.current;
     const card = cardRef.current;
     const measure = () => {
-      const availableWidth = scene.clientWidth * 0.82;
-      const availableHeight = scene.clientHeight * 0.82;
+      const availableWidth = scene.clientWidth * 0.78;
+      const availableHeight = scene.clientHeight * 0.78;
       const nextScale = Math.min(1, availableWidth / card.offsetWidth, availableHeight / card.offsetHeight);
       if (Number.isFinite(nextScale) && nextScale > 0) {
-        setCardScale((current) => Math.abs(current - nextScale) < 0.001 ? current : nextScale);
+        setFitScale((current) => Math.abs(current - nextScale) < 0.001 ? current : nextScale);
       }
     };
     measure();
@@ -233,10 +249,10 @@ export function MemoryShareStudio({
     observer.observe(scene);
     observer.observe(card);
     return () => observer.disconnect();
-  }, [post, settings.format, settings.showBranding]);
+  }, [settings.format, shareItem]);
 
   useEffect(() => {
-    if (!post) return;
+    if (!shareItem) return;
     const previousFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     let scrollLocked = false;
@@ -274,11 +290,11 @@ export function MemoryShareStudio({
       assetCacheRef.current.clear();
       previousFocus?.focus();
     };
-  }, [post, reduceMotion]);
+  }, [reduceMotion, shareItem]);
 
   const createExport = useCallback(async (nextAction: ExportAction) => {
     const scene = sceneRef.current;
-    if (!post || !scene || actionRef.current) return;
+    if (!shareItem || !scene || actionRef.current) return;
     actionRef.current = nextAction;
     setAction(nextAction);
     setFeedback(null);
@@ -289,7 +305,7 @@ export function MemoryShareStudio({
         assetCacheRef.current,
         cloudinary.fetchExportImage
       );
-      const filename = memoryShareFilename(post, settings.format);
+      const filename = memoryShareFilename(shareItem, settings.format);
       setPreparedExport({ key: exportKey, blob, shareable: null });
       if (nextAction === 'download') {
         downloadExport(blob, filename, 'Memória salva com carinho.');
@@ -304,15 +320,15 @@ export function MemoryShareStudio({
       actionRef.current = null;
       setAction(null);
     }
-  }, [cloudinary, downloadExport, exportKey, post, settings.format, shareExport]);
+  }, [cloudinary, downloadExport, exportKey, settings.format, shareExport, shareItem]);
 
   const sharePrepared = useCallback(() => {
-    if (!post || actionRef.current) return;
+    if (!shareItem || actionRef.current) return;
     if (!preparedExport || preparedExport.key !== exportKey) {
       void createExport('share');
       return;
     }
-    const filename = memoryShareFilename(post, settings.format);
+    const filename = memoryShareFilename(shareItem, settings.format);
     actionRef.current = 'share';
     setAction('share');
     setFeedback(null);
@@ -324,16 +340,16 @@ export function MemoryShareStudio({
         actionRef.current = null;
         setAction(null);
       });
-  }, [createExport, exportKey, post, preparedExport, settings.format, shareExport]);
+  }, [createExport, exportKey, preparedExport, settings.format, shareExport, shareItem]);
 
   const downloadArtwork = useCallback(() => {
-    if (!post || actionRef.current) return;
+    if (!shareItem || actionRef.current) return;
     if (preparedExport?.key === exportKey) {
-      downloadExport(preparedExport.blob, memoryShareFilename(post, settings.format), 'Memória salva com carinho.');
+      downloadExport(preparedExport.blob, memoryShareFilename(shareItem, settings.format), 'Memória salva com carinho.');
       return;
     }
     void createExport('download');
-  }, [createExport, downloadExport, exportKey, post, preparedExport, settings.format]);
+  }, [createExport, downloadExport, exportKey, preparedExport, settings.format, shareItem]);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget && !action) onClose();
@@ -341,11 +357,11 @@ export function MemoryShareStudio({
 
   return createPortal(
     <AnimatePresence>
-      {post ? (
+      {shareItem ? (
         <motion.div className="memory-share-backdrop" onMouseDown={closeFromBackdrop} initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduceMotion ? undefined : { opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.2 }}>
           <motion.section ref={panelRef} className="memory-share-studio" role="dialog" aria-modal="true" aria-labelledby="memory-share-title" initial={reduceMotion ? false : { opacity: 0, y: 24, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reduceMotion ? undefined : { opacity: 0, y: 16, scale: 0.99 }} transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}>
             <header className="memory-share-studio__header">
-              <div><span><Sparkles size={14} /> COMPARTILHAR</span><h2 id="memory-share-title">Sua memória, do jeitinho do app</h2><p>Escolha apenas o fundo. O cartão permanece exatamente como aparece nas Memórias.</p></div>
+              <div><span><Sparkles size={14} /> COMPARTILHAR</span><h2 id="memory-share-title">Sua memória, do jeitinho do app</h2><p>Personalize o fundo e as proporções sem perder a identidade do cartão.</p></div>
               <button type="button" onClick={onClose} disabled={Boolean(action)} aria-label="Fechar compartilhamento"><X size={20} /></button>
             </header>
 
@@ -358,16 +374,27 @@ export function MemoryShareStudio({
                         <img src={previewBackgroundPhoto} data-export-src={exportBackgroundPhoto} crossOrigin="anonymous" alt="" style={{ filter: `blur(${settings.backgroundBlur}px)` }} />
                       </div>
                     ) : null}
-                    <div ref={cardRef} className="memory-share-artwork__card-positioner" style={{ '--memory-share-card-scale': cardScale } as CSSProperties}>
-                      {settings.showBranding ? <div className="memory-share-artwork__branding"><Heart fill="currentColor" /><strong>Love JT</strong></div> : null}
-                      <div className="memory-share-artwork__card memory-card">
-                        <MemoryCardVisual
-                          post={post}
-                          authorName={authorName}
-                          authorPhoto={authorPhoto}
-                          currentUserId={currentUserId}
-                          staticVisual
-                        />
+                    <div ref={cardRef} className="memory-share-artwork__card-positioner" style={{ '--memory-share-card-scale': fitScale * (settings.cardScale / 100) } as CSSProperties}>
+                      <div className={`memory-share-artwork__card memory-card${goal ? ' memory-card--monthly-goal' : ''}`}>
+                        {post ? (
+                          <MemoryCardVisual
+                            post={post}
+                            authorName={authorName ?? 'Seu amor'}
+                            authorPhoto={authorPhoto}
+                            currentUserId={currentUserId}
+                            staticVisual
+                            exportBranding={settings.showBranding}
+                            mediaHeightPercent={settings.mediaHeight}
+                          />
+                        ) : goal ? (
+                          <MonthlyGoalCardVisual
+                            goal={goal}
+                            currentUserId={currentUserId}
+                            staticVisual
+                            exportBranding={settings.showBranding}
+                            mediaHeightPercent={settings.mediaHeight}
+                          />
+                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -424,11 +451,19 @@ export function MemoryShareStudio({
                   ) : null}
                 </fieldset>
 
+                <fieldset className="memory-share-card-controls">
+                  <legend>Proporções do cartão</legend>
+                  <div>
+                    <label className="memory-share-range"><span><span>Tamanho do cartão</span><b>{settings.cardScale}%</b></span><input type="range" min="80" max="120" step="1" value={settings.cardScale} onChange={(event) => updateSettings({ cardScale: Number(event.target.value) })} /></label>
+                    <label className="memory-share-range"><span><span>Altura da área de fotos</span><b>{settings.mediaHeight}%</b></span><input type="range" min="70" max="130" step="1" value={settings.mediaHeight} onChange={(event) => updateSettings({ mediaHeight: Number(event.target.value) })} /></label>
+                  </div>
+                </fieldset>
+
                 <fieldset className="memory-share-brand-control">
                   <legend>Marca Love JT</legend>
                   <button type="button" className={settings.showBranding ? 'is-selected' : ''} aria-pressed={settings.showBranding} onClick={() => updateSettings({ showBranding: !settings.showBranding })}>
-                    <span aria-hidden="true"><Heart size={15} fill="currentColor" /></span>
-                    <span><strong>{settings.showBranding ? 'Marca visível' : 'Marca oculta'}</strong><small>Logo e nome acima do cartão</small></span>
+                    <span aria-hidden="true"><img src="/icons/notification-icon.png" alt="" /></span>
+                    <span><strong>{settings.showBranding ? 'Marca visível' : 'Marca oculta'}</strong><small>Logo e nome dentro do cartão</small></span>
                   </button>
                 </fieldset>
 
@@ -437,8 +472,8 @@ export function MemoryShareStudio({
             </div>
 
             <footer className="memory-share-studio__footer">
-              <Button variant="secondary" icon={<Download size={17} />} isLoading={action === 'download'} disabled={!cardScale || Boolean(action)} onClick={downloadArtwork}>Baixar imagem</Button>
-              <Button icon={<Send size={17} strokeWidth={1.9} />} isLoading={action === 'share'} disabled={!cardScale || Boolean(action)} onClick={sharePrepared}>{hasPreparedExport && preparedExport?.shareable ? 'Compartilhar agora' : 'Compartilhar'}</Button>
+              <Button variant="secondary" icon={<Download size={17} />} isLoading={action === 'download'} disabled={!fitScale || Boolean(action)} onClick={downloadArtwork}>Baixar imagem</Button>
+              <Button icon={<Send size={17} strokeWidth={1.9} />} isLoading={action === 'share'} disabled={!fitScale || Boolean(action)} onClick={sharePrepared}>{hasPreparedExport && preparedExport?.shareable ? 'Compartilhar agora' : 'Compartilhar'}</Button>
             </footer>
           </motion.section>
         </motion.div>

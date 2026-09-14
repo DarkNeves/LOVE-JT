@@ -1,10 +1,11 @@
 import { Bookmark, Heart, ImageOff, MoreHorizontal, Send } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
 
 import { Avatar } from '../../components/common/Avatar';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { CouplePost } from '../../types/domain';
 import { formatDateOnly } from '../../utils/date';
+import { normalizeHexColor, readableForegroundFor } from '../../utils/colorContrast';
 import { postMediaItems } from '../../utils/memoryDisplay';
 import { MemoryMediaLayout } from './MemoryMediaLayout';
 
@@ -15,6 +16,8 @@ export interface MemoryCardVisualProps {
   currentUserId?: string | null;
   footerExtra?: ReactNode;
   staticVisual?: boolean;
+  exportBranding?: boolean;
+  mediaHeightPercent?: number;
   moreExpanded?: boolean;
   onOpen?: (photoIndex: number) => void;
   onOpenAuthor?: () => void;
@@ -23,6 +26,11 @@ export interface MemoryCardVisualProps {
   onMore?: () => void;
 }
 
+type MemoryCardStyle = CSSProperties & {
+  '--memory-card-color': string;
+  '--memory-card-foreground': string;
+};
+
 export function MemoryCardVisual({
   post,
   authorName,
@@ -30,6 +38,8 @@ export function MemoryCardVisual({
   currentUserId,
   footerExtra,
   staticVisual = false,
+  exportBranding = false,
+  mediaHeightPercent = 100,
   moreExpanded = false,
   onOpen,
   onOpenAuthor,
@@ -39,6 +49,7 @@ export function MemoryCardVisual({
 }: MemoryCardVisualProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const [imageReady, setImageReady] = useState(false);
+  const [legacyImageAspect, setLegacyImageAspect] = useState(4 / 3);
   const createdAt = new Date(post.created_at);
   const formattedDate = post.moment_date
     ? formatDateOnly(post.moment_date, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -51,9 +62,14 @@ export function MemoryCardVisual({
   const likeCount = post.interactions?.filter((item) => item.liked).length ?? 0;
   const mediaItems = postMediaItems(post);
   const passiveProps = staticVisual ? { tabIndex: -1 } : {};
+  const cardColor = normalizeHexColor(post.card_color);
+  const cardStyle: MemoryCardStyle | undefined = cardColor ? {
+    '--memory-card-color': cardColor,
+    '--memory-card-foreground': readableForegroundFor(cardColor)
+  } : undefined;
 
   return (
-    <article>
+    <article className={cardColor ? 'has-custom-color' : undefined} style={cardStyle}>
       <header className="memory-card__header">
         <button className="memory-card__author" type="button" onClick={onOpenAuthor} disabled={!onOpenAuthor} {...passiveProps}>
           <Avatar src={authorPhoto} name={authorName} size="sm" exportFallback={staticVisual} />
@@ -72,15 +88,17 @@ export function MemoryCardVisual({
             aspectRatio={post.display_aspect_ratio}
             alt={post.caption}
             staticVisual={staticVisual}
+            mediaHeightPercent={mediaHeightPercent}
             onSelect={(_, index) => onOpen?.(index)}
           />
         </div>
       ) : (
         <button
-          className="memory-card__photo is-legacy-aspect"
+          className={`memory-card__photo is-legacy-aspect${staticVisual ? ' has-share-media-height' : ''}`}
           type="button"
           onClick={() => onOpen?.(0)}
           aria-label={`Abrir memória: ${post.caption}`}
+          style={staticVisual ? { aspectRatio: legacyImageAspect / (mediaHeightPercent / 100) } : undefined}
           {...passiveProps}
         >
           {!imageFailed ? (
@@ -96,6 +114,9 @@ export function MemoryCardVisual({
                 decoding="async"
                 onLoad={(event) => {
                   const image = event.currentTarget;
+                  if (staticVisual && image.naturalWidth && image.naturalHeight) {
+                    setLegacyImageAspect(image.naturalWidth / image.naturalHeight);
+                  }
                   const reveal = () => setImageReady(true);
                   if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(reveal);
                   else reveal();
@@ -137,14 +158,25 @@ export function MemoryCardVisual({
               <Send size={20} strokeWidth={1.9} />
             </button>
           </div>
-          <div className="memory-card__menu">
-            <button type="button" aria-label="Mais opções" aria-expanded={moreExpanded} onClick={onMore} {...passiveProps}>
-              <MoreHorizontal size={21} />
-            </button>
-          </div>
+          {staticVisual ? (exportBranding ? <MemoryExportBrand /> : null) : (
+            <div className="memory-card__menu">
+              <button type="button" aria-label="Mais opções" aria-expanded={moreExpanded} onClick={onMore}>
+                <MoreHorizontal size={21} />
+              </button>
+            </div>
+          )}
         </div>
         {footerExtra}
       </div>
     </article>
+  );
+}
+
+export function MemoryExportBrand() {
+  return (
+    <span className="memory-share-card-brand" aria-label="Love JT">
+      <img src="/icons/notification-icon.png" alt="" aria-hidden="true" crossOrigin="anonymous" />
+      <strong>LOVE JT</strong>
+    </span>
   );
 }

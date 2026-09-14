@@ -34,7 +34,6 @@ import { MemoryMediaLayout } from './MemoryMediaLayout';
 
 const CAPTION_LIMIT = 280;
 const IMAGE_FILE_EXTENSION = /\.(?:avif|gif|heic|heif|jpe?g|png|webp)$/i;
-
 type PublishingStage = 'idle' | 'preparing' | 'uploading' | 'saving' | 'success' | 'error';
 
 interface DraftPhoto extends MemoryMediaItem {
@@ -450,6 +449,7 @@ export function MemoryComposerPage() {
   const [format, setFormat] = useState<MemoryAspectRatio>('1:1');
   const [layout, setLayout] = useState<MemoryLayout>('single');
   const [momentDate, setMomentDate] = useState(today);
+  const [cardColor, setCardColor] = useState<string | null>(null);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [publishingStage, setPublishingStage] = useState<PublishingStage>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -463,6 +463,7 @@ export function MemoryComposerPage() {
   const selectedPhoto = photos.find((photo) => photo.id === selectedPhotoId) ?? photos[0] ?? null;
   const editingPhoto = photos.find((photo) => photo.id === editingPhotoId) ?? null;
   const layoutOptions = compatibleMemoryLayouts(photos.length);
+  const hasCustomCardColor = Boolean(cardColor);
   const resolvedLayout = layoutOptions.some((option) => option.id === layout)
     ? layout
     : layoutOptions[0].id;
@@ -593,6 +594,7 @@ export function MemoryComposerPage() {
         frame_zoom: Math.round(primary.photo.zoom * 100) / 100,
         moment_date: momentDate,
         memory_layout: resolvedLayout,
+        ...(cardColor && { card_color: cardColor }),
         additional_media: uploadedPhotos.slice(1).map(({ photo, uploaded }, index) => ({
           media_url: uploaded.url,
           cloudinary_public_id: uploaded.publicId!,
@@ -782,6 +784,29 @@ export function MemoryComposerPage() {
               </div>
             ) : null}
           </div>
+
+          <fieldset className="memory-card-color-selector" disabled={isPublishing}>
+            <legend>Cor do cartão <small>opcional</small></legend>
+            <div>
+              <button
+                type="button"
+                className={`memory-card-color-selector__default${cardColor ? '' : ' is-selected'}`}
+                aria-pressed={!cardColor}
+                onClick={() => setCardColor(null)}
+              >Padrão</button>
+              <label className={`memory-card-color-selector__custom${hasCustomCardColor ? ' is-selected' : ''}`}>
+                <input
+                  type="color"
+                  value={cardColor ?? '#7A3148'}
+                  onChange={(event) => setCardColor(event.target.value.toUpperCase())}
+                  disabled={isPublishing}
+                  aria-label="Escolher cor personalizada para o cartão"
+                />
+                <span style={{ backgroundColor: cardColor ?? undefined }}>{hasCustomCardColor ? <Check size={14} /> : '+'}</span>
+                <b>Escolher cor</b>
+              </label>
+            </div>
+          </fieldset>
 
           <label className="field">
             <span>Legenda</span>

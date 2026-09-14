@@ -235,6 +235,20 @@ export function MonthlyGoalPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  useLayoutEffect(() => {
+    const scrollContainer = document.scrollingElement;
+    if (!(scrollContainer instanceof HTMLElement)) {
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    const previousScrollBehavior = scrollContainer.style.scrollBehavior;
+    scrollContainer.style.scrollBehavior = 'auto';
+    scrollContainer.scrollTop = 0;
+    scrollContainer.scrollLeft = 0;
+    scrollContainer.style.scrollBehavior = previousScrollBehavior;
+  }, []);
+
   photosRef.current = photos;
   const load = useCallback(async (force = false) => {
     if (!room?.room_id) return;
@@ -473,6 +487,7 @@ export function MonthlyGoalPage() {
   };
   const viewerPhotos = viewerGoal?.completion_photos ?? [];
   const viewerPhoto = viewerPhotos[viewerIndex];
+  const completedHeroPhotos = goal?.completed_at ? goal.completion_photos.slice(0, 3) : [];
 
   if (status === 'error') {
     return <PageTransition><div className="app-page"><ErrorState title="Meta indisponível" message="Não foi possível carregar a meta do casal." onRetry={() => void load()} /></div></PageTransition>;
@@ -490,12 +505,26 @@ export function MonthlyGoalPage() {
         {status === 'loading' ? <div className="monthly-goal-hydrating" aria-label="Carregando meta do mês"><span /><span /><span /></div> : goal?.chosen_option ? (
           <section className={`monthly-goal-hero${goal.completed_at ? ' is-completed' : ''}`}>
             <div className="monthly-goal-hero__decor" aria-hidden="true"><i /><i /><i /><i /></div>
+            {goal.completed_at ? (
+              <div className="monthly-goal-hero__hearts" aria-hidden="true">
+                <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
+                <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
+              </div>
+            ) : null}
             <p>META DE {monthLabel(goal.goal_month).toUpperCase()}</p>
             <h2>{goal.chosen_option}</h2>
             {!goal.completed_at ? <Button icon={<CheckCircle2 />} onClick={() => { setError(null); setCompletionDatePickerOpen(false); setCompletionOpen(true); }}>Concluir meta</Button> : null}
             <span>{goal.completed_at ? <><Trophy /> Meta cumprida ❤️</> : <><Clock3 /> Ainda vamos cumprir</>}</span>
             {goal.completion_date ? <time>{formatDateOnly(goal.completion_date)}</time> : null}
-            {goal.completion_photos[0] ? <button className="monthly-goal-hero__photo" type="button" onClick={() => openPhoto(goal, 0)}><img src={getCloudinaryImageUrl(goal.completion_photos[0].media_url)} alt="Ver registro da meta" /></button> : null}
+            {completedHeroPhotos.length ? (
+              <div className={`monthly-goal-hero__photos is-${completedHeroPhotos.length}`} aria-label={`${completedHeroPhotos.length} fotos da conquista`}>
+                {completedHeroPhotos.map((photo, index) => (
+                  <button key={photo.id} type="button" onClick={() => openPhoto(goal, index)} aria-label={`Ver foto ${index + 1} da conquista`}>
+                    <img src={getCloudinaryImageUrl(photo.media_url, 'thumbnail')} alt="" loading="lazy" decoding="async" />
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </section>
         ) : (
           <section className="monthly-goal-setup">

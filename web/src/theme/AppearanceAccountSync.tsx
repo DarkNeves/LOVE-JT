@@ -18,6 +18,7 @@ const validThemes = new Set(['wine', 'pink', 'purple', 'blue', 'green', 'coral',
 const defaultPreferences: AccountAppearancePreferences = {
   appearanceMode: 'system',
   darkBackgroundStyle: 'dark',
+  appBackgroundColor: '#FFFFFF',
   presetId: 'wine',
   customColor: '#A94262',
   isHomeCardFilled: false
@@ -30,11 +31,15 @@ function preferencesFromUser(user: AppUser): AccountAppearancePreferences | null
   const customColor = /^#[0-9a-f]{6}$/i.test(user.custom_primary_color ?? '')
     ? user.custom_primary_color!.toUpperCase()
     : '#A94262';
+  const appBackgroundColor = /^#[0-9a-f]{6}$/i.test(user.app_background_color ?? '')
+    ? user.app_background_color!.toUpperCase()
+    : '#FFFFFF';
   return {
     appearanceMode: user.appearance_mode!,
     darkBackgroundStyle: validDarkBackgrounds.has(user.dark_background_style ?? '')
       ? user.dark_background_style!
       : 'dark',
+    appBackgroundColor,
     presetId: user.primary_theme!,
     customColor,
     isHomeCardFilled: user.home_relationship_card_filled
@@ -45,6 +50,7 @@ function updateInput(preferences: AccountAppearancePreferences): UpdateProfileIn
   return {
     appearance_mode: preferences.appearanceMode,
     dark_background_style: preferences.darkBackgroundStyle,
+    app_background_color: preferences.appBackgroundColor,
     primary_theme: preferences.presetId,
     custom_primary_color: preferences.presetId === 'custom' ? preferences.customColor : null,
     home_relationship_card_filled: preferences.isHomeCardFilled

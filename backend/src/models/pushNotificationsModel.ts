@@ -1,15 +1,15 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-export interface StoredPushToken {
+export type StoredPushToken = {
   id: string;
   user_id: string;
   expo_push_token: string;
   platform: "android" | "ios";
   created_at: string;
   updated_at: string;
-}
+};
 
-export interface StoredWebPushSubscription {
+export type StoredWebPushSubscription = {
   id: string;
   user_id: string;
   endpoint: string;
@@ -18,9 +18,38 @@ export interface StoredWebPushSubscription {
   expiration_time: string | null;
   created_at: string;
   updated_at: string;
-}
+};
 
-let pushSupabase: ReturnType<typeof createClient> | null = null;
+type PushTokenInsert = Pick<StoredPushToken, "user_id" | "expo_push_token" | "platform">
+  & Partial<Pick<StoredPushToken, "id" | "created_at" | "updated_at">>;
+
+type WebPushSubscriptionInsert = Pick<
+  StoredWebPushSubscription,
+  "user_id" | "endpoint" | "p256dh" | "auth" | "expiration_time"
+> & Partial<Pick<StoredWebPushSubscription, "id" | "created_at" | "updated_at">>;
+
+type PushDatabase = {
+  public: {
+    Tables: {
+      user_push_tokens: {
+        Row: StoredPushToken;
+        Insert: PushTokenInsert;
+        Update: Partial<PushTokenInsert>;
+        Relationships: [];
+      };
+      user_web_push_subscriptions: {
+        Row: StoredWebPushSubscription;
+        Insert: WebPushSubscriptionInsert;
+        Update: Partial<WebPushSubscriptionInsert>;
+        Relationships: [];
+      };
+    };
+    Views: { [_ in never]: never };
+    Functions: { [_ in never]: never };
+  };
+};
+
+let pushSupabase: SupabaseClient<PushDatabase> | null = null;
 
 function getPushSupabase() {
   if (pushSupabase) return pushSupabase;
@@ -29,7 +58,7 @@ function getPushSupabase() {
   if (!url || !serviceRoleKey) {
     throw new Error("SUPABASE_SERVICE_ROLE_KEY is required for secure push-token storage");
   }
-  pushSupabase = createClient(url, serviceRoleKey, {
+  pushSupabase = createClient<PushDatabase>(url, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   return pushSupabase;
@@ -53,7 +82,7 @@ export async function upsertPushToken(input: {
     .single();
 
   if (error) throw error;
-  return data as StoredPushToken;
+  return data;
 }
 
 export async function getPushTokensForUser(userId: string): Promise<StoredPushToken[]> {
@@ -63,7 +92,7 @@ export async function getPushTokensForUser(userId: string): Promise<StoredPushTo
     .eq("user_id", userId);
 
   if (error) throw error;
-  return (data as StoredPushToken[] | null) ?? [];
+  return data ?? [];
 }
 
 export async function deletePushTokenForUser(input: {
@@ -105,7 +134,7 @@ export async function upsertWebPushSubscription(input: {
     .single();
 
   if (error) throw error;
-  return data as StoredWebPushSubscription;
+  return data;
 }
 
 export async function deleteWebPushSubscriptionForUser(input: {

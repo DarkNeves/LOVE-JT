@@ -17,6 +17,7 @@ export interface AppUser {
   profile_card_color?: string | null;
   appearance_mode?: AppearanceModePreference | null;
   dark_background_style?: DarkBackgroundStylePreference | null;
+  app_background_color?: string | null;
   primary_theme?: PrimaryThemePreference | null;
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean | null;
@@ -60,6 +61,7 @@ export interface CouplePost {
   frame_zoom?: number;
   moment_date?: string | null;
   memory_layout?: MemoryLayout;
+  card_color?: string | null;
   media?: CouplePostMedia[];
   created_at: string;
   updated_at: string;
@@ -146,6 +148,7 @@ export interface CreatePostInput {
   frame_zoom: number;
   moment_date: string;
   memory_layout: MemoryLayout;
+  card_color?: string;
   additional_media: Array<{
     media_url: string;
     cloudinary_public_id: string;
@@ -171,6 +174,7 @@ export interface UpdateProfileInput {
   profile_card_color?: string | null;
   appearance_mode?: AppearanceModePreference;
   dark_background_style?: DarkBackgroundStylePreference;
+  app_background_color?: string;
   primary_theme?: PrimaryThemePreference;
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;

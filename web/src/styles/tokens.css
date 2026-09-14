@@ -46,6 +46,9 @@
   --control-foreground: var(--color-primary);
   --control-foreground-hover: var(--color-primary-pressed);
 
+  --app-background-color: #ffffff;
+  --app-background-foreground: #171114;
+
   --background: #f7f3f1;
   --background-warm: #fbf7f5;
   --surface: #fffdfc;
@@ -114,6 +117,9 @@
 :root[data-appearance='dark'] {
   color-scheme: dark;
 
+  --app-background-color: #0b0b0d;
+  --app-background-foreground: #ffffff;
+
   --background: #0b0b0d;
   --background-warm: #0e0e10;
   --surface: #151517;
@@ -164,6 +170,8 @@
 }
 
 :root[data-appearance='dark'][data-dark-background='black'] {
+  --app-background-color: #000000;
+
   --background: #000000;
   --background-warm: #030303;
   --surface: #080809;
@@ -180,6 +188,8 @@
 }
 
 :root[data-appearance='dark'][data-dark-background='gray'] {
+  --app-background-color: #161719;
+
   --background: #161719;
   --background-warm: #191a1d;
   --surface: #222326;

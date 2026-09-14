@@ -61,12 +61,16 @@ export function ProfilePage() {
   const {
     accent,
     appearanceMode,
+    appBackgroundColor,
+    resolvedAppBackgroundColor,
+    appBackgroundForeground,
     darkBackgroundStyle,
     customColor,
     isHomeCardFilled,
     presetId,
     resolvedAppearance,
     setAppearanceMode,
+    setAppBackgroundColor,
     setDarkBackgroundStyle,
     setCustomColor,
     setHomeCardFilled,
@@ -542,6 +546,32 @@ export function ProfilePage() {
               <span><strong>Cor personalizada</strong><small>Escolha uma cor; o contraste é ajustado automaticamente.</small></span>
               <input type="color" value={customColor} onChange={(event) => setCustomColor(event.target.value)} aria-label="Escolher cor principal personalizada" />
             </label>
+          </div>
+
+          <div className="appearance-group">
+            <p className="appearance-group__label">COR DE FUNDO DO APP</p>
+            <div className="app-background-color-control">
+              <button
+                type="button"
+                className={appBackgroundColor === '#FFFFFF' ? 'is-selected' : ''}
+                aria-pressed={appBackgroundColor === '#FFFFFF'}
+                onClick={() => setAppBackgroundColor('#FFFFFF')}
+              >Padrão</button>
+              <label>
+                <span
+                  className="app-background-color-control__swatch"
+                  style={{ backgroundColor: resolvedAppBackgroundColor, color: appBackgroundForeground }}
+                  aria-hidden="true"
+                ><Check /></span>
+                <span><strong>Personalizada</strong><small>Escolha qualquer cor para o fundo das páginas.</small></span>
+                <input
+                  type="color"
+                  value={resolvedAppBackgroundColor}
+                  onChange={(event) => setAppBackgroundColor(event.target.value)}
+                  aria-label="Escolher cor de fundo do app"
+                />
+              </label>
+            </div>
           </div>
 
           <div className="appearance-group">

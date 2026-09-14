@@ -70,6 +70,7 @@ export function updateUserProfile(input: {
   profile_card_color?: string | null;
   appearance_mode?: 'light' | 'dark' | 'system';
   dark_background_style?: 'black' | 'dark' | 'gray';
+  app_background_color?: string;
   primary_theme?: 'wine' | 'pink' | 'purple' | 'blue' | 'green' | 'coral' | 'lavender' | 'red' | 'deep-blue' | 'custom';
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;

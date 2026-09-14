@@ -421,13 +421,13 @@
 
 .page-header h1 {
   margin-top: 4px;
-  color: var(--text-strong);
+  color: var(--app-background-foreground);
   font-size: clamp(1.75rem, 7vw, 2.35rem);
   letter-spacing: -0.055em;
   line-height: 1.1;
 }
 
-.page-header__description { max-width: 500px; margin-top: 9px; color: var(--text-muted); font-size: 0.78rem; line-height: 1.65; }
+.page-header__description { max-width: 500px; margin-top: 9px; color: color-mix(in srgb, var(--app-background-foreground) 72%, transparent); font-size: 0.78rem; line-height: 1.65; }
 .page-header__action { flex: 0 0 auto; padding-top: 4px; }
 .page-header-heart { display: grid; width: 48px; height: 48px; color: var(--color-primary); background: var(--color-primary-soft); border-radius: 17px; place-items: center; }
 .page-header-heart svg { width: 21px; }
@@ -444,6 +444,7 @@
   -webkit-backdrop-filter: blur(var(--overlay-backdrop-blur));
   place-items: center;
 }
+.page-header > div > .eyebrow { color: color-mix(in srgb, var(--app-background-foreground) 68%, transparent); }
 
 .modal-backdrop--strong-blur {
   z-index: 1450;
@@ -477,7 +478,7 @@
 .bottom-sheet-backdrop { position: fixed; z-index: 1400; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-top: max(40px, env(safe-area-inset-top)); background: var(--backdrop); backdrop-filter: blur(var(--overlay-backdrop-blur)); -webkit-backdrop-filter: blur(var(--overlay-backdrop-blur)); }
 .bottom-sheet { position: relative; width: min(100%, 560px); max-height: calc(100dvh - 40px); overflow-y: auto; border-radius: 28px 28px 0 0; box-shadow: var(--shadow-modal); }
 
-.app-shell { --app-swipe-surface: var(--background); position: relative; z-index: 1; width: 100%; max-width: 100%; min-height: 100vh; min-height: 100dvh; }
+.app-shell { --app-swipe-surface: var(--app-background-color); position: relative; z-index: 1; width: 100%; max-width: 100%; min-height: 100vh; min-height: 100dvh; color: var(--app-background-foreground); }
 .app-shell__content { position: relative; isolation: isolate; width: min(100%, var(--page-max)); max-width: 100%; min-height: 100vh; min-height: 100dvh; overflow-x: clip; margin: 0 auto; padding: max(26px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) calc(126px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); background: var(--app-swipe-surface); touch-action: pan-y; }
 .app-tab-swipe__stage { position: relative; width: 100%; min-width: 0; min-height: calc(100vh - 152px); min-height: calc(100dvh - 152px); }
 .app-tab-swipe__stage.is-dragging { user-select: none; will-change: transform; }

@@ -1,6 +1,6 @@
 import * as userService from '../services/userService';
 import { Response, NextFunction } from 'express';
-import { SignUpBody, OnboardBody, FetchUserQuery, UpdateProfileBody } from '../types/users';
+import type { SignUpBody, OnboardBody, FetchUserQuery, UpdateProfileBody } from '../types/users';
 import type { AuthenticatedRequest } from '../middleware/auth';
 import * as roomService from '../services/roomService';
 
@@ -154,6 +154,7 @@ export async function updateProfile(
       profile_card_color,
       appearance_mode,
       dark_background_style,
+      app_background_color,
       primary_theme,
       custom_primary_color,
       home_relationship_card_filled,
@@ -165,6 +166,7 @@ export async function updateProfile(
       || (profile_card_color != null && !/^#[0-9a-f]{6}$/i.test(profile_card_color))
       || (appearance_mode !== undefined && !['light', 'dark', 'system'].includes(appearance_mode))
       || (dark_background_style !== undefined && !['black', 'dark', 'gray'].includes(dark_background_style))
+      || (app_background_color !== undefined && (typeof app_background_color !== 'string' || !/^#[0-9a-f]{6}$/i.test(app_background_color)))
       || (primary_theme !== undefined && !['wine', 'pink', 'purple', 'blue', 'green', 'coral', 'lavender', 'red', 'deep-blue', 'custom'].includes(primary_theme))
       || (custom_primary_color != null && !/^#[0-9a-f]{6}$/i.test(custom_primary_color))
       || (home_relationship_card_filled !== undefined && typeof home_relationship_card_filled !== 'boolean')) {
@@ -189,6 +191,7 @@ export async function updateProfile(
       ...(profile_card_color !== undefined && { profile_card_color }),
       ...(appearance_mode !== undefined && { appearance_mode }),
       ...(dark_background_style !== undefined && { dark_background_style }),
+      ...(app_background_color !== undefined && { app_background_color }),
       ...(primary_theme !== undefined && { primary_theme }),
       ...(custom_primary_color !== undefined && { custom_primary_color }),
       ...(home_relationship_card_filled !== undefined && { home_relationship_card_filled }),

@@ -13,6 +13,7 @@ export interface CouplePost {
   frame_zoom: number;
   moment_date: string | null;
   memory_layout: MemoryLayout;
+  card_color: string | null;
   media: CouplePostMedia[];
   created_at: string;
   updated_at: string;
@@ -75,11 +76,12 @@ function isCreatedPostRow(value: unknown): value is CreatedPostRow {
     && typeof row.frame_zoom === "number"
     && (row.moment_date === null || typeof row.moment_date === "string")
     && isMemoryLayout(row.memory_layout)
+    && (row.card_color === null || (typeof row.card_color === "string" && /^#[0-9A-F]{6}$/.test(row.card_color)))
     && typeof row.created_at === "string"
     && typeof row.updated_at === "string";
 }
 
-const postFields = "id, room_id, author_user_id, caption, media_url, cloudinary_public_id, display_aspect_ratio, frame_position_x, frame_position_y, frame_zoom, moment_date, memory_layout, created_at, updated_at";
+const postFields = "id, room_id, author_user_id, caption, media_url, cloudinary_public_id, display_aspect_ratio, frame_position_x, frame_position_y, frame_zoom, moment_date, memory_layout, card_color, created_at, updated_at";
 const mediaFields = "id, post_id, media_url, cloudinary_public_id, display_order, frame_position_x, frame_position_y, frame_zoom, created_at";
 
 export interface CouplePostInteraction {
@@ -171,6 +173,7 @@ export async function insertPost(attrs: {
   frame_zoom: number;
   moment_date: string;
   memory_layout: MemoryLayout;
+  card_color?: string;
   additional_media: NewPostMedia[];
 }): Promise<CouplePost> {
   const { additional_media: additionalMedia, ...post } = attrs;
@@ -188,6 +191,7 @@ export async function insertPost(attrs: {
       p_moment_date: post.moment_date,
       p_memory_layout: post.memory_layout,
       p_additional_media: additionalMedia,
+      p_card_color: post.card_color ?? null,
     })
     .single();
 
@@ -212,6 +216,7 @@ export async function insertPost(attrs: {
     frame_zoom: data.frame_zoom,
     moment_date: data.moment_date,
     memory_layout: data.memory_layout,
+    card_color: data.card_color,
     created_at: data.created_at,
     updated_at: data.updated_at,
     media: media ?? [],

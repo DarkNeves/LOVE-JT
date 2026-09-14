@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 
 import { getCloudinaryImageUrl } from '../../services/posts';
-import type { CouplePost } from '../../types/domain';
+import type { CouplePost, MonthlyGoal } from '../../types/domain';
 import { postMediaItems } from '../../utils/memoryDisplay';
 
 export type MemoryShareFormat = '9:16' | '4:3';
@@ -23,7 +23,17 @@ export interface MemoryShareSettings {
   gradientDirection: MemoryShareGradient;
   backgroundPhotoId: string;
   backgroundBlur: number;
+  cardScale: number;
+  mediaHeight: number;
   showBranding: boolean;
+}
+
+type MemoryShareSource = CouplePost | MonthlyGoal;
+
+function memoryShareMedia(source: MemoryShareSource) {
+  return 'completion_photos' in source
+    ? source.completion_photos.map((photo) => ({ id: photo.id, url: photo.media_url }))
+    : postMediaItems(source);
 }
 
 export const MEMORY_SHARE_GRADIENTS: Array<{ id: MemoryShareGradient; label: string }> = [
@@ -121,14 +131,18 @@ export function memoryShareBackgroundStyle(settings: MemoryShareSettings): CSSPr
   return { background: '#21171d' };
 }
 
-export function memoryShareBackgroundPhoto(post: CouplePost, photoId: string, variant: 'feed' | 'viewer') {
-  const media = postMediaItems(post);
+export function memoryShareBackgroundPhoto(source: MemoryShareSource, photoId: string, variant: 'feed' | 'viewer') {
+  const media = memoryShareMedia(source);
   const selected = media.find((item) => item.id === photoId) ?? media[0];
   return selected ? getCloudinaryImageUrl(selected.url, variant) : '';
 }
 
-export function memoryShareFilename(post: CouplePost, format: MemoryShareFormat) {
-  const date = post.moment_date ?? post.created_at.slice(0, 10);
+export function memoryShareFilename(source: MemoryShareSource, format: MemoryShareFormat) {
+  if ('completion_photos' in source) {
+    const date = source.completion_date ?? source.completed_at?.slice(0, 10) ?? source.created_at.slice(0, 10);
+    return `conquista-love-jt-${date}-${format.replace(':', 'x')}.png`;
+  }
+  const date = source.moment_date ?? source.created_at.slice(0, 10);
   return `memoria-love-jt-${date}-${format.replace(':', 'x')}.png`;
 }
 

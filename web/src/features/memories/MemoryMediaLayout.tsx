@@ -5,7 +5,8 @@ import { getCloudinaryImageUrl } from '../../services/posts';
 import type { MemoryAspectRatio, MemoryLayout } from '../../types/domain';
 import {
   type MemoryMediaItem,
-  memoryAspectRatioCss
+  memoryAspectRatioCss,
+  memoryAspectRatioValue
 } from '../../utils/memoryDisplay';
 
 function MemoryMediaImage({ item, alt, staticVisual, onNaturalAspect }: {
@@ -55,6 +56,7 @@ export function MemoryMediaLayout({
   alt,
   selectedId,
   staticVisual = false,
+  mediaHeightPercent = 100,
   onSelect,
   onNaturalAspect
 }: {
@@ -64,13 +66,18 @@ export function MemoryMediaLayout({
   alt: string;
   selectedId?: string;
   staticVisual?: boolean;
+  mediaHeightPercent?: number;
   onSelect?: (item: MemoryMediaItem, index: number) => void;
   onNaturalAspect?: (aspectRatio: number, index: number) => void;
 }) {
   return (
     <div
       className={`memory-media memory-media--${layout} memory-media--count-${Math.min(items.length, 5)}`}
-      style={{ aspectRatio: memoryAspectRatioCss[aspectRatio] }}
+      style={{
+        aspectRatio: mediaHeightPercent === 100
+          ? memoryAspectRatioCss[aspectRatio]
+          : memoryAspectRatioValue[aspectRatio] / (mediaHeightPercent / 100)
+      }}
     >
       {items.map((item, index) => {
         const content = <MemoryMediaImage item={item} alt={`${alt}${items.length > 1 ? ` — foto ${index + 1}` : ''}`} staticVisual={staticVisual} onNaturalAspect={(aspectRatio) => onNaturalAspect?.(aspectRatio, index)} />;

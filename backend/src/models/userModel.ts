@@ -71,6 +71,7 @@ export async function updateUserProfile(attrs: {
   profile_card_color?: string | null;
   appearance_mode?: 'light' | 'dark' | 'system';
   dark_background_style?: 'black' | 'dark' | 'gray';
+  app_background_color?: string;
   primary_theme?: 'wine' | 'pink' | 'purple' | 'blue' | 'green' | 'coral' | 'lavender' | 'red' | 'deep-blue' | 'custom';
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;
@@ -111,6 +112,7 @@ export async function updateUserProfile(attrs: {
   if (attrs.profile_card_color !== undefined) updateFields.profile_card_color = attrs.profile_card_color?.toUpperCase() || null;
   if (attrs.appearance_mode !== undefined) updateFields.appearance_mode = attrs.appearance_mode;
   if (attrs.dark_background_style !== undefined) updateFields.dark_background_style = attrs.dark_background_style;
+  if (attrs.app_background_color !== undefined) updateFields.app_background_color = attrs.app_background_color.toUpperCase();
   if (attrs.primary_theme !== undefined) updateFields.primary_theme = attrs.primary_theme;
   if (attrs.custom_primary_color !== undefined) updateFields.custom_primary_color = attrs.custom_primary_color?.toUpperCase() || null;
   if (attrs.home_relationship_card_filled !== undefined) updateFields.home_relationship_card_filled = attrs.home_relationship_card_filled;

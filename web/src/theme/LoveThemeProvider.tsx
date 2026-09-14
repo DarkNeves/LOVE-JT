@@ -9,6 +9,8 @@ import {
   useState
 } from 'react';
 
+import { readableForegroundFor } from '../utils/colorContrast';
+
 export type AppearanceMode = 'light' | 'dark' | 'system';
 export type ResolvedAppearance = Exclude<AppearanceMode, 'system'>;
 export type DarkBackgroundStyle = 'black' | 'dark' | 'gray';
@@ -63,9 +65,11 @@ const STORAGE_KEY = 'love-jt/personal-accent-v1';
 const CUSTOM_COLOR_STORAGE_KEY = 'love-jt/custom-accent-v1';
 const APPEARANCE_STORAGE_KEY = 'love-jt/appearance-v1';
 const DARK_BACKGROUND_STORAGE_KEY = 'love-jt/dark-background-v1';
+const APP_BACKGROUND_STORAGE_KEY = 'love-jt/app-background-v1';
 const HOME_CARD_STORAGE_KEY = 'love-jt/filled-home-card-v1';
 const DEFAULT_PRESET = LOVE_ACCENTS[0];
 const DEFAULT_CUSTOM_COLOR = '#A94262';
+const DEFAULT_APP_BACKGROUND = '#FFFFFF';
 
 interface RgbColor {
   red: number;
@@ -79,12 +83,16 @@ interface LoveThemeValue {
   appearanceMode: AppearanceMode;
   resolvedAppearance: ResolvedAppearance;
   darkBackgroundStyle: DarkBackgroundStyle;
+  appBackgroundColor: string;
+  resolvedAppBackgroundColor: string;
+  appBackgroundForeground: string;
   customColor: string;
   isHomeCardFilled: boolean;
   appearancePreferences: AccountAppearancePreferences;
   hydrateAccountPreferences: (userId: string, preferences: AccountAppearancePreferences) => void;
   setAppearanceMode: (mode: AppearanceMode) => void;
   setDarkBackgroundStyle: (style: DarkBackgroundStyle) => void;
+  setAppBackgroundColor: (color: string) => void;
   setCustomColor: (color: string) => void;
   setPreset: (presetId: LoveAccentPresetId) => void;
   setHomeCardFilled: (isFilled: boolean) => void;
@@ -97,11 +105,15 @@ const LoveThemeContext = createContext<LoveThemeValue>({
   appearanceMode: 'system',
   resolvedAppearance: 'light',
   darkBackgroundStyle: 'dark',
+  appBackgroundColor: DEFAULT_APP_BACKGROUND,
+  resolvedAppBackgroundColor: DEFAULT_APP_BACKGROUND,
+  appBackgroundForeground: readableForegroundFor(DEFAULT_APP_BACKGROUND),
   customColor: DEFAULT_CUSTOM_COLOR,
   isHomeCardFilled: false,
   appearancePreferences: {
     appearanceMode: 'system',
     darkBackgroundStyle: 'dark',
+    appBackgroundColor: DEFAULT_APP_BACKGROUND,
     presetId: DEFAULT_PRESET.id,
     customColor: DEFAULT_CUSTOM_COLOR,
     isHomeCardFilled: false
@@ -109,6 +121,7 @@ const LoveThemeContext = createContext<LoveThemeValue>({
   hydrateAccountPreferences: () => undefined,
   setAppearanceMode: () => undefined,
   setDarkBackgroundStyle: () => undefined,
+  setAppBackgroundColor: () => undefined,
   setCustomColor: () => undefined,
   setPreset: () => undefined,
   setHomeCardFilled: () => undefined,
@@ -260,9 +273,29 @@ function readStoredDarkBackgroundStyle(): DarkBackgroundStyle {
   }
 }
 
+function readStoredAppBackgroundColor() {
+  try {
+    return normalizeHexColor(window.localStorage.getItem(APP_BACKGROUND_STORAGE_KEY)) ?? DEFAULT_APP_BACKGROUND;
+  } catch {
+    return DEFAULT_APP_BACKGROUND;
+  }
+}
+
+function resolveAppBackgroundColor(
+  color: string,
+  appearance: ResolvedAppearance,
+  darkStyle: DarkBackgroundStyle
+) {
+  if (color !== DEFAULT_APP_BACKGROUND || appearance === 'light') return color;
+  if (darkStyle === 'black') return '#000000';
+  if (darkStyle === 'gray') return '#161719';
+  return '#0B0B0D';
+}
+
 export interface AccountAppearancePreferences {
   appearanceMode: AppearanceMode;
   darkBackgroundStyle: DarkBackgroundStyle;
+  appBackgroundColor: string;
   presetId: LoveAccentSelectionId;
   customColor: string;
   isHomeCardFilled: boolean;
@@ -277,10 +310,12 @@ export function readAccountAppearancePreferences(userId: string): AccountAppeara
     const darkBackgroundStyle = value?.darkBackgroundStyle;
     const presetId = value?.presetId;
     const customColor = normalizeHexColor(value?.customColor ?? null);
+    const appBackgroundColor = normalizeHexColor(value?.appBackgroundColor ?? null);
     if (value && isAppearanceMode(appearanceMode) && isAccentSelectionId(presetId)) {
       return {
         appearanceMode,
         darkBackgroundStyle: isDarkBackgroundStyle(darkBackgroundStyle) ? darkBackgroundStyle : 'dark',
+        appBackgroundColor: appBackgroundColor ?? DEFAULT_APP_BACKGROUND,
         presetId,
         customColor: customColor ?? DEFAULT_CUSTOM_COLOR,
         isHomeCardFilled: value.isHomeCardFilled === true
@@ -297,6 +332,7 @@ export function cacheAccountAppearancePreferences(userId: string, preferences: A
     window.localStorage.setItem(`${ACCOUNT_CACHE_KEY}:${userId}`, JSON.stringify(preferences));
     window.localStorage.setItem(APPEARANCE_STORAGE_KEY, preferences.appearanceMode);
     window.localStorage.setItem(DARK_BACKGROUND_STORAGE_KEY, preferences.darkBackgroundStyle);
+    window.localStorage.setItem(APP_BACKGROUND_STORAGE_KEY, preferences.appBackgroundColor);
     window.localStorage.setItem(STORAGE_KEY, preferences.presetId);
     window.localStorage.setItem(CUSTOM_COLOR_STORAGE_KEY, preferences.customColor);
     window.localStorage.setItem(HOME_CARD_STORAGE_KEY, String(preferences.isHomeCardFilled));
@@ -310,6 +346,7 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
   const [customColor, setCustomColorValue] = useState(readStoredCustomColor);
   const [appearanceMode, setAppearanceModeValue] = useState<AppearanceMode>(readStoredAppearanceMode);
   const [darkBackgroundStyle, setDarkBackgroundStyleValue] = useState<DarkBackgroundStyle>(readStoredDarkBackgroundStyle);
+  const [appBackgroundColor, setAppBackgroundColorValue] = useState(readStoredAppBackgroundColor);
   const [systemAppearance, setSystemAppearance] = useState<ResolvedAppearance>(readSystemAppearance);
   const [isHomeCardFilled, setIsHomeCardFilled] = useState(readStoredHomeCardPreference);
   const resolvedAppearance = appearanceMode === 'system' ? systemAppearance : appearanceMode;
@@ -319,13 +356,22 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     () => deriveAccent(primarySource, resolvedAppearance),
     [primarySource, resolvedAppearance]
   );
+  const resolvedAppBackgroundColor = useMemo(
+    () => resolveAppBackgroundColor(appBackgroundColor, resolvedAppearance, darkBackgroundStyle),
+    [appBackgroundColor, darkBackgroundStyle, resolvedAppearance]
+  );
+  const appBackgroundForeground = useMemo(
+    () => readableForegroundFor(resolvedAppBackgroundColor),
+    [resolvedAppBackgroundColor]
+  );
   const appearancePreferences = useMemo<AccountAppearancePreferences>(() => ({
     appearanceMode,
     darkBackgroundStyle,
+    appBackgroundColor,
     presetId,
     customColor,
     isHomeCardFilled
-  }), [appearanceMode, customColor, darkBackgroundStyle, isHomeCardFilled, presetId]);
+  }), [appearanceMode, appBackgroundColor, customColor, darkBackgroundStyle, isHomeCardFilled, presetId]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
@@ -348,12 +394,15 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     root.style.setProperty('--color-primary-muted', accent.primaryMuted);
     root.style.setProperty('--color-primary-border', accent.primaryBorder);
     root.style.setProperty('--color-on-primary', accent.onPrimary);
+    root.style.setProperty('--app-background-color', resolvedAppBackgroundColor);
+    root.style.setProperty('--app-background-foreground', appBackgroundForeground);
 
-  }, [accent, darkBackgroundStyle, resolvedAppearance]);
+  }, [accent, appBackgroundForeground, darkBackgroundStyle, resolvedAppBackgroundColor, resolvedAppearance]);
 
   const hydrateAccountPreferences = useCallback((userId: string, preferences: AccountAppearancePreferences) => {
     setAppearanceModeValue(preferences.appearanceMode);
     setDarkBackgroundStyleValue(preferences.darkBackgroundStyle);
+    setAppBackgroundColorValue(preferences.appBackgroundColor);
     setPresetId(preferences.presetId);
     setCustomColorValue(preferences.customColor);
     setIsHomeCardFilled(preferences.isHomeCardFilled);
@@ -373,6 +422,17 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     setDarkBackgroundStyleValue(style);
     try {
       window.localStorage.setItem(DARK_BACKGROUND_STORAGE_KEY, style);
+    } catch {
+      // Keep the preference for this session if storage is unavailable.
+    }
+  }, []);
+
+  const setAppBackgroundColor = useCallback((color: string) => {
+    const validColor = normalizeHexColor(color);
+    if (!validColor) return;
+    setAppBackgroundColorValue(validColor);
+    try {
+      window.localStorage.setItem(APP_BACKGROUND_STORAGE_KEY, validColor);
     } catch {
       // Keep the preference for this session if storage is unavailable.
     }
@@ -416,12 +476,16 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
       appearanceMode,
       resolvedAppearance,
       darkBackgroundStyle,
+      appBackgroundColor,
+      resolvedAppBackgroundColor,
+      appBackgroundForeground,
       customColor,
       isHomeCardFilled,
       appearancePreferences,
       hydrateAccountPreferences,
       setAppearanceMode,
       setDarkBackgroundStyle,
+      setAppBackgroundColor,
       setCustomColor,
       setPreset,
       setHomeCardFilled,
@@ -431,13 +495,17 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
       accent,
       appearancePreferences,
       appearanceMode,
+      appBackgroundColor,
+      appBackgroundForeground,
       customColor,
       darkBackgroundStyle,
       isHomeCardFilled,
       hydrateAccountPreferences,
       presetId,
+      resolvedAppBackgroundColor,
       resolvedAppearance,
       setAppearanceMode,
+      setAppBackgroundColor,
       setDarkBackgroundStyle,
       setCustomColor,
       setHomeCardFilled,

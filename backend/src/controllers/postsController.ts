@@ -88,6 +88,8 @@ export async function createPost(
     const frameZoom = Number(req.body.frame_zoom);
     const momentDate = typeof req.body.moment_date === "string" ? req.body.moment_date.trim() : "";
     const memoryLayout = typeof req.body.memory_layout === "string" ? req.body.memory_layout.trim() : "";
+    const rawCardColor = req.body.card_color;
+    const cardColor = typeof rawCardColor === "string" ? rawCardColor.trim().toUpperCase() : null;
     const additionalMedia: NewPostMedia[] = Array.isArray(req.body.additional_media)
       ? req.body.additional_media.map((item: unknown): NewPostMedia => {
         const input = isRequestRecord(item) ? item : {};
@@ -122,6 +124,7 @@ export async function createPost(
       !Number.isFinite(frameZoom) || frameZoom < 1 || frameZoom > 3 ||
       !isValidDateOnly(momentDate) ||
       !memoryLayouts.includes(memoryLayout as typeof memoryLayouts[number]) ||
+      (rawCardColor != null && (!cardColor || !/^#[0-9A-F]{6}$/.test(cardColor))) ||
       photoCount > 10 ||
       !validAdditionalMedia ||
       (additionalMedia.length > 0 && !cloudinaryPublicId) ||
@@ -154,6 +157,7 @@ export async function createPost(
       frame_zoom: Math.round(frameZoom * 100) / 100,
       moment_date: momentDate,
       memory_layout: memoryLayout as typeof memoryLayouts[number],
+      ...(cardColor && { card_color: cardColor }),
       additional_media: additionalMedia.map((item: NewPostMedia): NewPostMedia => ({
         ...item,
         frame_position_x: Math.round(item.frame_position_x),
