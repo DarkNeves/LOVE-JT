@@ -16,6 +16,12 @@ export class MonthlyGoalDeleteError extends Error {
   }
 }
 
+export class MonthlyGoalPhotoUpdateError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 export async function fetchCurrent(roomId: string, userId: string) {
   await assertRoomMember(roomId, userId);
   return monthlyGoalsModel.getCurrentGoal(roomId);
@@ -39,6 +45,46 @@ export async function spin(roomId: string, userId: string) {
 export async function complete(input: Parameters<typeof monthlyGoalsModel.complete>[0] & { user_id: string }) {
   await assertRoomMember(input.room_id, input.user_id);
   return monthlyGoalsModel.complete(input);
+}
+
+export async function updatePhotos(input: {
+  room_id: string;
+  goal_id: string;
+  user_id: string;
+  photos: monthlyGoalsModel.MonthlyGoalPhotoUpdate[];
+}) {
+  if (input.photos.length < 1 || input.photos.length > 10) {
+    throw new MonthlyGoalPhotoUpdateError(400, "A conquista precisa manter de 1 a 10 fotos.");
+  }
+
+  const room = await roomModel.getRoomById(input.room_id);
+  if (room.user_1 !== input.user_id && room.user_2 !== input.user_id) {
+    throw new MonthlyGoalPhotoUpdateError(403, "User is not a member of this room");
+  }
+
+  let goal: monthlyGoalsModel.MonthlyGoal;
+  try {
+    goal = await monthlyGoalsModel.getGoalById(input.goal_id);
+  } catch (error: any) {
+    if (error?.code === "PGRST116") {
+      throw new MonthlyGoalPhotoUpdateError(404, "Meta não encontrada.");
+    }
+    throw error;
+  }
+  if (goal.room_id !== input.room_id) {
+    throw new MonthlyGoalPhotoUpdateError(404, "Meta não encontrada.");
+  }
+  if (goal.spun_by !== input.user_id) {
+    throw new MonthlyGoalPhotoUpdateError(403, "Somente quem girou esta roleta pode editar as fotos.");
+  }
+  if (!goal.completed_at) {
+    throw new MonthlyGoalPhotoUpdateError(409, "Somente uma meta concluída pode ter as fotos editadas.");
+  }
+
+  return monthlyGoalsModel.updatePhotos({
+    goal_id: input.goal_id,
+    photos: input.photos,
+  });
 }
 
 export async function updateInteraction(input: {

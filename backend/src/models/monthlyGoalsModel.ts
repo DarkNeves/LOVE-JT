@@ -17,6 +17,12 @@ export interface MonthlyGoalInteraction {
   updated_at: string;
 }
 
+export interface MonthlyGoalPhotoUpdate {
+  id?: string;
+  media_url?: string;
+  cloudinary_public_id?: string;
+}
+
 export interface MonthlyGoal {
   id: string;
   room_id: string;
@@ -139,6 +145,18 @@ export async function complete(input: {
   });
   if (error) throw error;
   return getGoalById(rpcGoalId(data));
+}
+
+export async function updatePhotos(input: {
+  goal_id: string;
+  photos: MonthlyGoalPhotoUpdate[];
+}): Promise<MonthlyGoal> {
+  const { error } = await supabase.rpc("update_monthly_goal_photos", {
+    p_goal_id: input.goal_id,
+    p_photos: input.photos,
+  });
+  if (error) throw error;
+  return getGoalById(input.goal_id);
 }
 
 export async function deleteGoal(goalId: string): Promise<void> {

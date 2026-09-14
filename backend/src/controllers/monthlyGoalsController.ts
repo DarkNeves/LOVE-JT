@@ -63,6 +63,31 @@ export async function complete(req: AuthenticatedRequest<{ roomId: string }>, re
   } catch (error) { next(error); }
 }
 
+export async function updatePhotos(req: AuthenticatedRequest<{ roomId: string; goalId: string }>, res: Response, next: NextFunction) {
+  try {
+    const roomId = req.params.roomId?.trim();
+    const goalId = req.params.goalId?.trim();
+    const userId = req.user?.id;
+    const { photos } = req.body as { photos?: unknown };
+    if (!roomId || !goalId || !userId || !Array.isArray(photos)) {
+      res.status(400).json({ error: "Meta e fotos são obrigatórias" });
+      return;
+    }
+    res.status(200).json({ data: await monthlyGoalsService.updatePhotos({
+      room_id: roomId,
+      goal_id: goalId,
+      user_id: userId,
+      photos,
+    }) });
+  } catch (error) {
+    if (error instanceof monthlyGoalsService.MonthlyGoalPhotoUpdateError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
+}
+
 export async function remove(req: AuthenticatedRequest<{ roomId: string; goalId: string }>, res: Response, next: NextFunction) {
   try {
     const roomId = req.params.roomId?.trim();
