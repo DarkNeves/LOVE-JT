@@ -1,5 +1,5 @@
 import { Heart, RefreshCw, Save } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type CSSProperties, type FormEvent, useCallback, useEffect, useState } from 'react';
 
 import { Button } from '../../components/common/Button';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
@@ -15,6 +15,15 @@ import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 const TITLE_LIMIT = 120;
 const DESCRIPTION_LIMIT = 500;
+const DEFAULT_NOTE_BACKGROUND = '#F6E9EE';
+
+function noteCardStyle(backgroundColor: string | null, textColor: 'white' | 'black' | null): CSSProperties | undefined {
+  if (!backgroundColor && !textColor) return undefined;
+  return {
+    '--note-card-color': backgroundColor ?? undefined,
+    color: textColor === 'white' ? '#FFFFFF' : textColor === 'black' ? '#000000' : undefined
+  } as CSSProperties;
+}
 
 export function SharedNotePage() {
   const { notes } = useAppServices();
@@ -24,10 +33,15 @@ export function SharedNotePage() {
   const [note, setNote] = useState<CoupleNote | null>(() => cached.hit ? cached.value : null);
   const [title, setTitle] = useState(() => cached.hit ? cached.value?.title ?? '' : '');
   const [description, setDescription] = useState(() => cached.hit ? cached.value?.description ?? '' : '');
+  const [backgroundColor, setBackgroundColor] = useState<string | null>(() => cached.hit ? cached.value?.card_background_color ?? null : null);
+  const [textColor, setTextColor] = useState<'white' | 'black' | null>(() => cached.hit ? cached.value?.card_text_color ?? null : null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => cached.hit ? 'ready' : 'loading');
   const [isSaving, setIsSaving] = useState(false);
-  const [isDirty, setIsDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isDirty = title !== (note?.title ?? '')
+    || description !== (note?.description ?? '')
+    || backgroundColor !== (note?.card_background_color ?? null)
+    || textColor !== (note?.card_text_color ?? null);
 
   const load = useCallback(async (preserveDraft = false, force = false) => {
     if (!room?.room_id || !userId) return;
@@ -38,7 +52,8 @@ export function SharedNotePage() {
       if (!preserveDraft) {
         setTitle(current?.title ?? '');
         setDescription(current?.description ?? '');
-        setIsDirty(false);
+        setBackgroundColor(current?.card_background_color ?? null);
+        setTextColor(current?.card_text_color ?? null);
       }
       setStatus('ready');
       setError(null);
@@ -65,12 +80,13 @@ export function SharedNotePage() {
     setIsSaving(true);
     setError(null);
     try {
-      const updated = await notes.update(room.room_id, title.trim(), description);
+      const updated = await notes.update(room.room_id, title.trim(), description, backgroundColor, textColor);
       writeSessionData(cacheKey, updated);
       setNote(updated);
       setTitle(updated.title);
       setDescription(updated.description ?? '');
-      setIsDirty(false);
+      setBackgroundColor(updated.card_background_color ?? null);
+      setTextColor(updated.card_text_color ?? null);
       setStatus('ready');
       markHomeActivity(room.room_id, 'note', new Date(updated.updated_at).getTime());
     } catch (reason) {
@@ -97,17 +113,18 @@ export function SharedNotePage() {
           <ErrorState message={error ?? undefined} onRetry={() => void load(false, true)} />
         ) : (
           <form className="note-editor" onSubmit={save}>
-            <div className="note-editor__paper" aria-label="Recado compartilhado">
+            <div
+              className={`note-editor__paper${backgroundColor || textColor ? ' has-custom-colors' : ''}${backgroundColor ? ' has-custom-background' : ''}`}
+              style={noteCardStyle(backgroundColor, textColor)}
+              aria-label="Recado compartilhado"
+            >
               <Heart size={22} fill="currentColor" aria-hidden="true" />
               <label className="field note-editor__field" htmlFor="shared-note-title">
                 <span>Título</span>
                 <input
                   id="shared-note-title"
                   value={title}
-                  onChange={(event) => {
-                    setTitle(event.target.value);
-                    setIsDirty(event.target.value !== (note?.title ?? '') || description !== (note?.description ?? ''));
-                  }}
+                  onChange={(event) => setTitle(event.target.value)}
                   maxLength={TITLE_LIMIT}
                   placeholder="Te amo"
                   required
@@ -118,10 +135,7 @@ export function SharedNotePage() {
                 <textarea
                   id="shared-note-description"
                   value={description}
-                  onChange={(event) => {
-                    setDescription(event.target.value);
-                    setIsDirty(title !== (note?.title ?? '') || event.target.value !== (note?.description ?? ''));
-                  }}
+                  onChange={(event) => setDescription(event.target.value)}
                   maxLength={DESCRIPTION_LIMIT}
                   rows={5}
                   placeholder="Espero que seu dia seja incrível 💗"
@@ -134,6 +148,29 @@ export function SharedNotePage() {
                 <span>{description.length}/{DESCRIPTION_LIMIT}</span>
               </div>
             </div>
+            <section className="note-appearance-controls" aria-labelledby="note-appearance-title">
+              <h3 id="note-appearance-title" className="note-appearance-controls__title">Aparência do cartão</h3>
+              <label className="note-color-picker">
+                <span>Cor de fundo</span>
+                <span style={{ '--note-picker-color': backgroundColor ?? DEFAULT_NOTE_BACKGROUND } as CSSProperties}>
+                  <input
+                    type="color"
+                    value={backgroundColor ?? DEFAULT_NOTE_BACKGROUND}
+                    onChange={(event) => setBackgroundColor(event.target.value.toUpperCase())}
+                    aria-label="Escolher qualquer cor de fundo para o recado"
+                  />
+                  <strong>{backgroundColor ?? 'Padrão atual'}</strong>
+                </span>
+              </label>
+              <div className="note-text-color" role="group" aria-label="Cor do texto do recado">
+                <span>Cor do texto</span>
+                <div>
+                  <button type="button" className={textColor === 'white' ? 'is-selected' : ''} aria-pressed={textColor === 'white'} onClick={() => setTextColor('white')}>Branco</button>
+                  <button type="button" className={textColor === 'black' ? 'is-selected' : ''} aria-pressed={textColor === 'black'} onClick={() => setTextColor('black')}>Preto</button>
+                </div>
+              </div>
+              {backgroundColor || textColor ? <button className="note-appearance-reset" type="button" onClick={() => { setBackgroundColor(null); setTextColor(null); }}>Usar aparência padrão</button> : null}
+            </section>
             <p className="form-hint">Ao salvar, este texto substitui o recado atual para os dois.</p>
             {error ? <p className="form-error" role="alert">{error}</p> : null}
             <div className="note-editor__actions">

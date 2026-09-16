@@ -10,10 +10,18 @@ export function createNoteService(api: ApiClient) {
       return result.data;
     },
 
-    async update(roomId: string, title: string, description?: string) {
+    async update(
+      roomId: string,
+      title: string,
+      description: string | undefined,
+      cardBackgroundColor: string | null,
+      cardTextColor: 'white' | 'black' | null
+    ) {
       const result = await api.put<ApiEnvelope<CoupleNote>>(`/notes/${encodeURIComponent(roomId)}`, {
         title,
-        description: description?.trim() || null
+        description: description?.trim() || null,
+        card_background_color: cardBackgroundColor,
+        card_text_color: cardTextColor
       });
       return result.data;
     }

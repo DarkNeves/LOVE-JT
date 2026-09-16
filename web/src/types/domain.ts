@@ -110,6 +110,8 @@ export interface CoupleNote {
   title: string;
   description: string | null;
   message: string;
+  card_background_color?: string | null;
+  card_text_color?: 'white' | 'black' | null;
   created_at: string;
   updated_at: string;
 }

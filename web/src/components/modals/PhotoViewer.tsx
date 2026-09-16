@@ -26,17 +26,28 @@ interface ViewerTransform extends Point {
 
 const SLIDE_GUTTER_PX = 12;
 
+function syncViewerMetadataWidth(image: HTMLImageElement) {
+  image.closest<HTMLElement>('.photo-viewer__media')?.style.setProperty(
+    '--photo-viewer-caption-width',
+    `${image.offsetWidth}px`
+  );
+}
+
 interface PhotoViewerProps {
   isOpen: boolean;
   imageKey: string;
   imageUrl: string;
   alt: string;
   caption?: string | null;
-  contextLabel?: string;
+  contextLabel?: string | null;
   previousImageUrl?: string;
   nextImageUrl?: string;
   previousImageKey?: string;
   nextImageKey?: string;
+  previousCaption?: string | null;
+  nextCaption?: string | null;
+  previousContextLabel?: string | null;
+  nextContextLabel?: string | null;
   onPrevious?: () => void;
   onNext?: () => void;
   onClose: () => void;
@@ -63,6 +74,10 @@ export function PhotoViewer({
   nextImageUrl,
   previousImageKey,
   nextImageKey,
+  previousCaption,
+  nextCaption,
+  previousContextLabel,
+  nextContextLabel,
   onPrevious,
   onNext,
   onClose,
@@ -115,7 +130,16 @@ export function PhotoViewer({
 
   const applySwipe = useCallback((x: number, animate = false) => {
     if (!stageRef.current) return;
-    stageRef.current.classList.toggle('is-settling', animate);
+    const stage = stageRef.current;
+    stage.classList.toggle('is-settling', animate);
+    const hasDestination = x < 0
+      ? Boolean(stage.querySelector('.photo-viewer__slide--next'))
+      : x > 0 ? Boolean(stage.querySelector('.photo-viewer__slide--previous')) : true;
+    const width = boundsRef.current.viewportWidth || viewportRef.current?.clientWidth || 1;
+    const progress = hasDestination ? Math.min(1, Math.abs(x) / width) : 0;
+    stage.style.setProperty('--photo-viewer-current-meta-opacity', `${1 - progress}`);
+    stage.style.setProperty('--photo-viewer-previous-meta-opacity', `${x > 0 ? progress : 0}`);
+    stage.style.setProperty('--photo-viewer-next-meta-opacity', `${x < 0 ? progress : 0}`);
     if (swipeFrameRef.current) window.cancelAnimationFrame(swipeFrameRef.current);
     swipeFrameRef.current = window.requestAnimationFrame(() => {
       swipeFrameRef.current = 0;
@@ -128,6 +152,7 @@ export function PhotoViewer({
     const image = imageRef.current;
     if (!viewport || !image) return;
     const viewportRect = viewport.getBoundingClientRect();
+    syncViewerMetadataWidth(image);
     boundsRef.current = {
       viewportWidth: viewportRect.width,
       viewportHeight: viewportRect.height,
@@ -182,6 +207,9 @@ export function PhotoViewer({
     if (stageRef.current) {
       stageRef.current.classList.remove('is-settling');
       stageRef.current.style.transform = 'translate3d(0, 0, 0)';
+      stageRef.current.style.setProperty('--photo-viewer-current-meta-opacity', '1');
+      stageRef.current.style.setProperty('--photo-viewer-previous-meta-opacity', '0');
+      stageRef.current.style.setProperty('--photo-viewer-next-meta-opacity', '0');
     }
     applyTransform({ x: 0, y: 0, scale: 1 });
     setSettledScale(1);
@@ -388,9 +416,20 @@ export function PhotoViewer({
   };
 
   const visibleCaption = caption?.trim();
+  const visiblePreviousCaption = (previousCaption === undefined ? caption : previousCaption)?.trim();
+  const visibleNextCaption = (nextCaption === undefined ? caption : nextCaption)?.trim();
+  const visiblePreviousContext = previousContextLabel === undefined ? contextLabel : previousContextLabel;
+  const visibleNextContext = nextContextLabel === undefined ? contextLabel : nextContextLabel;
   const currentSource = useOriginalSource ? imageUrl : getCloudinaryImageUrl(imageUrl, 'viewer');
   const previousSource = previousImageUrl ? getCloudinaryImageUrl(previousImageUrl, 'viewer') : null;
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
+  const mediaClassName = (slideContext?: string | null, slideCaption?: string | null) => `photo-viewer__media${slideContext ? ' has-context' : ''}${slideCaption ? ' has-caption' : ''}`;
+  const renderContext = (slideContext?: string | null) => slideContext ? (
+    <div className="photo-viewer__context-anchor">
+      <span className="photo-viewer__context">{slideContext}</span>
+    </div>
+  ) : null;
+  const renderCaption = (slideCaption?: string | null) => slideCaption ? <p className="photo-viewer__caption">{slideCaption}</p> : null;
 
   return createPortal(
     <AnimatePresence>
@@ -438,48 +477,64 @@ export function PhotoViewer({
               <div ref={stageRef} className="photo-viewer__stage">
                 {previousSource && previousImageUrl ? (
                   <div key={previousImageKey ?? previousImageUrl} className="photo-viewer__slide photo-viewer__slide--previous" aria-hidden="true">
-                    <img
-                      className="photo-viewer__image"
-                      src={previousSource}
-                      alt=""
-                      draggable={false}
-                      decoding="async"
-                      onLoad={(event) => markImageReady(previousImageUrl, event.currentTarget)}
-                    />
+                    <div className={mediaClassName(visiblePreviousContext, visiblePreviousCaption)}>
+                      {renderContext(visiblePreviousContext)}
+                      <img
+                        className="photo-viewer__image"
+                        src={previousSource}
+                        alt=""
+                        draggable={false}
+                        decoding="async"
+                        onLoad={(event) => {
+                          markImageReady(previousImageUrl, event.currentTarget);
+                          syncViewerMetadataWidth(event.currentTarget);
+                        }}
+                      />
+                      {renderCaption(visiblePreviousCaption)}
+                    </div>
                   </div>
                 ) : null}
                 <div key={imageKey} className="photo-viewer__slide photo-viewer__slide--current">
-                  <img
-                    ref={imageRef}
-                    className="photo-viewer__image"
-                    src={currentSource}
-                    alt={alt}
-                    draggable={false}
-                    decoding="async"
-                    onLoad={(event) => {
-                      markImageReady(imageUrl, event.currentTarget);
-                      measureBounds();
-                    }}
-                  />
+                  <div className={mediaClassName(contextLabel, visibleCaption)}>
+                    {renderContext(contextLabel)}
+                    <img
+                      ref={imageRef}
+                      className="photo-viewer__image"
+                      src={currentSource}
+                      alt={alt}
+                      draggable={false}
+                      decoding="async"
+                      onLoad={(event) => {
+                        markImageReady(imageUrl, event.currentTarget);
+                        measureBounds();
+                      }}
+                    />
+                    {renderCaption(visibleCaption)}
+                  </div>
                 </div>
                 {nextSource && nextImageUrl ? (
                   <div key={nextImageKey ?? nextImageUrl} className="photo-viewer__slide photo-viewer__slide--next" aria-hidden="true">
-                    <img
-                      className="photo-viewer__image"
-                      src={nextSource}
-                      alt=""
-                      draggable={false}
-                      decoding="async"
-                      onLoad={(event) => markImageReady(nextImageUrl, event.currentTarget)}
-                    />
+                    <div className={mediaClassName(visibleNextContext, visibleNextCaption)}>
+                      {renderContext(visibleNextContext)}
+                      <img
+                        className="photo-viewer__image"
+                        src={nextSource}
+                        alt=""
+                        draggable={false}
+                        decoding="async"
+                        onLoad={(event) => {
+                          markImageReady(nextImageUrl, event.currentTarget);
+                          syncViewerMetadataWidth(event.currentTarget);
+                        }}
+                      />
+                      {renderCaption(visibleNextCaption)}
+                    </div>
                   </div>
                 ) : null}
               </div>
             </div>
-            {contextLabel || visibleCaption || actions ? (
+            {actions ? (
               <div className="photo-viewer__footer">
-                {contextLabel ? <span className="photo-viewer__context">{contextLabel}</span> : null}
-                {visibleCaption ? <p className="photo-viewer__caption">{visibleCaption}</p> : null}
                 {actions ? <div className="photo-viewer__actions">{actions}</div> : null}
               </div>
             ) : null}

@@ -1,14 +1,26 @@
 import type { PropsWithChildren } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 
-export function PageTransition({ children }: PropsWithChildren) {
+const premiumEase: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
+export function PageTransition({
+  children,
+  entrance = 'default',
+  leaving = false
+}: PropsWithChildren<{ entrance?: 'default' | 'premium'; leaving?: boolean }>) {
   const reduceMotion = useReducedMotion();
+  const premium = entrance === 'premium';
   return (
     <motion.div
-      className="page-transition"
-      initial={reduceMotion ? false : { y: 3 }}
-      animate={{ y: 0 }}
-      transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+      className={`page-transition${premium ? ' page-transition--premium' : ''}`}
+      initial={reduceMotion ? false : premium ? { opacity: 0, y: 10, scale: 0.994 } : { y: 3 }}
+      animate={leaving
+        ? { opacity: 0, y: -5, scale: 0.995 }
+        : premium ? { opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: 0, scale: 1 }}
+      transition={{
+        duration: reduceMotion ? 0 : leaving ? 0.18 : premium ? 0.28 : 0.16,
+        ease: premium || leaving ? premiumEase : 'easeOut'
+      }}
     >
       {children}
     </motion.div>

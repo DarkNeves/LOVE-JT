@@ -7,6 +7,8 @@ interface SaveNoteBody {
   message?: string;
   title?: string;
   description?: string | null;
+  card_background_color?: string | null;
+  card_text_color?: "white" | "black" | null;
 }
 
 export async function fetchNote(
@@ -53,6 +55,18 @@ export async function saveNote(
       typeof req.body.description === "string"
         ? req.body.description.trim() || null
         : legacyMessage || null;
+    const hasBackgroundColor = Object.prototype.hasOwnProperty.call(req.body, "card_background_color");
+    const requestedBackgroundColor = hasBackgroundColor
+      ? req.body.card_background_color
+      : undefined;
+    const cardBackgroundColor = typeof requestedBackgroundColor === "string"
+      ? requestedBackgroundColor.trim().toUpperCase()
+      : requestedBackgroundColor === null ? null : undefined;
+    const hasTextColor = Object.prototype.hasOwnProperty.call(req.body, "card_text_color");
+    const requestedTextColor = hasTextColor ? req.body.card_text_color : undefined;
+    const cardTextColor = requestedTextColor === "white" || requestedTextColor === "black"
+      ? requestedTextColor
+      : requestedTextColor === null ? null : undefined;
 
     if (!roomId || !authorUserId || !userAccessToken || !title) {
       res
@@ -68,12 +82,27 @@ export async function saveNote(
       return;
     }
 
+    if (
+      (hasBackgroundColor
+        && requestedBackgroundColor !== null
+        && typeof requestedBackgroundColor !== "string")
+      || (cardBackgroundColor !== undefined
+        && cardBackgroundColor !== null
+        && !/^#[0-9A-F]{6}$/.test(cardBackgroundColor))
+      || (hasTextColor && requestedTextColor !== null && cardTextColor === undefined)
+    ) {
+      res.status(400).json({ error: "Invalid note card colors" });
+      return;
+    }
+
     const note = await notesService.saveNote({
       room_id: roomId,
       author_user_id: authorUserId,
       user_access_token: userAccessToken,
       title,
       description,
+      card_background_color: cardBackgroundColor,
+      card_text_color: cardTextColor,
     });
     res.status(200).json({ data: note });
   } catch (error) {

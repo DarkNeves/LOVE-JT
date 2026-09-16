@@ -53,7 +53,8 @@ interface GalleryPhoto {
   alt: string;
   groupKey: string;
   groupLabel: string;
-  contextLabel?: string;
+  caption: string | null;
+  contextLabel: string | null;
 }
 
 function memoryDate(post: CouplePost) {
@@ -80,7 +81,9 @@ function galleryPhotosForPosts(posts: CouplePost[]): GalleryPhoto[] {
         imageUrl: media.url,
         alt: `${post.caption}${mediaItems.length > 1 ? ` — foto ${index + 1}` : ''}`,
         groupKey,
-        groupLabel
+        groupLabel,
+        caption: post.caption,
+        contextLabel: null
       }));
     });
 }
@@ -266,6 +269,7 @@ function galleryPhotosForGoals(goals: MonthlyGoal[]): GalleryPhoto[] {
       alt: `${goal.chosen_option ?? 'Conquista do mês'}${goal.completion_photos.length > 1 ? ` — foto ${index + 1}` : ''}`,
       groupKey,
       groupLabel,
+      caption: goal.completion_caption ?? goal.chosen_option ?? null,
       contextLabel: 'Conquista do mês'
     }));
   });
@@ -536,7 +540,9 @@ export function MemoriesPage() {
       imageUrl: media.url,
       alt: `${post.caption}${mediaItems.length > 1 ? ` — foto ${index + 1}` : ''}`,
       groupKey: '',
-      groupLabel: ''
+      groupLabel: '',
+      caption: post.caption,
+      contextLabel: null
     }));
   }), ...galleryPhotosForGoals(visibleGoals)], [visibleGoals, visibleItems]);
   const galleryPhotos = useMemo(() => [
@@ -555,6 +561,10 @@ export function MemoriesPage() {
   const activeViewerPhotos = view === 'gallery' ? galleryPhotos : viewerPhotos;
   const selectedPhotoIndex = activeViewerPhotos.findIndex((photo) => photo.id === selectedPhotoId);
   const selectedPhoto = selectedPhotoIndex >= 0 ? activeViewerPhotos[selectedPhotoIndex] : null;
+  const previousViewerPhoto = selectedPhotoIndex > 0 ? activeViewerPhotos[selectedPhotoIndex - 1] : null;
+  const nextViewerPhoto = selectedPhotoIndex >= 0 && selectedPhotoIndex < activeViewerPhotos.length - 1
+    ? activeViewerPhotos[selectedPhotoIndex + 1]
+    : null;
   const selected = memories.items.find((post) => post.id === selectedPhoto?.postId) ?? null;
   const selectedGoal = memories.monthlyGoals.find((item) => item.id === selectedPhoto?.goalId) ?? null;
   const editingGoal = memories.monthlyGoals.find((item) => item.id === editingGoalId) ?? null;
@@ -700,12 +710,16 @@ export function MemoriesPage() {
           imageKey={selectedPhoto?.id ?? ''}
           imageUrl={selectedPhoto?.imageUrl ?? ''}
           alt={selectedPhoto?.alt ?? 'Memória do casal'}
-          caption={selected?.caption ?? selectedGoal?.completion_caption ?? selectedGoal?.chosen_option}
+          caption={selectedPhoto?.caption}
           contextLabel={selectedPhoto?.contextLabel}
-          previousImageUrl={activeViewerPhotos[selectedPhotoIndex - 1]?.imageUrl}
-          nextImageUrl={activeViewerPhotos[selectedPhotoIndex + 1]?.imageUrl}
-          previousImageKey={activeViewerPhotos[selectedPhotoIndex - 1]?.id}
-          nextImageKey={activeViewerPhotos[selectedPhotoIndex + 1]?.id}
+          previousImageUrl={previousViewerPhoto?.imageUrl}
+          nextImageUrl={nextViewerPhoto?.imageUrl}
+          previousImageKey={previousViewerPhoto?.id}
+          nextImageKey={nextViewerPhoto?.id}
+          previousCaption={previousViewerPhoto?.caption ?? null}
+          nextCaption={nextViewerPhoto?.caption ?? null}
+          previousContextLabel={previousViewerPhoto?.contextLabel ?? null}
+          nextContextLabel={nextViewerPhoto?.contextLabel ?? null}
           onPrevious={selectedPhotoIndex > 0 ? () => setSelectedPhotoId(activeViewerPhotos[selectedPhotoIndex - 1].id) : undefined}
           onNext={selectedPhotoIndex >= 0 && selectedPhotoIndex < activeViewerPhotos.length - 1
             ? () => setSelectedPhotoId(activeViewerPhotos[selectedPhotoIndex + 1].id)

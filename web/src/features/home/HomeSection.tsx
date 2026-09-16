@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { ChevronRight } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
-import type { PropsWithChildren, ReactNode } from 'react';
+import type { MouseEventHandler, PropsWithChildren, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 interface HomeSectionProps extends PropsWithChildren {
@@ -9,11 +9,12 @@ interface HomeSectionProps extends PropsWithChildren {
   title: string;
   icon: LucideIcon;
   href?: string;
+  onNavigate?: MouseEventHandler<HTMLAnchorElement>;
   action?: ReactNode;
   naturalHeight?: boolean;
 }
 
-export function HomeSection({ id, title, icon: Icon, href, action, naturalHeight, children }: HomeSectionProps) {
+export function HomeSection({ id, title, icon: Icon, href, onNavigate, action, naturalHeight, children }: HomeSectionProps) {
   const reduceMotion = useReducedMotion();
   const titleContent = (
     <>
@@ -31,7 +32,7 @@ export function HomeSection({ id, title, icon: Icon, href, action, naturalHeight
       transition={reduceMotion ? { duration: 0 } : { duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
     >
       <header>
-        {href ? <Link to={href}>{titleContent}</Link> : <div>{titleContent}</div>}
+        {href ? <Link to={href} onClick={onNavigate}>{titleContent}</Link> : <div>{titleContent}</div>}
         {action}
       </header>
       <div className={`home-section__body${naturalHeight ? ' home-section__body--natural' : ''}`}>{children}</div>

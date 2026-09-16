@@ -23,6 +23,8 @@ export async function saveNote(input: {
   user_access_token: string;
   title: string;
   description: string | null;
+  card_background_color?: string | null;
+  card_text_color?: "white" | "black" | null;
 }) {
   await assertRoomMember(input.room_id, input.author_user_id);
   const savedNote = await notesModel.upsertNote({
@@ -30,6 +32,8 @@ export async function saveNote(input: {
     author_user_id: input.author_user_id,
     title: input.title,
     description: input.description,
+    card_background_color: input.card_background_color,
+    card_text_color: input.card_text_color,
   });
 
   // Persistence is authoritative: a push failure must never roll back or reject the saved note.

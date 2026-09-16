@@ -112,7 +112,11 @@ export function MemoryShareStudio({
     backgroundBlur: 14,
     cardScale: 100,
     mediaHeight: 100,
-    showBranding: true
+    cardTheme: 'white',
+    cardAccentColor: '#7A3148',
+    cardAccentTextColor: '#FFFFFF',
+    showBranding: true,
+    brandScale: 100
   }));
   const [fitScale, setFitScale] = useState(0);
   const [action, setAction] = useState<ExportAction | null>(null);
@@ -375,7 +379,14 @@ export function MemoryShareStudio({
                       </div>
                     ) : null}
                     <div ref={cardRef} className="memory-share-artwork__card-positioner" style={{ '--memory-share-card-scale': fitScale * (settings.cardScale / 100) } as CSSProperties}>
-                      <div className={`memory-share-artwork__card memory-card${goal ? ' memory-card--monthly-goal' : ''}`}>
+                      <div
+                        className={`memory-share-artwork__card memory-card is-card-${settings.cardTheme}${goal ? ' memory-card--monthly-goal' : ''}`}
+                        style={{
+                          '--memory-share-brand-scale': settings.brandScale / 100,
+                          '--memory-share-card-accent': settings.cardAccentColor,
+                          '--memory-share-card-accent-text': settings.cardAccentTextColor
+                        } as CSSProperties}
+                      >
                         {post ? (
                           <MemoryCardVisual
                             post={post}
@@ -408,7 +419,23 @@ export function MemoryShareStudio({
                   <div>
                     <button type="button" className={settings.format === '9:16' ? 'is-selected' : ''} aria-pressed={settings.format === '9:16'} onClick={() => updateSettings({ format: '9:16' })}><span className="is-story" aria-hidden="true" /><strong>9:16</strong><small>Story</small></button>
                     <button type="button" className={settings.format === '4:3' ? 'is-selected' : ''} aria-pressed={settings.format === '4:3'} onClick={() => updateSettings({ format: '4:3' })}><span className="is-post" aria-hidden="true" /><strong>4:3</strong><small>Post</small></button>
+                    <button type="button" className={settings.format === '3:4' ? 'is-selected' : ''} aria-pressed={settings.format === '3:4'} onClick={() => updateSettings({ format: '3:4' })}><span className="is-portrait" aria-hidden="true" /><strong>3:4</strong><small>Retrato</small></button>
+                    <button type="button" className={settings.format === '1:1' ? 'is-selected' : ''} aria-pressed={settings.format === '1:1'} onClick={() => updateSettings({ format: '1:1' })}><span className="is-square" aria-hidden="true" /><strong>1:1</strong><small>Quadrado</small></button>
                   </div>
+                </fieldset>
+
+                <fieldset className="memory-share-card-theme">
+                  <legend>Aparência do cartão</legend>
+                  <div>
+                    <button type="button" className={settings.cardTheme === 'white' ? 'is-selected' : ''} aria-pressed={settings.cardTheme === 'white'} onClick={() => updateSettings({ cardTheme: 'white' })}><span className="is-white" aria-hidden="true" /><strong>Branco</strong></button>
+                    <button type="button" className={settings.cardTheme === 'black' ? 'is-selected' : ''} aria-pressed={settings.cardTheme === 'black'} onClick={() => updateSettings({ cardTheme: 'black' })}><span className="is-black" aria-hidden="true" /><strong>Preto</strong></button>
+                  </div>
+                  {goal ? (
+                    <div className="memory-share-card-accent-controls">
+                      <ColorControl label="Cor principal" value={settings.cardAccentColor} onChange={(cardAccentColor) => updateSettings({ cardAccentColor })} />
+                      <ColorControl label="Texto e troféu" value={settings.cardAccentTextColor} onChange={(cardAccentTextColor) => updateSettings({ cardAccentTextColor })} />
+                    </div>
+                  ) : null}
                 </fieldset>
 
                 <fieldset className="memory-share-background-controls">
@@ -465,6 +492,12 @@ export function MemoryShareStudio({
                     <span aria-hidden="true"><img src="/icons/notification-icon.png" alt="" /></span>
                     <span><strong>{settings.showBranding ? 'Marca visível' : 'Marca oculta'}</strong><small>Logo e nome dentro do cartão</small></span>
                   </button>
+                  {settings.showBranding ? (
+                    <label className="memory-share-range memory-share-brand-size">
+                      <span><span>Tamanho da marca</span><b>{settings.brandScale}%</b></span>
+                      <input type="range" min="70" max="140" step="5" value={settings.brandScale} onChange={(event) => updateSettings({ brandScale: Number(event.target.value) })} />
+                    </label>
+                  ) : null}
                 </fieldset>
 
                 {feedback ? <p className={`memory-share-feedback is-${feedback.type}`} role="status">{feedback.type === 'success' ? <Check size={15} /> : null}{feedback.message}</p> : null}

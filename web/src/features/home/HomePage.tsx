@@ -1,5 +1,6 @@
 import { CalendarDays, Camera, Clapperboard, Coffee, Heart, Images, MapPin, NotebookPen, Pizza, Plane, Plus, RefreshCw, Sparkles, Star, Target, Trophy, Utensils, Waves } from 'lucide-react';
-import { useEffect } from 'react';
+import { useReducedMotion } from 'framer-motion';
+import { type CSSProperties, type MouseEvent, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
@@ -37,11 +38,42 @@ function MonthlyGoalVisual({ text }: { text: string }) {
   return <span className="monthly-goal-preview__visual" aria-hidden="true"><Icon /></span>;
 }
 
+function notePreviewStyle(backgroundColor?: string | null, textColor?: 'white' | 'black' | null): CSSProperties | undefined {
+  if (!backgroundColor && !textColor) return undefined;
+  return {
+    '--note-card-color': backgroundColor ?? undefined,
+    color: textColor === 'white' ? '#FFFFFF' : textColor === 'black' ? '#000000' : undefined
+  } as CSSProperties;
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const reduceMotion = useReducedMotion();
   const { user, partner, room } = useSessionBootstrap();
   const data = useHomeData();
+  const [isOpeningMonthlyGoal, setIsOpeningMonthlyGoal] = useState(false);
+  const monthlyGoalNavigationTimerRef = useRef(0);
+
+  useEffect(() => () => {
+    if (monthlyGoalNavigationTimerRef.current) {
+      window.clearTimeout(monthlyGoalNavigationTimerRef.current);
+    }
+  }, []);
+
+  const openMonthlyGoal = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (isOpeningMonthlyGoal || monthlyGoalNavigationTimerRef.current) return;
+    if (reduceMotion) {
+      navigate('/app/monthly-goal');
+      return;
+    }
+    setIsOpeningMonthlyGoal(true);
+    monthlyGoalNavigationTimerRef.current = window.setTimeout(() => {
+      navigate('/app/monthly-goal');
+    }, 175);
+  };
 
   useEffect(() => {
     if (new URLSearchParams(location.search).get('focus') !== 'shared-note') return;
@@ -128,7 +160,11 @@ export function HomePage() {
         {data.noteStatus === 'loading' ? (
           <ContentSkeleton variant="home-note" label="Carregando recado…" />
         ) : data.note ? (
-          <Link className="note-preview" to="/app/note">
+          <Link
+            className={`note-preview${data.note.card_background_color || data.note.card_text_color ? ' has-custom-colors' : ''}${data.note.card_background_color ? ' has-custom-background' : ''}`}
+            style={notePreviewStyle(data.note.card_background_color, data.note.card_text_color)}
+            to="/app/note"
+          >
             <span className="note-preview__title">
               <NotebookPen size={20} aria-hidden="true" />
               <strong>{data.note.title}</strong>
@@ -153,14 +189,20 @@ export function HomePage() {
         title="Meta do mês"
         icon={Target}
         href="/app/monthly-goal"
+        onNavigate={openMonthlyGoal}
         naturalHeight
       >
         {data.monthlyGoalStatus === 'loading' ? (
           <ContentSkeleton variant="home-note" label="Carregando meta do mês…" />
         ) : data.monthlyGoal?.chosen_option ? (
-          <Link className={`monthly-goal-preview${data.monthlyGoal.completed_at ? ' is-completed' : ''}`} to="/app/monthly-goal">
+          <Link className={`monthly-goal-preview${data.monthlyGoal.completed_at ? ' is-completed' : ''}`} to="/app/monthly-goal" onClick={openMonthlyGoal}>
             {data.monthlyGoal.completion_photos[0] ? (
-              <img src={getCloudinaryImageUrl(data.monthlyGoal.completion_photos[0].media_url, 'thumbnail')} alt="" loading="lazy" />
+              <img
+                src={getCloudinaryImageUrl(data.monthlyGoal.completion_photos[0].media_url, 'home-card')}
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
             ) : <MonthlyGoalVisual text={data.monthlyGoal.chosen_option} />}
             <span className="monthly-goal-preview__decor" aria-hidden="true"><Heart fill="currentColor" /><Star /><Trophy /><Sparkles /><Heart fill="currentColor" /><Heart fill="currentColor" /><Star /><Sparkles /></span>
             <span className="monthly-goal-preview__content">
@@ -172,7 +214,7 @@ export function HomePage() {
         ) : data.monthlyGoalStatus === 'error' ? (
           <ErrorState compact title="Meta indisponível" message="Não foi possível carregar a meta deste mês." />
         ) : (
-          <Link className="monthly-goal-empty" to="/app/monthly-goal">
+          <Link className="monthly-goal-empty" to="/app/monthly-goal" onClick={openMonthlyGoal}>
             <span><Target size={24} /></span>
             <strong>A meta deste mês ainda não foi escolhida</strong>
             <small>Adicionem ideias e girem a roleta juntos.</small>
@@ -183,7 +225,7 @@ export function HomePage() {
   };
 
   return (
-    <PageTransition>
+    <PageTransition leaving={isOpeningMonthlyGoal}>
       <div className="app-page home-page">
         <header className="home-header">
           <div>

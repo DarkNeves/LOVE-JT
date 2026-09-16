@@ -490,11 +490,11 @@ export function MonthlyGoalPage() {
   const completedHeroPhotos = goal?.completed_at ? goal.completion_photos.slice(0, 3) : [];
 
   if (status === 'error') {
-    return <PageTransition><div className="app-page"><ErrorState title="Meta indisponível" message="Não foi possível carregar a meta do casal." onRetry={() => void load()} /></div></PageTransition>;
+    return <PageTransition entrance="premium"><div className="app-page"><ErrorState title="Meta indisponível" message="Não foi possível carregar a meta do casal." onRetry={() => void load()} /></div></PageTransition>;
   }
 
   return (
-    <PageTransition>
+    <PageTransition entrance="premium">
       <div className="app-page monthly-goal-page">
         <header className="monthly-goal-header">
           <button className="icon-button" type="button" onClick={() => navigate('/app/home')} aria-label="Voltar"><ArrowLeft /></button>

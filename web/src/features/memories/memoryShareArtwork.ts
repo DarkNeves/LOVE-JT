@@ -4,8 +4,9 @@ import { getCloudinaryImageUrl } from '../../services/posts';
 import type { CouplePost, MonthlyGoal } from '../../types/domain';
 import { postMediaItems } from '../../utils/memoryDisplay';
 
-export type MemoryShareFormat = '9:16' | '4:3';
+export type MemoryShareFormat = '9:16' | '4:3' | '3:4' | '1:1';
 export type MemoryShareBackground = 'solid' | 'gradient' | 'photo';
+export type MemoryShareCardTheme = 'white' | 'black';
 export type MemoryShareGradient =
   | 'to-bottom'
   | 'to-top'
@@ -25,7 +26,11 @@ export interface MemoryShareSettings {
   backgroundBlur: number;
   cardScale: number;
   mediaHeight: number;
+  cardTheme: MemoryShareCardTheme;
+  cardAccentColor: string;
+  cardAccentTextColor: string;
   showBranding: boolean;
+  brandScale: number;
 }
 
 type MemoryShareSource = CouplePost | MonthlyGoal;
@@ -354,7 +359,13 @@ export async function renderMemoryShareElement(
   inlineComputedStyles(element, clone);
   await runExportStage('embed-media', () => inlineImages(element, clone, cache, fallback));
   const fonts = await embeddedFontCss(cache);
-  const output = format === '9:16' ? { width: 1080, height: 1920 } : { width: 1440, height: 1080 };
+  const outputByFormat: Record<MemoryShareFormat, { width: number; height: number }> = {
+    '9:16': { width: 1080, height: 1920 },
+    '4:3': { width: 1440, height: 1080 },
+    '3:4': { width: 1080, height: 1440 },
+    '1:1': { width: 1080, height: 1080 }
+  };
+  const output = outputByFormat[format];
   const svg = await runExportStage('svg', () => {
     const serialized = new XMLSerializer().serializeToString(clone);
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${output.width}" height="${output.height}" viewBox="0 0 ${sourceWidth} ${sourceHeight}" preserveAspectRatio="none"><foreignObject width="${sourceWidth}" height="${sourceHeight}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${fonts}</style>${serialized}</div></foreignObject></svg>`;
