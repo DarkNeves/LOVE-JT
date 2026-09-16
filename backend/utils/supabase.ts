@@ -11,6 +11,7 @@ const defaultClient = createClient(supabaseUrl, supabaseAnonKey, {
   auth: { autoRefreshToken: false, persistSession: false }
 });
 const requestClientStorage = new AsyncLocalStorage<SupabaseClient>();
+let serviceRoleClient: SupabaseClient | null = null;
 
 export function createAuthenticatedSupabaseClient(accessToken: string) {
   return createClient(supabaseUrl, supabaseAnonKey, {
@@ -21,6 +22,20 @@ export function createAuthenticatedSupabaseClient(accessToken: string) {
 
 export function runWithSupabaseClient<T>(client: SupabaseClient, callback: () => T) {
   return requestClientStorage.run(client, callback);
+}
+
+export function getServiceRoleSupabaseClient() {
+  if (serviceRoleClient) return serviceRoleClient;
+
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceRoleKey) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for server-only database access');
+  }
+
+  serviceRoleClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  return serviceRoleClient;
 }
 
 export const supabaseAuth = defaultClient;

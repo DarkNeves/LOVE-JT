@@ -22,12 +22,6 @@ export async function updateRefreshToken(input: any) {
   });
 }
 
-export async function fetchRefreshToken(input: any) {
-  return calendarModel.fetchRefreshToken({
-    user_id: input.user_id,
-  });
-}
-
 export async function createEvent(input: any) {
   const room = await getRoomForMember(input.room_id, input.author_user_id);
   return calendarModel.createEvent({

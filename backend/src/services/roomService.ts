@@ -23,6 +23,7 @@ export async function checkRoom(input: any) {
 export async function deleteRoom(input: any) {
   return roomModel.deleteRoom({
     room_id: input.room_id,
+    user_id: input.user_id,
   });
 }
 

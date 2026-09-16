@@ -86,19 +86,6 @@ export async function updateRefreshToken(req: any, res: any) {
   }
 }
 
-export async function fetchRefreshToken(req: any, res: any) {
-  try {
-    const user_id = req.user?.id;
-    const response = await calendarService.fetchRefreshToken({ user_id });
-    if (!response) {
-      return res.status(400).json({ error: "error fetching refresh token" });
-    }
-    res.status(200).json({ data: response });
-  } catch (error) {
-    return res.status(400).json({ error: "error fetching refresh token" });
-  }
-}
-
 export async function createEvent(req: any, res: any) {
   try {
     const roomId =

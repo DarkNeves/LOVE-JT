@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-import supabase from "../utils/supabase";
+import { getServiceRoleSupabaseClient } from "../utils/supabase";
 import { authMiddleware } from "./middleware/auth";
 import UserRouter from "./routes/userRoutes";
 import RoomRouter from "./routes/roomRoutes";
@@ -109,9 +109,10 @@ app.use((err: any, req: any, res: any, next: any) => {
 const startServer = async () => {
   try {
     console.log("🔍 Checking Supabase connectivity...");
+    const healthCheckSupabase = getServiceRoleSupabaseClient();
 
     // 1) Quick "head"‐only check on your users table
-    let { error } = await supabase
+    let { error } = await healthCheckSupabase
       .from("users")
       .select("user_id", { head: true })
       .limit(1);
@@ -132,7 +133,7 @@ const startServer = async () => {
       "created_at",
     ].join(",");
 
-    const { error: schemaErr } = await supabase
+    const { error: schemaErr } = await healthCheckSupabase
       .from("users")
       .select(expectedCols, { head: true })
       .limit(1);

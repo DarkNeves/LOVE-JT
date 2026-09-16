@@ -1,4 +1,4 @@
-import supabase from "../../utils/supabase";
+import supabase, { getServiceRoleSupabaseClient } from "../../utils/supabase";
 //ROLE: Database access layer
 
 export interface PlaybackState {
@@ -33,97 +33,43 @@ export async function createRoom(attrs: { room_id: string; user_1: string }) {
 
 export async function checkRoom(attrs: { room_id: string }) {
   const { data, error } = await supabase
-    .from("room")
-    .select()
-    .eq("room_id", attrs.room_id)
-    .single();
+    .rpc("can_access_or_join_room", { p_room_id: attrs.room_id });
 
-  if (error && error.code !== "PGRST116") {
-    throw error;
-  }
-  return !!data;
+  if (error) throw error;
+  return data === true;
 }
 
 export async function joinRoom(attrs: { room_id: string; user_id: string }) {
-  // Fetch the room first
-  const room = await getRoomById(attrs.room_id);
-  if (!room) throw new Error("Room not found");
-
-  // Prevent joining if user is already in the room
-  if (room.user_1 === attrs.user_id || room.user_2 === attrs.user_id) {
-    throw new Error("User already in this room");
-  }
-
-  let updates: any = {};
-  if (!room.user_1) {
-    updates.user_1 = attrs.user_id;
-    updates.filled = !!room.user_2;
-  } else if (!room.user_2) {
-    updates.user_2 = attrs.user_id;
-    updates.filled = !!room.user_1;
-  } else {
-    throw new Error("Room is already full");
-  }
-
-  if (!room.relationship_start_date) {
-    const { data: joiningUser, error: userError } = await supabase
-      .from("users")
-      .select("anniversary_date")
-      .eq("user_id", attrs.user_id)
-      .maybeSingle();
-
-    if (userError) throw userError;
-    if (joiningUser?.anniversary_date) {
-      updates.relationship_start_date = joiningUser.anniversary_date;
-    }
-  }
-
   const { data, error } = await supabase
-    .from("room")
-    .update(updates)
-    .eq("room_id", attrs.room_id)
-    .select()
-    .single();
+    .rpc("join_couple_room", { p_room_id: attrs.room_id });
 
   if (error) throw error;
   return data;
 }
 
-export async function updateRoomForLeaving(room_id: string, user_id: string) {
-  // Fetch the room to determine which user slot to clear
-  const room = await getRoomById(room_id);
-  if (!room) throw new Error("Room not found");
-  let updates: any = {};
-  // Determine which user slot to clear based on user_id
-  if (room.user_1 === user_id) {
-    updates = { user_1: null, filled: true };
-  } else if (room.user_2 === user_id) {
-    updates = { user_2: null, filled: true };
-  } else {
-    throw new Error("User not in this room");
-  }
+export async function updateRoomForLeaving(room_id: string, _user_id: string) {
   const { data, error } = await supabase
-    .from("room")
-    .update(updates)
-    .eq("room_id", room_id)
-    .select()
-    .single();
+    .rpc("leave_couple_room", { p_room_id: room_id });
   if (error) throw error;
   return data;
 }
 
 export async function deleteRoom(attrs: {
   room_id: string;
+  user_id: string;
 }): Promise<string | null> {
-  const { data, error } = await supabase
+  const serviceRoleSupabase = getServiceRoleSupabaseClient();
+  const { data, error } = await serviceRoleSupabase
     .from("room")
-    .delete() // Return the deleted row(s)
+    .delete()
     .eq("room_id", attrs.room_id)
-    .select("room_id"); // Select only the room_id field
+    .or(
+      `and(user_1.eq.${attrs.user_id},user_2.is.null),and(user_2.eq.${attrs.user_id},user_1.is.null)`
+    )
+    .select("room_id");
 
   if (error) throw error;
 
-  // If a room was deleted, return its room_id; otherwise, return null
   return data?.[0]?.room_id || null;
 }
 

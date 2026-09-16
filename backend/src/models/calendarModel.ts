@@ -1,7 +1,7 @@
-import supabase from "../../utils/supabase";
+import supabase, { getServiceRoleSupabaseClient } from "../../utils/supabase";
 
 export async function checkRefreshToken(attrs: { user_id: string }) {
-  const { data, error } = await supabase
+  const { data, error } = await getServiceRoleSupabaseClient()
     .from("access_tokens")
     .select("refresh_token")
     .eq("user_id", attrs.user_id)
@@ -15,7 +15,7 @@ export async function checkRefreshToken(attrs: { user_id: string }) {
 }
 
 export async function checkUserIdInTokenTable(attrs: { user_id: string }) {
-  const { data, error } = await supabase
+  const { data, error } = await getServiceRoleSupabaseClient()
     .from("access_tokens")
     .select("user_id")
     .eq("user_id", attrs.user_id)
@@ -33,30 +33,20 @@ export async function updateToken(attrs: {
   let data, error;
   if (exists) {
     // Update existing entry
-    ({ data, error } = await supabase
+    ({ data, error } = await getServiceRoleSupabaseClient()
       .from("access_tokens")
       .update({ refresh_token: attrs.refresh_token })
       .eq("user_id", attrs.user_id)
-      .select()
+      .select("user_id")
       .single());
   } else {
     // Insert new entry
-    ({ data, error } = await supabase
+    ({ data, error } = await getServiceRoleSupabaseClient()
       .from("access_tokens")
       .insert({ user_id: attrs.user_id, refresh_token: attrs.refresh_token })
-      .select()
+      .select("user_id")
       .single());
   }
-  if (error) throw error;
-  return data;
-}
-
-export async function fetchRefreshToken(attrs: { user_id: string }) {
-  const { data, error } = await supabase
-    .from("access_tokens")
-    .select()
-    .eq("user_id", attrs.user_id)
-    .single();
   if (error) throw error;
   return data;
 }

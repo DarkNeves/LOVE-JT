@@ -110,7 +110,22 @@ export async function deleteRoom(
       return;
     }
 
-    await roomService.deleteRoom({ room_id });
+    const isTemporarySoloRoom =
+      (room.user_1 === authenticatedUserId && room.user_2 == null) ||
+      (room.user_2 === authenticatedUserId && room.user_1 == null);
+    if (!isTemporarySoloRoom) {
+      res.status(409).json({ error: "Only an unpaired temporary room can be deleted" });
+      return;
+    }
+
+    const deletedRoomId = await roomService.deleteRoom({
+      room_id,
+      user_id: authenticatedUserId,
+    });
+    if (!deletedRoomId) {
+      res.status(409).json({ error: "Room is no longer eligible for deletion" });
+      return;
+    }
     res.status(204).send();
   } catch (err: any) {
     next(err);

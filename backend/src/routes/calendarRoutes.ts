@@ -2,7 +2,6 @@ import { Router } from 'express';
 import {
   checkRefreshToken,
   updateRefreshToken,
-  fetchRefreshToken,
   fetchUpcomingEvents,
   createEvent,
   deleteCalendarEvent,
@@ -14,7 +13,6 @@ router.get('/events', fetchUpcomingEvents);
 router.delete('/events/:eventId', deleteCalendarEvent);
 router.get('/', checkRefreshToken);
 router.put('/', updateRefreshToken);
-router.get('/token', fetchRefreshToken);
 router.post('/', createEvent);
 
 export default router;
