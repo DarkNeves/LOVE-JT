@@ -60,10 +60,11 @@ const ViewerImage = memo(function ViewerImage({
   const [finalReady, setFinalReady] = useState(finalInitiallyReady);
   const [finalFailed, setFinalFailed] = useState(false);
   const ready = finalReady || Boolean(previewSource);
+  const hasInitialImage = finalInitiallyReady || Boolean(previewSource);
   const shouldLoadFinal = !finalFailed && (loadSource || finalInitiallyReady);
 
   return (
-    <div className={`photo-viewer__image-frame${ready ? ' is-ready' : ''}${previewSource ? ' has-preview' : ''}${finalReady ? ' is-final-ready' : ''}`}>
+    <div className={`photo-viewer__image-frame${ready ? ' is-ready' : ''}${hasInitialImage ? ' has-initial-image' : ''}${previewSource ? ' has-preview' : ''}${finalReady ? ' is-final-ready' : ''}`}>
       {!ready ? <span className="photo-viewer__image-placeholder" aria-hidden="true" /> : null}
       {previewSource ? (
         <img
