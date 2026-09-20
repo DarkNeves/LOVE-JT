@@ -167,7 +167,7 @@ export async function fetchRoom(
   }
 }
 
-export async function fetchRoomByUserId(req: any, res: any) {
+export async function fetchRoomByUserId(req: any, res: any, next: NextFunction) {
   try {
     const user_id = req.user?.id;
     if (!user_id) {
@@ -176,7 +176,7 @@ export async function fetchRoomByUserId(req: any, res: any) {
     const response = await roomService.fetchRoomByUserId({ user_id });
     res.status(200).json({ data: response });
   } catch (error) {
-    return res.status(400).json({ error: error });
+    next(error);
   }
 }
 

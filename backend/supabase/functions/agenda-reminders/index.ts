@@ -107,6 +107,16 @@ function errorDetails(error: unknown): SafeErrorDetails {
   return { name: "UnknownError", message: String(error) };
 }
 
+function safeErrorMetadata(error: unknown) {
+  const details = errorDetails(error);
+  const safeValue = (value: string | undefined) => value
+    ?.replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
+    .slice(0, 80) || undefined;
+  const name = safeValue(details.name) ?? "UnknownError";
+  const code = safeValue(details.code);
+  return { name, ...(code && { code }) };
+}
+
 function isTransientReadError(error: unknown) {
   const details = errorDetails(error);
   const searchable = [details.message, details.code, details.details, details.hint]
@@ -124,23 +134,15 @@ async function readWithTransientRetry<T>(
       const result = await operation();
       if (!result.error) return result.data;
 
-      const details = errorDetails(result.error);
       console.error(`[agenda-reminders] ${label}-query-failed`, {
-        message: details.message,
-        code: details.code,
-        details: details.details,
-        hint: details.hint,
+        ...safeErrorMetadata(result.error),
         attempt,
       });
       if (attempt === 2 || !isTransientReadError(result.error)) throw result.error;
     } catch (error) {
-      const details = errorDetails(error);
       if (attempt === 2 || !isTransientReadError(error)) throw error;
       console.error(`[agenda-reminders] ${label}-query-failed`, {
-        message: details.message,
-        code: details.code,
-        details: details.details,
-        hint: details.hint,
+        ...safeErrorMetadata(error),
         attempt,
       });
     }
@@ -309,14 +311,13 @@ Deno.serve(async (request) => {
           return claimData?.id === claimId ? claimData : null;
         }
 
-        const failure = errorDetails(claimError);
+        const failure = safeErrorMetadata(claimError);
         if (!isTransientReadError(claimError)) {
           console.error("[agenda-reminders] delivery-claim-failed", {
             eventId: candidate.event_id,
             minutesBefore: candidate.minutes_before,
             userId: candidate.user_id,
-            message: failure.message,
-            code: failure.code,
+            ...failure,
           });
           return null;
         }
@@ -335,13 +336,12 @@ Deno.serve(async (request) => {
             return null;
           }
         } catch (reconciliationError) {
-          const reconciliationFailure = errorDetails(reconciliationError);
+          const reconciliationFailure = safeErrorMetadata(reconciliationError);
           console.error("[agenda-reminders] delivery-claim-failed", {
             eventId: candidate.event_id,
             minutesBefore: candidate.minutes_before,
             userId: candidate.user_id,
-            message: reconciliationFailure.message,
-            code: reconciliationFailure.code,
+            ...reconciliationFailure,
           });
           return null;
         }
@@ -351,8 +351,7 @@ Deno.serve(async (request) => {
             eventId: candidate.event_id,
             minutesBefore: candidate.minutes_before,
             userId: candidate.user_id,
-            message: failure.message,
-            code: failure.code,
+            ...failure,
           });
           return null;
         }
@@ -372,13 +371,12 @@ Deno.serve(async (request) => {
         try {
           return await claimDelivery(candidate);
         } catch (error) {
-          const failure = errorDetails(error);
+          const failure = safeErrorMetadata(error);
           console.error("[agenda-reminders] delivery-claim-failed", {
             eventId: candidate.event_id,
             minutesBefore: candidate.minutes_before,
             userId: candidate.user_id,
-            message: failure.message,
-            code: failure.code,
+            ...failure,
           });
           return null;
         }
@@ -430,8 +428,7 @@ Deno.serve(async (request) => {
             eventId: delivery.event_id,
             minutesBefore: delivery.minutes_before,
             statusCode,
-            name: error instanceof Error ? error.name : "UnknownError",
-            message: error instanceof Error ? error.message : String(error),
+            ...safeErrorMetadata(error),
           });
           return { delivery, sent: false, invalid: statusCode === 404 || statusCode === 410 };
         }
@@ -450,7 +447,7 @@ Deno.serve(async (request) => {
         .delete()
         .in("id", failedDeliveryIds);
       if (cleanupError) {
-        console.error("[agenda-reminders] delivery-cleanup-failed", { message: cleanupError.message });
+        console.error("[agenda-reminders] delivery-cleanup-failed", safeErrorMetadata(cleanupError));
       }
     }
     if (invalidSubscriptionIds.length > 0) {
@@ -459,7 +456,7 @@ Deno.serve(async (request) => {
         .delete()
         .in("id", Array.from(new Set(invalidSubscriptionIds)));
       if (cleanupError) {
-        console.error("[agenda-reminders] subscription-cleanup-failed", { message: cleanupError.message });
+        console.error("[agenda-reminders] subscription-cleanup-failed", safeErrorMetadata(cleanupError));
       }
     }
 
@@ -471,10 +468,9 @@ Deno.serve(async (request) => {
     });
     return response(200, { sent, eligible: eligibleEvents.length, claimed: claimed.length });
   } catch (error) {
-    const details = errorDetails(error);
     console.error("[agenda-reminders] fatal", {
       stage,
-      ...details,
+      ...safeErrorMetadata(error),
     });
     return response(500, { error: "Agenda reminder processing failed", stage });
   }

@@ -1,6 +1,7 @@
 import * as calendarService from "../services/calendarService";
 import type { AuthenticatedRequest } from "../middleware/auth";
 import type { Response } from "express";
+import { safeErrorMetadata } from "../utils/safeLog";
 
 interface DeleteEventParams {
   eventId: string;
@@ -43,7 +44,7 @@ export async function fetchUpcomingEvents(req: any, res: any) {
 
     return res.status(200).json({ data: events });
   } catch (error) {
-    console.error("Error fetching upcoming events:", error);
+    console.error("calendar_events_fetch_failed", safeErrorMetadata(error));
     return res.status(500).json({ error: "Unable to fetch upcoming events" });
   }
 }
@@ -59,7 +60,7 @@ export async function checkRefreshToken(req: any, res: any) {
 
     return res.status(200).json({ hasToken });
   } catch (err) {
-    console.error("Error in checkRefreshToken:", err);
+    console.error("calendar_token_check_failed", safeErrorMetadata(err));
     return res.status(500).json({ error: "Internal server error" });
   }
 }
@@ -126,7 +127,7 @@ export async function createEvent(req: any, res: any) {
     }
     res.status(201).json({ data: response });
   } catch (error) {
-    console.error("Error creating event:", error);
+    console.error("calendar_event_create_failed", safeErrorMetadata(error));
     return res.status(400).json({ error: "Unable to create event" });
   }
 }
@@ -160,7 +161,7 @@ export async function deleteCalendarEvent(
     }
     res.status(204).send();
   } catch (error) {
-    console.error("Error deleting event:", error);
+    console.error("calendar_event_delete_failed", safeErrorMetadata(error));
     if (error instanceof Error && error.message === "User is not a member of this room") {
       res.status(403).json({ error: "User is not authorized to delete this event" });
       return;

@@ -1,4 +1,5 @@
 import * as chatModel from '../models/chatModel';
+import { safeErrorMetadata } from '../utils/safeLog';
 
 export async function fetchMessages({
   room_id,
@@ -11,11 +12,7 @@ export async function fetchMessages({
     const prevMessage = await chatModel.fetchMessages({ room_id, pageParam });
     return prevMessage;
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('Error in chatModel fetchMessage function: ', error.message);
-    } else {
-      console.error('Unknown errors in chatModel fetchMessage function: ', error);
-    }
+    console.error('chat_messages_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -25,11 +22,7 @@ export async function getMessageById(message_id: string) {
     const message = await chatModel.getMessageById(message_id);
     return message;
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('Error in chatModel getMessageById function: ', error.message);
-    } else {
-      console.error('Unknown errors in chatModel getMessageById function: ', error);
-    }
+    console.error('chat_message_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -51,11 +44,7 @@ export async function sendMessage(input: {
     const newMessage = await chatModel.sendMessage(input);
     return newMessage;
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('Error in chatModel sendMessage function: ', error.message);
-    } else {
-      console.error('Unknown errors in chatModel sendMessage function: ', error);
-    }
+    console.error('chat_message_create_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -65,24 +54,16 @@ export async function editMessage(input: { message_id: string; newInput: string 
     const newMessage = await chatModel.editMessage(input);
     return newMessage;
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('Error in chatModel editMessage function: ', error.message);
-    } else {
-      console.error('Unknown errors in chatModel editMessage function: ', error);
-    }
+    console.error('chat_message_update_failed', safeErrorMetadata(error));
     throw error;
   }
 }
 
 export async function deleteMessage(message_id: string) {
   try {
-    await chatModel.deleteMessage(message_id);
+    return await chatModel.deleteMessage(message_id);
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('Error in chatModel sendMessage function: ', error.message);
-    } else {
-      console.error('Unknown errors in chatModel sendMessage function: ', error);
-    }
+    console.error('chat_message_delete_failed', safeErrorMetadata(error));
     throw error;
   }
 }

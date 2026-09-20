@@ -1,4 +1,5 @@
 import supabase from '../../utils/supabase';
+import { safeErrorMetadata } from '../utils/safeLog';
 
 //ROLE: Database access layer
 
@@ -41,7 +42,7 @@ export async function getUser(userId: string) {
     .maybeSingle();
 
   if (error) {
-    console.error('❌ Error fetching user:', error.message, error.details);
+    console.error('user_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
 
@@ -76,8 +77,6 @@ export async function updateUserProfile(attrs: {
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;
 }) {
-  console.log('📝 Updating user profile with attrs:', attrs);
-
   const updateFields: any = {};
 
   if (attrs.email?.trim()) updateFields.email = attrs.email.trim();
@@ -117,7 +116,10 @@ export async function updateUserProfile(attrs: {
   if (attrs.custom_primary_color !== undefined) updateFields.custom_primary_color = attrs.custom_primary_color?.toUpperCase() || null;
   if (attrs.home_relationship_card_filled !== undefined) updateFields.home_relationship_card_filled = attrs.home_relationship_card_filled;
 
-  console.log('📝 Update fields to be applied:', updateFields);
+  console.log('user_profile_update_started', {
+    userId: attrs.user_id,
+    fields: Object.keys(updateFields).sort(),
+  });
 
   const { data, error } = await supabase
     .from('users')
@@ -134,10 +136,10 @@ export async function updateUserProfile(attrs: {
     .single();
 
   if (error) {
-    console.error('❌ Error updating user profile:', error);
+    console.error('user_profile_update_failed', safeErrorMetadata(error));
     throw error;
   }
 
-  console.log('✅ User profile updated successfully:', data);
+  console.log('user_profile_updated', { userId: attrs.user_id });
   return data;
 }

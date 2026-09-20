@@ -5,6 +5,7 @@ export interface MonthlyGoalPhoto {
   goal_id: string;
   media_url: string;
   cloudinary_public_id: string | null;
+  media_asset_id: string | null;
   display_order: number;
   created_at: string;
 }
@@ -19,8 +20,7 @@ export interface MonthlyGoalInteraction {
 
 export interface MonthlyGoalPhotoUpdate {
   id?: string;
-  media_url?: string;
-  cloudinary_public_id?: string;
+  media_asset_id?: string;
 }
 
 export interface MonthlyGoal {
@@ -45,7 +45,7 @@ export interface MonthlyGoal {
 const goalSelection = `
   id, room_id, goal_month, options, chosen_option, created_by, spun_by, spun_at,
   completion_date, completion_caption, completed_by, completed_at, created_at, updated_at,
-  completion_photos:couple_monthly_goal_photos(id, goal_id, media_url, cloudinary_public_id, display_order, created_at)
+  completion_photos:couple_monthly_goal_photos(id, goal_id, media_url, cloudinary_public_id, media_asset_id, display_order, created_at)
 `;
 
 async function currentMonth(roomId: string): Promise<string> {
@@ -135,7 +135,7 @@ export async function complete(input: {
   room_id: string;
   completion_date: string;
   caption: string | null;
-  photos: Array<{ media_url: string; cloudinary_public_id: string | null }>;
+  photos: Array<{ media_asset_id: string }>;
 }): Promise<MonthlyGoal> {
   const { data, error } = await supabase.rpc("complete_current_monthly_goal", {
     p_room_id: input.room_id,

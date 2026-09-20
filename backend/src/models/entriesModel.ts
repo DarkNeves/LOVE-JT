@@ -1,4 +1,5 @@
 import supabase from '../../utils/supabase';
+import { safeErrorMetadata } from '../utils/safeLog';
 
 export async function getEntries(book_id: string) {
   const { data, error } = await supabase
@@ -8,7 +9,7 @@ export async function getEntries(book_id: string) {
     .order('updated_at', { ascending: true });
 
   if (error) {
-    console.error('❌ Error fetching entries:', error.message);
+    console.error('entries_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
 
@@ -69,7 +70,7 @@ export async function insertEntries(attrs: {
     .single(); // Expect exactly one row
 
   if (error) {
-    console.error('❌ Error inserting entry:', error.message);
+    console.error('entry_create_failed', safeErrorMetadata(error));
     throw error;
   }
 
@@ -84,7 +85,7 @@ export async function deleteEntries(book_id: string, entry_id: string): Promise<
     .eq('id', entry_id); // Match both book_id and entry_id
 
   if (error) {
-    console.error('❌ Error deleting entry:', error.message);
+    console.error('entry_delete_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -113,7 +114,7 @@ export async function updateEntries(attrs: {
     .single(); // Expect exactly one row
 
   if (error) {
-    console.error('❌ Error updating entry:', error.message);
+    console.error('entry_update_failed', safeErrorMetadata(error));
     throw error;
   }
 

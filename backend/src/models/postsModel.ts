@@ -7,6 +7,7 @@ export interface CouplePost {
   caption: string;
   media_url: string;
   cloudinary_public_id: string | null;
+  media_asset_id: string | null;
   display_aspect_ratio: "1:1" | "3:4" | "4:3" | "9:16" | "16:9" | null;
   frame_position_x: number;
   frame_position_y: number;
@@ -28,6 +29,7 @@ export interface CouplePostMedia {
   post_id: string;
   media_url: string;
   cloudinary_public_id: string;
+  media_asset_id: string | null;
   display_order: number;
   frame_position_x: number;
   frame_position_y: number;
@@ -36,8 +38,7 @@ export interface CouplePostMedia {
 }
 
 export interface NewPostMedia {
-  media_url: string;
-  cloudinary_public_id: string;
+  media_asset_id: string;
   display_order: number;
   frame_position_x: number;
   frame_position_y: number;
@@ -70,6 +71,7 @@ function isCreatedPostRow(value: unknown): value is CreatedPostRow {
     && typeof row.caption === "string"
     && typeof row.media_url === "string"
     && (row.cloudinary_public_id === null || typeof row.cloudinary_public_id === "string")
+    && (row.media_asset_id === null || typeof row.media_asset_id === "string")
     && (row.display_aspect_ratio === null || isMemoryAspectRatio(row.display_aspect_ratio))
     && typeof row.frame_position_x === "number"
     && typeof row.frame_position_y === "number"
@@ -81,8 +83,8 @@ function isCreatedPostRow(value: unknown): value is CreatedPostRow {
     && typeof row.updated_at === "string";
 }
 
-const postFields = "id, room_id, author_user_id, caption, media_url, cloudinary_public_id, display_aspect_ratio, frame_position_x, frame_position_y, frame_zoom, moment_date, memory_layout, card_color, created_at, updated_at";
-const mediaFields = "id, post_id, media_url, cloudinary_public_id, display_order, frame_position_x, frame_position_y, frame_zoom, created_at";
+const postFields = "id, room_id, author_user_id, caption, media_url, cloudinary_public_id, media_asset_id, display_aspect_ratio, frame_position_x, frame_position_y, frame_zoom, moment_date, memory_layout, card_color, created_at, updated_at";
+const mediaFields = "id, post_id, media_url, cloudinary_public_id, media_asset_id, display_order, frame_position_x, frame_position_y, frame_zoom, created_at";
 
 export interface CouplePostInteraction {
   post_id: string;
@@ -165,8 +167,7 @@ export async function insertPost(attrs: {
   room_id: string;
   author_user_id: string;
   caption: string;
-  media_url: string;
-  cloudinary_public_id?: string;
+  media_asset_id: string;
   display_aspect_ratio: "1:1" | "3:4" | "4:3" | "9:16" | "16:9";
   frame_position_x: number;
   frame_position_y: number;
@@ -178,12 +179,11 @@ export async function insertPost(attrs: {
 }): Promise<CouplePost> {
   const { additional_media: additionalMedia, ...post } = attrs;
   const { data, error } = await supabase
-    .rpc("create_couple_post_with_media", {
+    .rpc("create_couple_post_with_assets", {
       p_room_id: post.room_id,
       p_author_user_id: post.author_user_id,
       p_caption: post.caption,
-      p_media_url: post.media_url,
-      p_cloudinary_public_id: post.cloudinary_public_id ?? "",
+      p_primary_media_asset_id: post.media_asset_id,
       p_display_aspect_ratio: post.display_aspect_ratio,
       p_frame_position_x: post.frame_position_x,
       p_frame_position_y: post.frame_position_y,
@@ -210,6 +210,7 @@ export async function insertPost(attrs: {
     caption: data.caption,
     media_url: data.media_url,
     cloudinary_public_id: data.cloudinary_public_id,
+    media_asset_id: data.media_asset_id,
     display_aspect_ratio: data.display_aspect_ratio,
     frame_position_x: data.frame_position_x,
     frame_position_y: data.frame_position_y,

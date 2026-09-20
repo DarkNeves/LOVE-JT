@@ -1,6 +1,7 @@
 import * as notesModel from "../models/notesModel";
 import * as roomModel from "../models/roomModel";
 import { notifyPartnerOfSharedNoteUpdate } from "./pushNotificationsService";
+import { safeErrorMetadata } from "../utils/safeLog";
 
 async function assertRoomMember(roomId: string, userId: string) {
   const room = await roomModel.getRoomById(roomId);
@@ -40,7 +41,7 @@ export async function saveNote(input: {
   try {
     await notifyPartnerOfSharedNoteUpdate(savedNote, input.user_access_token);
   } catch (error) {
-    console.error("Failed to notify the partner about a shared-note update", error);
+    console.error("shared_note_notification_failed", safeErrorMetadata(error));
   }
 
   return savedNote;

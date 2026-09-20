@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { safeErrorMetadata } from '../utils/safeLog';
 import {
   createRoomVideo,
   getRoomVideo,
@@ -38,7 +39,7 @@ export async function createRoomYouTubeVideo(
 
     res.status(201).json(video);
   } catch (error: any) {
-    console.error('Error in createRoomYouTubeVideo controller:', error);
+    console.error('youtube_room_video_create_failed', safeErrorMetadata(error));
 
     if (error.message === 'User is not in a room') {
       res.status(400).json({ error: 'User must be in a room to add videos' });
@@ -75,7 +76,7 @@ export async function getRoomYouTubeVideo(
 
     res.status(200).json(video);
   } catch (error: any) {
-    console.error('Error in getRoomYouTubeVideo controller:', error);
+    console.error('youtube_room_video_fetch_failed', safeErrorMetadata(error));
     next(error);
   }
 }
@@ -110,7 +111,7 @@ export async function updateRoomYouTubeVideo(
 
     res.status(200).json(video);
   } catch (error: any) {
-    console.error('Error in updateRoomYouTubeVideo controller:', error);
+    console.error('youtube_room_video_update_failed', safeErrorMetadata(error));
 
     if (error.message === 'No video found for this room') {
       res.status(404).json({ error: 'No video found for this room' });
@@ -151,7 +152,7 @@ export async function deleteRoomYouTubeVideo(
 
     res.status(200).json({ message: 'Video deleted successfully' });
   } catch (error: any) {
-    console.error('Error in deleteRoomYouTubeVideo controller:', error);
+    console.error('youtube_room_video_delete_failed', safeErrorMetadata(error));
 
     if (error.message === 'Only the user who added the video can delete it') {
       res.status(403).json({ error: 'Only the user who added the video can delete it' });
@@ -202,7 +203,7 @@ export async function upsertYouTubeVideo(
 
     res.status(500).json({ error: 'Failed to create video' });
   } catch (error: any) {
-    console.error('Error in upsertYouTubeVideo controller:', error);
+    console.error('youtube_video_upsert_failed', safeErrorMetadata(error));
     next(error);
   }
 }
@@ -238,7 +239,7 @@ export async function getUserYouTubeVideo(
 
     res.status(200).json(video);
   } catch (error: any) {
-    console.error('Error in getUserYouTubeVideo controller:', error);
+    console.error('youtube_user_video_fetch_failed', safeErrorMetadata(error));
     next(error);
   }
 }
@@ -274,7 +275,7 @@ export async function getPartnerYouTubeVideo(
 
     res.status(200).json(video);
   } catch (error: any) {
-    console.error('Error in getPartnerYouTubeVideo controller:', error);
+    console.error('youtube_partner_video_fetch_failed', safeErrorMetadata(error));
     next(error);
   }
 }

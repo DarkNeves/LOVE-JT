@@ -1,4 +1,5 @@
 import supabase, { getServiceRoleSupabaseClient } from "../../utils/supabase";
+import { safeErrorMetadata } from "../utils/safeLog";
 //ROLE: Database access layer
 
 export interface PlaybackState {
@@ -81,7 +82,7 @@ export async function fetchRoom(user_id: string) {
     .single();
 
   if (error) {
-    console.error("❌ Raw error from database:", error);
+    console.error("room_fetch_failed", safeErrorMetadata(error));
     if (error.code === "PGRST116") {
       console.log("❌ No room found for user:", user_id);
       return null;

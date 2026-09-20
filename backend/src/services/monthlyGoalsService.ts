@@ -1,7 +1,6 @@
-import { v2 as cloudinary } from "cloudinary";
-
 import * as monthlyGoalsModel from "../models/monthlyGoalsModel";
 import * as roomModel from "../models/roomModel";
+import * as cloudinaryMediaService from "./cloudinaryMediaService";
 
 async function assertRoomMember(roomId: string, userId: string) {
   const room = await roomModel.getRoomById(roomId);
@@ -20,6 +19,12 @@ export class MonthlyGoalPhotoUpdateError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
   }
+}
+
+function rethrowMediaMutationError(error: any): never {
+  if (error?.code === "42501") throw new MonthlyGoalPhotoUpdateError(404, "Invalid media resource");
+  if (error?.code === "22023") throw new MonthlyGoalPhotoUpdateError(400, "Invalid media resource");
+  throw error;
 }
 
 export async function fetchCurrent(roomId: string, userId: string) {
@@ -44,7 +49,11 @@ export async function spin(roomId: string, userId: string) {
 
 export async function complete(input: Parameters<typeof monthlyGoalsModel.complete>[0] & { user_id: string }) {
   await assertRoomMember(input.room_id, input.user_id);
-  return monthlyGoalsModel.complete(input);
+  try {
+    return await monthlyGoalsModel.complete(input);
+  } catch (error) {
+    rethrowMediaMutationError(error);
+  }
 }
 
 export async function updatePhotos(input: {
@@ -81,10 +90,14 @@ export async function updatePhotos(input: {
     throw new MonthlyGoalPhotoUpdateError(409, "Somente uma meta concluída pode ter as fotos editadas.");
   }
 
-  return monthlyGoalsModel.updatePhotos({
-    goal_id: input.goal_id,
-    photos: input.photos,
-  });
+  try {
+    return await monthlyGoalsModel.updatePhotos({
+      goal_id: input.goal_id,
+      photos: input.photos,
+    });
+  } catch (error) {
+    rethrowMediaMutationError(error);
+  }
 }
 
 export async function updateInteraction(input: {
@@ -108,39 +121,18 @@ export async function deleteGoal(roomId: string, goalId: string, userId: string)
     throw new MonthlyGoalDeleteError(403, "Somente quem girou esta roleta pode excluir a meta.");
   }
 
-  const photos = goal.completion_photos;
-  if (photos.some((photo) => !photo.cloudinary_public_id)) {
-    throw new MonthlyGoalDeleteError(409, "Esta meta não pode ser excluída com segurança porque faltam dados das fotos.");
-  }
-  if (photos.length) {
-    const configured = Boolean(
-      process.env.CLOUDINARY_URL
-      || (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET)
-    );
-    if (!configured) throw new MonthlyGoalDeleteError(503, "A exclusão segura das fotos não está configurada no servidor.");
-    if (!process.env.CLOUDINARY_URL) {
-      cloudinary.config({
-        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-        api_key: process.env.CLOUDINARY_API_KEY,
-        api_secret: process.env.CLOUDINARY_API_SECRET,
+  if (goal.completion_photos.length) {
+    try {
+      await cloudinaryMediaService.destroyAttachedAssets({
+        room_id: goal.room_id,
+        owner_type: "monthly_goal",
+        owner_record_id: goal.id,
       });
-    }
-    await Promise.all(photos.map(async (photo) => {
-      try {
-        const resource = await cloudinary.api.resource(photo.cloudinary_public_id!, { resource_type: "image" });
-        if (resource.secure_url !== photo.media_url) {
-          throw new MonthlyGoalDeleteError(409, "Os dados armazenados não correspondem à foto da meta.");
-        }
-      } catch (error: any) {
-        if (error instanceof MonthlyGoalDeleteError || error?.http_code !== 404) throw error;
+    } catch (error) {
+      if (error instanceof cloudinaryMediaService.CloudinaryMediaError) {
+        throw new MonthlyGoalDeleteError(error.status, error.message);
       }
-    }));
-    const destroyed = await Promise.all(photos.map((photo) => cloudinary.uploader.destroy(
-      photo.cloudinary_public_id!,
-      { resource_type: "image", invalidate: true }
-    )));
-    if (destroyed.some((result) => !["ok", "not found"].includes(result.result))) {
-      throw new MonthlyGoalDeleteError(502, "O armazenamento não confirmou a exclusão das fotos.");
+      throw error;
     }
   }
 

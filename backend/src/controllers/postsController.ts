@@ -6,6 +6,7 @@ import * as postsService from "../services/postsService";
 
 const memoryAspectRatios = ["1:1", "3:4", "4:3", "9:16", "16:9"] as const;
 const memoryLayouts = ["single", "split", "stacked", "feature", "hero-pair", "balanced", "grid", "mosaic"] as const;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function layoutMatchesPhotoCount(layout: typeof memoryLayouts[number], count: number) {
   if (count === 1) return layout === "single";
@@ -77,10 +78,8 @@ export async function createPost(
     const authorUserId = (req as AuthenticatedRequest).user?.id ?? "";
     const caption =
       typeof req.body.caption === "string" ? req.body.caption.trim() : "";
-    const mediaUrl =
-      typeof req.body.media_url === "string" ? req.body.media_url.trim() : "";
-    const cloudinaryPublicId =
-      typeof req.body.cloudinary_public_id === "string" ? req.body.cloudinary_public_id.trim() : "";
+    const mediaAssetId =
+      typeof req.body.media_asset_id === "string" ? req.body.media_asset_id.trim() : "";
     const displayAspectRatio =
       typeof req.body.display_aspect_ratio === "string" ? req.body.display_aspect_ratio.trim() : "";
     const framePositionX = Number(req.body.frame_position_x);
@@ -94,8 +93,7 @@ export async function createPost(
       ? req.body.additional_media.map((item: unknown): NewPostMedia => {
         const input = isRequestRecord(item) ? item : {};
         return {
-          media_url: typeof input.media_url === "string" ? input.media_url.trim() : "",
-          cloudinary_public_id: typeof input.cloudinary_public_id === "string" ? input.cloudinary_public_id.trim() : "",
+          media_asset_id: typeof input.media_asset_id === "string" ? input.media_asset_id.trim() : "",
           display_order: Number(input.display_order),
           frame_position_x: Number(input.frame_position_x),
           frame_position_y: Number(input.frame_position_y),
@@ -104,8 +102,7 @@ export async function createPost(
       })
       : [];
     const validAdditionalMedia = additionalMedia.every((item: NewPostMedia, index: number) =>
-      /^https:\/\//i.test(item.media_url)
-      && Boolean(item.cloudinary_public_id)
+      uuidPattern.test(item.media_asset_id)
       && item.display_order === index + 1
       && Number.isFinite(item.frame_position_x) && item.frame_position_x >= 0 && item.frame_position_x <= 100
       && Number.isFinite(item.frame_position_y) && item.frame_position_y >= 0 && item.frame_position_y <= 100
@@ -117,7 +114,7 @@ export async function createPost(
       !roomId ||
       !authorUserId ||
       !caption ||
-      !/^https:\/\//i.test(mediaUrl) ||
+      !uuidPattern.test(mediaAssetId) ||
       !memoryAspectRatios.includes(displayAspectRatio as typeof memoryAspectRatios[number]) ||
       !Number.isFinite(framePositionX) || framePositionX < 0 || framePositionX > 100 ||
       !Number.isFinite(framePositionY) || framePositionY < 0 || framePositionY > 100 ||
@@ -127,7 +124,6 @@ export async function createPost(
       (rawCardColor != null && (!cardColor || !/^#[0-9A-F]{6}$/.test(cardColor))) ||
       photoCount > 10 ||
       !validAdditionalMedia ||
-      (additionalMedia.length > 0 && !cloudinaryPublicId) ||
       !layoutMatchesPhotoCount(memoryLayout as typeof memoryLayouts[number], photoCount)
     ) {
       res
@@ -149,8 +145,7 @@ export async function createPost(
       room_id: roomId,
       author_user_id: authorUserId,
       caption,
-      media_url: mediaUrl,
-      ...(cloudinaryPublicId && { cloudinary_public_id: cloudinaryPublicId }),
+      media_asset_id: mediaAssetId,
       display_aspect_ratio: displayAspectRatio as typeof memoryAspectRatios[number],
       frame_position_x: Math.round(framePositionX),
       frame_position_y: Math.round(framePositionY),
@@ -168,6 +163,10 @@ export async function createPost(
 
     res.status(201).json({ data: post });
   } catch (error) {
+    if (error instanceof postsService.PostMediaError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 }

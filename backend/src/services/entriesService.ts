@@ -1,4 +1,5 @@
 import * as entriesModel from '../models/entriesModel';
+import { safeErrorMetadata } from '../utils/safeLog';
 
 // Service function to fetch entries by book_id
 export async function fetchEntries(input: { book_id: string }) {
@@ -7,11 +8,7 @@ export async function fetchEntries(input: { book_id: string }) {
     const entries = await entriesModel.getEntries(input.book_id);
     return entries;
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('❌ Error in entriesModel fetchEntries:', error.message);
-    } else {
-      console.error('❌ Unknown error in entriesModel fetchEntries:', error);
-    }
+    console.error('entries_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -30,11 +27,7 @@ export async function createEntries(input: {
     const entry = await entriesModel.insertEntries(input);
     return entry;
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('❌ Error in entriesService createEntries:', error.message);
-    } else {
-      console.error('❌ Unknown error in entriesService createEntries:', error);
-    }
+    console.error('entry_create_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -43,11 +36,7 @@ export async function deleteEntries(input: { book_id: string; entry_id: string }
   try {
     await entriesModel.deleteEntries(input.book_id, input.entry_id);
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('❌ Error in entriesService deleteEntry:', error.message);
-    } else {
-      console.error('❌ Unknown error in entriesService deleteEntry:', error);
-    }
+    console.error('entry_delete_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -65,11 +54,7 @@ export async function updateEntries(input: {
     const updatedEntry = await entriesModel.updateEntries(input);
     return updatedEntry;
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('❌ Error in entriesModel updateEntries:', error.message);
-    } else {
-      console.error('❌ Unknown error in entriesModel updateEntries:', error);
-    }
+    console.error('entry_update_failed', safeErrorMetadata(error));
     throw error;
   }
 }

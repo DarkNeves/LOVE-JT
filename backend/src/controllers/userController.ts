@@ -13,7 +13,7 @@ export async function signUp(
   try {
     const { email, user_id } = req.body;
     const authenticatedUserId = req.user?.id;
-    console.log('Signing up user with data:', req.body);
+    console.log('user_signup_requested', { userId: authenticatedUserId ?? null });
 
     if (!email || !user_id || user_id !== authenticatedUserId) {
       res.status(400).json({ error: 'Missing required fields for signup' });
@@ -52,7 +52,7 @@ export async function onboard(
     const trimmedName = typeof name === 'string' ? name.trim() : '';
     const trimmedBirthdate = typeof birthdate === 'string' ? birthdate.trim() : '';
 
-    console.log('Onboarding user with data:', req.body);
+    console.log('user_onboarding_requested', { userId: authenticatedUserId });
     if (!authenticatedUserId || user_id !== authenticatedUserId || req.params.userId !== authenticatedUserId || !trimmedName || !trimmedBirthdate) {
       res.status(400).json({ error: 'Missing required fields for onboarding' });
       return;
@@ -131,9 +131,9 @@ export async function updateProfile(
   next: NextFunction,
 ): Promise<void> {
   try {
-    console.log('req.body in controller:', req.body);
     const { userId } = req.params;
     const authenticatedUserId = req.user?.id;
+    console.log('user_profile_update_requested', { userId: authenticatedUserId ?? null });
     if (!authenticatedUserId || userId !== authenticatedUserId) {
       res.status(403).json({ error: 'You can only update your own profile' });
       return;

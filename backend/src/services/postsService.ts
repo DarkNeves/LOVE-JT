@@ -1,7 +1,6 @@
-import { v2 as cloudinary } from "cloudinary";
-
 import * as postsModel from "../models/postsModel";
 import * as roomModel from "../models/roomModel";
+import * as cloudinaryMediaService from "./cloudinaryMediaService";
 
 async function assertRoomMember(roomId: string, userId: string) {
   const room = await roomModel.getRoomById(roomId);
@@ -13,6 +12,12 @@ async function assertRoomMember(roomId: string, userId: string) {
 
 export class PostDeleteError extends Error {
   constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export class PostMediaError extends Error {
+  constructor(readonly status: number, message = "Invalid media resource") {
     super(message);
   }
 }
@@ -30,8 +35,7 @@ export async function createPost(input: {
   room_id: string;
   author_user_id: string;
   caption: string;
-  media_url: string;
-  cloudinary_public_id?: string;
+  media_asset_id: string;
   display_aspect_ratio: "1:1" | "3:4" | "4:3" | "9:16" | "16:9";
   frame_position_x: number;
   frame_position_y: number;
@@ -42,7 +46,13 @@ export async function createPost(input: {
   additional_media: postsModel.NewPostMedia[];
 }) {
   await assertRoomMember(input.room_id, input.author_user_id);
-  return postsModel.insertPost(input);
+  try {
+    return await postsModel.insertPost(input);
+  } catch (error: any) {
+    if (error?.code === "42501") throw new PostMediaError(404);
+    if (error?.code === "22023") throw new PostMediaError(400);
+    throw error;
+  }
 }
 
 export async function updatePostInteraction(input: {
@@ -95,37 +105,6 @@ export async function respondToPostDeletion(
     }
   }
 
-  const mediaResources = [
-    { media_url: post.media_url, cloudinary_public_id: post.cloudinary_public_id },
-    ...post.media,
-  ];
-  if (mediaResources.some((media) => !media.cloudinary_public_id)) {
-    throw new PostDeleteError(409, "This older memory cannot be safely deleted until its Cloudinary metadata is restored");
-  }
-  const hasCloudinaryConfig = Boolean(
-    process.env.CLOUDINARY_URL ||
-      (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET)
-  );
-  if (!hasCloudinaryConfig) throw new PostDeleteError(503, "Server-side Cloudinary deletion is not configured");
-  if (!process.env.CLOUDINARY_URL) {
-    cloudinary.config({
-      cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-      api_key: process.env.CLOUDINARY_API_KEY,
-      api_secret: process.env.CLOUDINARY_API_SECRET,
-    });
-  }
-
-  await Promise.all(mediaResources.map(async (media) => {
-    try {
-      const resource = await cloudinary.api.resource(media.cloudinary_public_id!, { resource_type: "image" });
-      if (resource.secure_url !== media.media_url) {
-        throw new PostDeleteError(409, "Stored Cloudinary metadata does not match this memory");
-      }
-    } catch (error: any) {
-      if (error instanceof PostDeleteError || error?.http_code !== 404) throw error;
-    }
-  }));
-
   try {
     await postsModel.approveDeleteRequest(request.id, respondedBy);
   } catch (error: any) {
@@ -134,19 +113,17 @@ export async function respondToPostDeletion(
   }
 
   try {
-    const destroyed = await Promise.all(mediaResources.map((media) => cloudinary.uploader.destroy(
-      media.cloudinary_public_id!,
-      {
-        resource_type: "image",
-        invalidate: true,
-      }
-    )));
-    if (destroyed.some((result) => !["ok", "not found"].includes(result.result))) {
-      throw new PostDeleteError(502, "Cloudinary did not confirm image deletion");
-    }
+    await cloudinaryMediaService.destroyAttachedAssets({
+      room_id: post.room_id,
+      owner_type: "post",
+      owner_record_id: post.id,
+    });
     await postsModel.deletePost(post.id);
   } catch (error) {
     await postsModel.reopenApprovedDeleteRequest(request.id, respondedBy).catch(() => undefined);
+    if (error instanceof cloudinaryMediaService.CloudinaryMediaError) {
+      throw new PostDeleteError(error.status, error.message);
+    }
     throw error;
   }
   return { post_id: post.id, status: "approved" as const };

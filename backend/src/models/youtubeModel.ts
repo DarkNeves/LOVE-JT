@@ -1,4 +1,5 @@
 import supabase from '../../utils/supabase';
+import { safeErrorMetadata } from '../utils/safeLog';
 
 export interface RoomYouTubeVideo {
   id: string;
@@ -41,13 +42,13 @@ export async function createRoomYouTubeVideo(
       .single();
 
     if (error) {
-      console.error('Error creating room YouTube video:', error);
+      console.error('youtube_room_video_create_failed', safeErrorMetadata(error));
       return null;
     }
 
     return data;
   } catch (error) {
-    console.error('Error in createRoomYouTubeVideo:', error);
+    console.error('youtube_room_video_create_failed', safeErrorMetadata(error));
     return null;
   }
 }
@@ -70,13 +71,13 @@ export async function getRoomYouTubeVideo(room_id: string): Promise<RoomYouTubeV
         // No rows returned
         return null;
       }
-      console.error('Error getting room YouTube video:', error);
+      console.error('youtube_room_video_fetch_failed', safeErrorMetadata(error));
       return null;
     }
 
     return data;
   } catch (error) {
-    console.error('Error in getRoomYouTubeVideo:', error);
+    console.error('youtube_room_video_fetch_failed', safeErrorMetadata(error));
     return null;
   }
 }
@@ -100,13 +101,13 @@ export async function updateRoomYouTubeVideo(
       .single();
 
     if (error) {
-      console.error('Error updating room YouTube video:', error);
+      console.error('youtube_room_video_update_failed', safeErrorMetadata(error));
       return null;
     }
 
     return data;
   } catch (error) {
-    console.error('Error in updateRoomYouTubeVideo:', error);
+    console.error('youtube_room_video_update_failed', safeErrorMetadata(error));
     return null;
   }
 }
@@ -119,13 +120,13 @@ export async function deleteRoomYouTubeVideo(id: string): Promise<boolean> {
     const { error } = await supabase.from('room_youtube_videos').delete().eq('id', id);
 
     if (error) {
-      console.error('Error deleting room YouTube video:', error);
+      console.error('youtube_room_video_delete_failed', safeErrorMetadata(error));
       return false;
     }
 
     return true;
   } catch (error) {
-    console.error('Error in deleteRoomYouTubeVideo:', error);
+    console.error('youtube_room_video_delete_failed', safeErrorMetadata(error));
     return false;
   }
 }
@@ -138,13 +139,13 @@ export async function deleteRoomYouTubeVideoByRoomId(room_id: string): Promise<b
     const { error } = await supabase.from('room_youtube_videos').delete().eq('room_id', room_id);
 
     if (error) {
-      console.error('Error deleting room YouTube video by room ID:', error);
+      console.error('youtube_room_video_delete_failed', safeErrorMetadata(error));
       return false;
     }
 
     return true;
   } catch (error) {
-    console.error('Error in deleteRoomYouTubeVideoByRoomId:', error);
+    console.error('youtube_room_video_delete_failed', safeErrorMetadata(error));
     return false;
   }
 }
@@ -171,7 +172,7 @@ export async function getRoomIdForUser(user_id: string): Promise<string | null> 
 
     return data.room_id;
   } catch (error) {
-    console.error('Error in getRoomIdForUser:', error);
+    console.error('youtube_room_lookup_failed', safeErrorMetadata(error));
     return null;
   }
 }
@@ -212,13 +213,13 @@ export async function createYouTubeVideo(
       .single();
 
     if (error) {
-      console.error('Error creating YouTube video:', error);
+      console.error('youtube_video_create_failed', safeErrorMetadata(error));
       return null;
     }
 
     return data;
   } catch (error) {
-    console.error('Error in createYouTubeVideo:', error);
+    console.error('youtube_video_create_failed', safeErrorMetadata(error));
     return null;
   }
 }
@@ -241,13 +242,13 @@ export async function getYouTubeVideoByUserId(user_id: string): Promise<YouTubeV
         // No rows returned
         return null;
       }
-      console.error('Error getting YouTube video:', error);
+      console.error('youtube_video_fetch_failed', safeErrorMetadata(error));
       return null;
     }
 
     return data;
   } catch (error) {
-    console.error('Error in getYouTubeVideoByUserId:', error);
+    console.error('youtube_video_fetch_failed', safeErrorMetadata(error));
     return null;
   }
 }
@@ -271,13 +272,13 @@ export async function updateYouTubeVideo(
       .single();
 
     if (error) {
-      console.error('Error updating YouTube video:', error);
+      console.error('youtube_video_update_failed', safeErrorMetadata(error));
       return null;
     }
 
     return data;
   } catch (error) {
-    console.error('Error in updateYouTubeVideo:', error);
+    console.error('youtube_video_update_failed', safeErrorMetadata(error));
     return null;
   }
 }
@@ -290,13 +291,13 @@ export async function deleteYouTubeVideo(id: string): Promise<boolean> {
     const { error } = await supabase.from('youtube_videos').delete().eq('id', id);
 
     if (error) {
-      console.error('Error deleting YouTube video:', error);
+      console.error('youtube_video_delete_failed', safeErrorMetadata(error));
       return false;
     }
 
     return true;
   } catch (error) {
-    console.error('Error in deleteYouTubeVideo:', error);
+    console.error('youtube_video_delete_failed', safeErrorMetadata(error));
     return false;
   }
 }
@@ -324,7 +325,7 @@ export async function getPartnerYouTubeVideo(user_id: string): Promise<YouTubeVi
     // Get partner's YouTube video
     return await getYouTubeVideoByUserId(partnerId);
   } catch (error) {
-    console.error('Error in getPartnerYouTubeVideo:', error);
+    console.error('youtube_partner_video_fetch_failed', safeErrorMetadata(error));
     return null;
   }
 }

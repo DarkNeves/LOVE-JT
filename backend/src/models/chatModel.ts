@@ -1,4 +1,5 @@
 import supabase from '../../utils/supabase';
+import { safeErrorMetadata } from '../utils/safeLog';
 
 // Fetch all preceding messages before opening the chatroom
 export async function fetchMessages({
@@ -22,7 +23,7 @@ export async function fetchMessages({
     .range(from, to);
 
   if (error) {
-    console.error('Failed to fetch previous messages.', error.message);
+    console.error('chat_messages_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
 
@@ -40,7 +41,7 @@ export async function getMessageById(message_id: string) {
     .single();
 
   if (error) {
-    console.error('Failed to retrieve message.', error.message);
+    console.error('chat_message_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
   return data;
@@ -62,10 +63,14 @@ export async function sendMessage(attrs: {
   const { data, error } = await supabase.from('chat').insert([attrs]).select().single(); // Expect 1 row
 
   if (error) {
-    console.error('Failed to send message.', error.message);
+    console.error('chat_message_create_failed', safeErrorMetadata(error));
     throw error;
   }
-  console.log('Message sent: ', data);
+  console.log('chat_message_created', {
+    messageId: data.message_id,
+    userId: data.sender_id,
+    roomId: data.room_id,
+  });
   return data;
 }
 
@@ -82,21 +87,32 @@ export async function editMessage(attrs: { message_id: string; newInput: string 
     .single(); // Only change 1 message at a time
 
   if (error) {
-    console.error('Failed to update message.', error.message);
+    console.error('chat_message_update_failed', safeErrorMetadata(error));
     throw error;
   }
 
-  console.log('Message edited: ', data);
+  console.log('chat_message_updated', {
+    messageId: data.message_id,
+    userId: data.sender_id,
+    roomId: data.room_id,
+  });
   return data;
 }
 
 export async function deleteMessage(message_id: string) {
-  const { error } = await supabase.from('chat').delete().eq('message_id', message_id);
+  const { data, error } = await supabase
+    .from('chat')
+    .delete()
+    .eq('message_id', message_id)
+    .select('message_id')
+    .maybeSingle();
 
   if (error) {
-    console.error('Failed to delete message.', error.message);
+    console.error('chat_message_delete_failed', safeErrorMetadata(error));
     throw error;
   }
 
-  console.log(`Message ID ${message_id} deleted successfully.`);
+  if (!data) return null;
+  console.log('chat_message_deleted', { messageId: message_id });
+  return data;
 }

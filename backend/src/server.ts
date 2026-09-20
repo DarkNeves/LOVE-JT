@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import { randomUUID } from "crypto";
 import { getServiceRoleSupabaseClient } from "../utils/supabase";
 import { authMiddleware } from "./middleware/auth";
 import UserRouter from "./routes/userRoutes";
@@ -16,10 +17,12 @@ import NotesRouter from "./routes/notesRoutes";
 import PostsRouter from "./routes/postsRoutes";
 import PushNotificationsRouter from "./routes/pushNotificationsRoutes";
 import MonthlyGoalsRouter from "./routes/monthlyGoalsRoutes";
+import CloudinaryMediaRouter from "./routes/cloudinaryMediaRoutes";
 import { v2 as cloudinary } from "cloudinary";
 import http from "http";
 import { Server } from "socket.io";
 import socketHandler from "./socket";
+import { safeErrorMetadata } from "./utils/safeLog";
 import {
   ClientToServerEvents,
   ServerToClientEvents,
@@ -83,6 +86,7 @@ app.use("/posts", authMiddleware, PostsRouter);
 app.use("/notes", authMiddleware, NotesRouter);
 app.use("/notifications", authMiddleware, PushNotificationsRouter);
 app.use("/monthly-goals", authMiddleware, MonthlyGoalsRouter);
+app.use("/cloudinary-assets", authMiddleware, CloudinaryMediaRouter);
 app.use("/youtube", authMiddleware, YouTubeRouter);
 app.use("/rooms", authMiddleware, PlaybackCommandRouter);
 app.use("/chat", authMiddleware, ChatRouter);
@@ -96,14 +100,27 @@ app.get("/cloudinary-sign", authMiddleware, (_req, res) => {
 });
 
 // Global error handler
-app.use((err: any, req: any, res: any, next: any) => {
-  console.error("❌ Global error handler caught:", err);
-  console.error("❌ Error stack:", err.stack);
-  res.status(500).json({
-    error: "Internal server error",
-    message: err.message,
-    stack: process.env.NODE_ENV === "development" ? err.stack : undefined,
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const errorId = randomUUID();
+  const isDevelopment = process.env.NODE_ENV === "development";
+
+  console.error("unhandled_request_error", {
+    errorId,
+    ...safeErrorMetadata(err),
   });
+
+  const response: Record<string, unknown> = {
+    error: "Ocorreu um erro ao processar a solicitação.",
+    errorId,
+  };
+
+  if (isDevelopment && err instanceof Error) {
+    response.message = err.message;
+    response.stack = err.stack;
+  }
+
+  res.setHeader("X-Request-Id", errorId);
+  res.status(500).json(response);
 });
 
 const startServer = async () => {
@@ -118,7 +135,7 @@ const startServer = async () => {
       .limit(1);
 
     if (error) {
-      console.error("❌ Cannot read from users table:", error.message);
+      console.error("server_users_healthcheck_failed", safeErrorMetadata(error));
       return;
     }
     console.log("✅ users table reachable");
@@ -139,7 +156,7 @@ const startServer = async () => {
       .limit(1);
 
     if (schemaErr) {
-      console.error("❌ users schema check failed:", schemaErr.message);
+      console.error("server_users_schema_check_failed", safeErrorMetadata(schemaErr));
       return;
     }
     console.log("✅ users schema and columns OK");
@@ -156,7 +173,7 @@ const startServer = async () => {
       console.log("✅ Ngrok-compatible WebSocket configuration active");
     });
   } catch (err: any) {
-    console.error("🚨 Failed to start server:", err.message || err);
+    console.error("server_start_failed", safeErrorMetadata(err));
     process.exit(1);
   }
 };

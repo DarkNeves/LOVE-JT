@@ -3,6 +3,8 @@ import { NextFunction, Response } from "express";
 import type { AuthenticatedRequest } from "../middleware/auth";
 import * as monthlyGoalsService from "../services/monthlyGoalsService";
 
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function identity(req: AuthenticatedRequest<{ roomId: string }>) {
   return { roomId: req.params.roomId?.trim(), userId: req.user?.id };
 }
@@ -49,8 +51,21 @@ export async function complete(req: AuthenticatedRequest<{ roomId: string }>, re
     const body = req.body as { completion_date?: unknown; caption?: unknown; photos?: unknown };
     const completionDate = typeof body.completion_date === "string" ? body.completion_date : "";
     const caption = typeof body.caption === "string" ? body.caption.trim() || null : null;
-    const photos = Array.isArray(body.photos) ? body.photos : null;
-    if (!roomId || !userId || !/^\d{4}-\d{2}-\d{2}$/.test(completionDate) || !photos?.length) {
+    const photos = Array.isArray(body.photos)
+      ? body.photos.map((photo: unknown) => {
+        const input = typeof photo === "object" && photo !== null ? photo as Record<string, unknown> : {};
+        return { media_asset_id: typeof input.media_asset_id === "string" ? input.media_asset_id.trim() : "" };
+      })
+      : null;
+    if (
+      !roomId
+      || !userId
+      || !/^\d{4}-\d{2}-\d{2}$/.test(completionDate)
+      || !photos?.length
+      || photos.length > 10
+      || photos.some((photo) => !uuidPattern.test(photo.media_asset_id))
+      || (caption?.length ?? 0) > 500
+    ) {
       res.status(400).json({ error: "Completion date and at least one photo are required" }); return;
     }
     res.status(200).json({ data: await monthlyGoalsService.complete({
@@ -60,7 +75,13 @@ export async function complete(req: AuthenticatedRequest<{ roomId: string }>, re
       caption,
       photos,
     }) });
-  } catch (error) { next(error); }
+  } catch (error) {
+    if (error instanceof monthlyGoalsService.MonthlyGoalPhotoUpdateError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
 }
 
 export async function updatePhotos(req: AuthenticatedRequest<{ roomId: string; goalId: string }>, res: Response, next: NextFunction) {
@@ -68,8 +89,22 @@ export async function updatePhotos(req: AuthenticatedRequest<{ roomId: string; g
     const roomId = req.params.roomId?.trim();
     const goalId = req.params.goalId?.trim();
     const userId = req.user?.id;
-    const { photos } = req.body as { photos?: unknown };
-    if (!roomId || !goalId || !userId || !Array.isArray(photos)) {
+    const body = req.body as { photos?: unknown };
+    const photos = Array.isArray(body.photos)
+      ? body.photos.map((photo: unknown) => {
+        const input = typeof photo === "object" && photo !== null ? photo as Record<string, unknown> : {};
+        const id = typeof input.id === "string" ? input.id.trim() : undefined;
+        const mediaAssetId = typeof input.media_asset_id === "string" ? input.media_asset_id.trim() : undefined;
+        return { ...(id && { id }), ...(mediaAssetId && { media_asset_id: mediaAssetId }) };
+      })
+      : null;
+    const validPhotos = photos?.every((photo) => {
+      const hasExistingId = typeof photo.id === "string";
+      const hasAssetId = typeof photo.media_asset_id === "string";
+      return hasExistingId !== hasAssetId
+        && uuidPattern.test((photo.id ?? photo.media_asset_id)!);
+    });
+    if (!roomId || !uuidPattern.test(goalId) || !userId || !photos || !validPhotos) {
       res.status(400).json({ error: "Meta e fotos são obrigatórias" });
       return;
     }

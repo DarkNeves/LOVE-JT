@@ -8,6 +8,7 @@ import {
   CreateRoomYouTubeVideoInput,
   UpdateRoomYouTubeVideoInput,
 } from '../models/youtubeModel';
+import { safeErrorMetadata } from '../utils/safeLog';
 
 export interface CreateRoomVideoRequest {
   user_id: string;
@@ -42,7 +43,7 @@ export async function createRoomVideo(
 
     return result;
   } catch (error) {
-    console.error('Error in createRoomVideo service:', error);
+    console.error('youtube_room_video_create_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -63,7 +64,7 @@ export async function getRoomVideo(user_id: string): Promise<RoomYouTubeVideo | 
 
     return video; // This can be null if no video exists
   } catch (error) {
-    console.error('Error in getRoomVideo service:', error);
+    console.error('youtube_room_video_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -94,7 +95,7 @@ export async function updateRoomVideo(
 
     return await updateRoomYouTubeVideo(input);
   } catch (error) {
-    console.error('Error in updateRoomVideo service:', error);
+    console.error('youtube_room_video_update_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -117,7 +118,7 @@ export async function deleteRoomVideo(user_id: string): Promise<boolean> {
 
     return await deleteRoomYouTubeVideo(currentVideo.id);
   } catch (error) {
-    console.error('Error in deleteRoomVideo service:', error);
+    console.error('youtube_room_video_delete_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -144,7 +145,7 @@ export async function createVideo(request: CreateVideoRequest) {
       video_id: request.video_id,
     });
   } catch (error) {
-    console.error('Error in createVideo service:', error);
+    console.error('youtube_video_create_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -157,7 +158,7 @@ export async function getUserVideo(user_id: string) {
     const { getYouTubeVideoByUserId } = await import('../models/youtubeModel');
     return await getYouTubeVideoByUserId(user_id);
   } catch (error) {
-    console.error('Error in getUserVideo service:', error);
+    console.error('youtube_user_video_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
 }
@@ -170,7 +171,7 @@ export async function getPartnerVideo(user_id: string) {
     const { getPartnerYouTubeVideo } = await import('../models/youtubeModel');
     return await getPartnerYouTubeVideo(user_id);
   } catch (error) {
-    console.error('Error in getPartnerVideo service:', error);
+    console.error('youtube_partner_video_fetch_failed', safeErrorMetadata(error));
     throw error;
   }
 }

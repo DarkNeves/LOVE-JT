@@ -6,6 +6,7 @@ import {
   runWithSupabaseClient,
   supabaseAuth
 } from '../../utils/supabase';
+import { safeErrorMetadata } from '../utils/safeLog';
 
 interface AuthenticatedFields {
   user?: {
@@ -50,7 +51,7 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
     req.supabase = requestSupabase;
     runWithSupabaseClient(requestSupabase, next);
   } catch (error) {
-    console.error('Auth middleware error:', error);
+    console.error('authentication_failed', safeErrorMetadata(error));
     res.status(401).json({ error: 'Não foi possível validar a sessão.' });
   }
 }
