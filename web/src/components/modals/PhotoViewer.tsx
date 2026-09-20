@@ -55,7 +55,7 @@ const ViewerImage = memo(function ViewerImage({
   loadSource?: boolean;
   onReady?: (image: HTMLImageElement, finalSource: boolean) => void;
 }) {
-  const finalInitiallyReady = isImageReady(source);
+  const [finalInitiallyReady] = useState(() => isImageReady(source));
   const [previewSource] = useState(() => finalInitiallyReady ? null : firstReadyImageSource([fallbackSource]));
   const [finalReady, setFinalReady] = useState(finalInitiallyReady);
   const [finalFailed, setFinalFailed] = useState(false);
@@ -572,11 +572,6 @@ export function PhotoViewer({
                     {renderContext(contextLabel)}
                     <ViewerImage source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} priority onReady={handleCurrentImageReady} />
                     {renderCaption(visibleCaption)}
-                    {androidViewer && actions ? (
-                      <div className="photo-viewer__footer" onPointerDown={(event) => event.stopPropagation()}>
-                        <div className="photo-viewer__actions">{actions}</div>
-                      </div>
-                    ) : null}
                   </div>
                 </div>
                 {nextSource && nextImageUrl ? (
@@ -590,7 +585,7 @@ export function PhotoViewer({
                 ) : null}
               </div>
             </div>
-            {actions && !androidViewer ? (
+            {actions ? (
               <div className="photo-viewer__footer">
                 <div className="photo-viewer__actions">{actions}</div>
               </div>
