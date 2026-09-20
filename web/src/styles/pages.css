@@ -1380,6 +1380,55 @@
   .couple-summary-card__person > span { padding-block: 3px; }
 }
 
+/* Mantém o tamanho intrínseco dos cards no WebKit móvel, sem alterar Android ou desktop. */
+@supports (-webkit-touch-callout: none) {
+  @media (hover: none) and (pointer: coarse) {
+    .relationship-cards-carousel__track,
+    .relationship-cards-carousel__slide {
+      align-items: flex-start;
+    }
+
+    .relationship-cards-carousel__slide > .relationship-card,
+    .relationship-cards-carousel__slide > .couple-summary-card {
+      height: auto;
+      min-height: 174px;
+      flex: 0 0 auto;
+    }
+
+    .couple-summary-card {
+      grid-auto-rows: max-content;
+      align-content: center;
+      row-gap: 0;
+      padding: 12px 16px 14px;
+    }
+
+    .couple-summary-card__avatars { margin-top: 5px; }
+    .couple-summary-card h2 { margin-top: 5px; }
+    .couple-summary-card__relationship { margin-top: 2px; }
+
+    .home-grid,
+    .memories-feed,
+    .profile-page {
+      grid-auto-rows: max-content;
+      align-items: start;
+    }
+
+    .home-section,
+    .memory-card,
+    .profile-hero,
+    .profile-presentation-card,
+    .profile-section {
+      height: auto;
+      align-self: start;
+    }
+
+    .memory-card,
+    .memory-card > article {
+      min-height: 0;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .relationship-cards-carousel__track.is-settling,
   .relationship-cards-carousel__dots button { transition: none; }

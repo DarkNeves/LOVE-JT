@@ -94,6 +94,19 @@ ul {
   min-height: 100dvh;
 }
 
+/* Safari iOS amplia automaticamente controles de texto com menos de 16px. */
+@supports (-webkit-touch-callout: none) {
+  @media (hover: none) and (pointer: coarse) {
+    input:not([type='button']):not([type='checkbox']):not([type='color']):not([type='file']):not([type='hidden']):not([type='image']):not([type='radio']):not([type='range']):not([type='reset']):not([type='submit']),
+    textarea,
+    select,
+    [contenteditable]:not([contenteditable='false']) {
+      font-size: 16px !important;
+      font-size: max(16px, 1em) !important;
+    }
+  }
+}
+
 .app-shell__content,
 .app-tab-swipe__preview,
 .app-tab-swipe__handoff,

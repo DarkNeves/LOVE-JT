@@ -55,6 +55,12 @@ export const MEMORY_SHARE_GRADIENTS: Array<{ id: MemoryShareGradient; label: str
 
 export type MemoryShareAssetCache = Map<string, Promise<string>>;
 export type MemoryShareImageLoader = (url: string) => Promise<Blob>;
+const MEMORY_SHARE_OUTPUT_SIZE: Record<MemoryShareFormat, { width: number; height: number }> = {
+  '9:16': { width: 1080, height: 1920 },
+  '4:3': { width: 1440, height: 1080 },
+  '3:4': { width: 1080, height: 1440 },
+  '1:1': { width: 1080, height: 1080 }
+};
 export type MemoryShareExportStage =
   | 'load-media'
   | 'proxy-fetch'
@@ -387,23 +393,22 @@ export async function renderMemoryShareElement(
   fallback: MemoryShareImageLoader
 ) {
   await runExportStage('load-media', () => Promise.all([document.fonts?.ready ?? Promise.resolve(), waitForImages(element)]));
-  const bounds = element.getBoundingClientRect();
-  const sourceWidth = Math.max(1, Math.round(bounds.width));
-  const sourceHeight = Math.max(1, Math.round(bounds.height));
+  const sourceWidth = element.clientWidth;
+  const sourceHeight = element.clientHeight;
+  if (!sourceWidth || !sourceHeight) {
+    throw reportMemoryShareExportFailure('svg', new Error('A área da arte ainda não possui dimensões válidas.'));
+  }
+  const output = MEMORY_SHARE_OUTPUT_SIZE[format];
+  const scaleX = output.width / sourceWidth;
+  const scaleY = output.height / sourceHeight;
   const clone = element.cloneNode(true) as HTMLElement;
   inlineComputedStyles(element, clone);
   await runExportStage('embed-media', () => inlineImages(element, clone, cache, fallback));
+  await runExportStage('load-media', () => waitForImages(clone));
   const fonts = await embeddedFontCss(cache);
-  const outputByFormat: Record<MemoryShareFormat, { width: number; height: number }> = {
-    '9:16': { width: 1080, height: 1920 },
-    '4:3': { width: 1440, height: 1080 },
-    '3:4': { width: 1080, height: 1440 },
-    '1:1': { width: 1080, height: 1080 }
-  };
-  const output = outputByFormat[format];
   const svg = await runExportStage('svg', () => {
     const serialized = new XMLSerializer().serializeToString(clone);
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${output.width}" height="${output.height}" viewBox="0 0 ${sourceWidth} ${sourceHeight}" preserveAspectRatio="none"><foreignObject width="${sourceWidth}" height="${sourceHeight}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${fonts}</style>${serialized}</div></foreignObject></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${output.width}" height="${output.height}" viewBox="0 0 ${output.width} ${output.height}"><foreignObject x="0" y="0" width="${output.width}" height="${output.height}" overflow="hidden"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${output.width}px;height:${output.height}px;overflow:hidden"><style>${fonts}</style><div style="width:${sourceWidth}px;height:${sourceHeight}px;transform:scale(${scaleX},${scaleY});transform-origin:0 0">${serialized}</div></div></foreignObject></svg>`;
   });
   const loadedSvg = await runExportStage('svg', () => loadSvgImage(svg));
   const canvas = document.createElement('canvas');
@@ -411,8 +416,10 @@ export async function renderMemoryShareElement(
   canvas.height = output.height;
   try {
     await runExportStage('canvas', () => {
-      const context = canvas.getContext('2d', { alpha: false });
+      const context = canvas.getContext('2d');
       if (!context) throw new Error('Este navegador não conseguiu preparar a imagem.');
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.clearRect(0, 0, output.width, output.height);
       context.drawImage(loadedSvg, 0, 0, output.width, output.height);
     });
     return await runExportStage('blob', () => canvasPngBlob(canvas));

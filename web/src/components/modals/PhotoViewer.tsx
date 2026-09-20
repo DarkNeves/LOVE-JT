@@ -3,14 +3,16 @@ import { Minus, Plus, RotateCcw, X } from 'lucide-react';
 import {
   type MouseEvent,
   type PointerEvent,
+  type RefObject,
+  type ReactNode,
   type WheelEvent,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState
 } from 'react';
-import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { getCloudinaryImageUrl } from '../../services/posts';
@@ -25,13 +27,81 @@ interface ViewerTransform extends Point {
 }
 
 const SLIDE_GUTTER_PX = 12;
+const readyViewerSources = new Set<string>();
+const viewerPreloadRequests = new Map<string, Promise<void>>();
 
-function syncViewerMetadataWidth(image: HTMLImageElement) {
-  image.closest<HTMLElement>('.photo-viewer__media')?.style.setProperty(
-    '--photo-viewer-caption-width',
-    `${image.offsetWidth}px`
-  );
+function isAndroidDevice() {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 }
+
+function preloadViewerSource(source: string) {
+  if (readyViewerSources.has(source)) return Promise.resolve();
+  const pending = viewerPreloadRequests.get(source);
+  if (pending) return pending;
+  const request = new Promise<void>((resolve) => {
+    const image = new Image();
+    const finish = () => {
+      if (image.naturalWidth > 0) readyViewerSources.add(source);
+      resolve();
+    };
+    image.onload = () => {
+      if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(finish);
+      else finish();
+    };
+    image.onerror = () => resolve();
+    image.decoding = 'async';
+    image.src = source;
+  }).finally(() => viewerPreloadRequests.delete(source));
+  viewerPreloadRequests.set(source, request);
+  return request;
+}
+
+const ViewerImage = memo(function ViewerImage({
+  source,
+  alt,
+  imageRef,
+  priority = false,
+  onReady
+}: {
+  source: string;
+  alt: string;
+  imageRef?: RefObject<HTMLImageElement | null>;
+  priority?: boolean;
+  onReady?: (image: HTMLImageElement) => void;
+}) {
+  const [ready, setReady] = useState(() => readyViewerSources.has(source));
+
+  useEffect(() => {
+    setReady(readyViewerSources.has(source));
+  }, [source]);
+
+  return (
+    <div className={`photo-viewer__image-frame${ready ? ' is-ready' : ''}`}>
+      {!ready ? <span className="photo-viewer__image-placeholder" aria-hidden="true" /> : null}
+      <img
+        ref={imageRef}
+        className="photo-viewer__image"
+        src={source}
+        alt={alt}
+        draggable={false}
+        decoding="async"
+        loading={priority ? 'eager' : 'lazy'}
+        onLoad={(event) => {
+          const image = event.currentTarget;
+          const reveal = () => {
+            if (image.naturalWidth <= 0) return;
+            readyViewerSources.add(source);
+            setReady(true);
+            onReady?.(image);
+          };
+          if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(reveal);
+          else reveal();
+        }}
+        onError={() => setReady(false)}
+      />
+    </div>
+  );
+});
 
 interface PhotoViewerProps {
   isOpen: boolean;
@@ -94,7 +164,6 @@ export function PhotoViewer({
   const frameRef = useRef(0);
   const swipeFrameRef = useRef(0);
   const swipeTimeoutRef = useRef(0);
-  const readyUrlsRef = useRef(new Set<string>());
   const transformRef = useRef<ViewerTransform>({ x: 0, y: 0, scale: 1 });
   const boundsRef = useRef({
     viewportWidth: 0,
@@ -120,14 +189,6 @@ export function PhotoViewer({
   }>({});
   const [settledScale, setSettledScale] = useState(1);
 
-  const markImageReady = useCallback((url: string, image: HTMLImageElement) => {
-    const mark = () => {
-      if (image.naturalWidth > 0) readyUrlsRef.current.add(url);
-    };
-    if (typeof image.decode === 'function') void image.decode().then(mark).catch(mark);
-    else mark();
-  }, []);
-
   const applySwipe = useCallback((x: number, animate = false) => {
     if (!stageRef.current) return;
     const stage = stageRef.current;
@@ -152,7 +213,6 @@ export function PhotoViewer({
     const image = imageRef.current;
     if (!viewport || !image) return;
     const viewportRect = viewport.getBoundingClientRect();
-    syncViewerMetadataWidth(image);
     boundsRef.current = {
       viewportWidth: viewportRect.width,
       viewportHeight: viewportRect.height,
@@ -235,21 +295,8 @@ export function PhotoViewer({
 
   useEffect(() => {
     if (!isOpen) return;
-    let cancelled = false;
-    [previousImageUrl, nextImageUrl].filter((url): url is string => Boolean(url)).forEach((url) => {
-      if (readyUrlsRef.current.has(url)) return;
-      const image = new Image();
-      const mark = () => {
-        if (!cancelled && image.naturalWidth > 0) readyUrlsRef.current.add(url);
-      };
-      image.onload = () => {
-        if (typeof image.decode === 'function') void image.decode().then(mark).catch(mark);
-        else mark();
-      };
-      image.src = getCloudinaryImageUrl(url, 'viewer');
-    });
-    return () => { cancelled = true; };
-  }, [isOpen, nextImageUrl, previousImageUrl]);
+    if (nextImageUrl) void preloadViewerSource(getCloudinaryImageUrl(nextImageUrl, 'viewer'));
+  }, [isOpen, nextImageUrl]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -333,6 +380,7 @@ export function PhotoViewer({
       && gesture.pinchMidpoint
       && gesture.startPosition
     ) {
+      event.preventDefault();
       const currentMidpoint = midpoint(points[0], points[1]);
       const scale = gesture.pinchScale * (distance(points[0], points[1]) / gesture.pinchDistance);
       const ratio = scale / gesture.pinchScale;
@@ -350,6 +398,7 @@ export function PhotoViewer({
       const deltaX = event.clientX - gesture.swipeStart.x;
       const deltaY = event.clientY - gesture.swipeStart.y;
       if (Math.abs(deltaX) < Math.abs(deltaY)) return;
+      event.preventDefault();
       const canNavigate = deltaX < 0 ? gesture.canSwipeNext : gesture.canSwipePrevious;
       const swipeX = canNavigate ? deltaX : deltaX * 0.24;
       const elapsed = Math.max(1, event.timeStamp - (gesture.swipeLastTime ?? event.timeStamp));
@@ -362,6 +411,7 @@ export function PhotoViewer({
       return;
     }
     if (points.length === 1 && transformRef.current.scale > 1 && gesture.startPoint && gesture.startPosition) {
+      event.preventDefault();
       applyTransform({
         scale: transformRef.current.scale,
         x: gesture.startPosition.x + event.clientX - gesture.startPoint.x,
@@ -421,6 +471,7 @@ export function PhotoViewer({
   const visiblePreviousContext = previousContextLabel === undefined ? contextLabel : previousContextLabel;
   const visibleNextContext = nextContextLabel === undefined ? contextLabel : nextContextLabel;
   const currentSource = useOriginalSource ? imageUrl : getCloudinaryImageUrl(imageUrl, 'viewer');
+  const backdropSource = useOriginalSource ? currentSource : getCloudinaryImageUrl(imageUrl, 'feed');
   const previousSource = previousImageUrl ? getCloudinaryImageUrl(previousImageUrl, 'viewer') : null;
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
   const mediaClassName = (slideContext?: string | null, slideCaption?: string | null) => `photo-viewer__media${slideContext ? ' has-context' : ''}${slideCaption ? ' has-caption' : ''}`;
@@ -436,7 +487,7 @@ export function PhotoViewer({
       {isOpen ? (
         <motion.div
           ref={dialogRef}
-          className="photo-viewer"
+          className={`photo-viewer${isAndroidDevice() ? ' photo-viewer--android' : ''}`}
           role="dialog"
           aria-modal="true"
           aria-label="Visualizador de foto"
@@ -446,7 +497,7 @@ export function PhotoViewer({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
         >
-          <img className="photo-viewer__backdrop-image" src={currentSource} alt="" aria-hidden="true" />
+          <img className="photo-viewer__backdrop-image" src={backdropSource} alt="" aria-hidden="true" decoding="async" />
           <div className="photo-viewer__shade" aria-hidden="true" />
           <div className="photo-viewer__toolbar">
             <button type="button" onClick={() => setZoom(transformRef.current.scale - 0.5)} aria-label="Diminuir zoom" disabled={settledScale <= 1}>
@@ -479,17 +530,7 @@ export function PhotoViewer({
                   <div key={previousImageKey ?? previousImageUrl} className="photo-viewer__slide photo-viewer__slide--previous" aria-hidden="true">
                     <div className={mediaClassName(visiblePreviousContext, visiblePreviousCaption)}>
                       {renderContext(visiblePreviousContext)}
-                      <img
-                        className="photo-viewer__image"
-                        src={previousSource}
-                        alt=""
-                        draggable={false}
-                        decoding="async"
-                        onLoad={(event) => {
-                          markImageReady(previousImageUrl, event.currentTarget);
-                          syncViewerMetadataWidth(event.currentTarget);
-                        }}
-                      />
+                      <ViewerImage source={previousSource} alt="" />
                       {renderCaption(visiblePreviousCaption)}
                     </div>
                   </div>
@@ -497,18 +538,7 @@ export function PhotoViewer({
                 <div key={imageKey} className="photo-viewer__slide photo-viewer__slide--current">
                   <div className={mediaClassName(contextLabel, visibleCaption)}>
                     {renderContext(contextLabel)}
-                    <img
-                      ref={imageRef}
-                      className="photo-viewer__image"
-                      src={currentSource}
-                      alt={alt}
-                      draggable={false}
-                      decoding="async"
-                      onLoad={(event) => {
-                        markImageReady(imageUrl, event.currentTarget);
-                        measureBounds();
-                      }}
-                    />
+                    <ViewerImage source={currentSource} alt={alt} imageRef={imageRef} priority onReady={measureBounds} />
                     {renderCaption(visibleCaption)}
                   </div>
                 </div>
@@ -516,17 +546,7 @@ export function PhotoViewer({
                   <div key={nextImageKey ?? nextImageUrl} className="photo-viewer__slide photo-viewer__slide--next" aria-hidden="true">
                     <div className={mediaClassName(visibleNextContext, visibleNextCaption)}>
                       {renderContext(visibleNextContext)}
-                      <img
-                        className="photo-viewer__image"
-                        src={nextSource}
-                        alt=""
-                        draggable={false}
-                        decoding="async"
-                        onLoad={(event) => {
-                          markImageReady(nextImageUrl, event.currentTarget);
-                          syncViewerMetadataWidth(event.currentTarget);
-                        }}
-                      />
+                      <ViewerImage source={nextSource} alt="" />
                       {renderCaption(visibleNextCaption)}
                     </div>
                   </div>
