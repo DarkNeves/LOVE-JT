@@ -40,6 +40,8 @@ export interface MemoryMediaItem extends MemoryFraming {
   order: number;
 }
 
+export type MemoryFeedImageVariant = 'feed' | 'feed-feature' | 'feed-cell';
+
 const layoutLabels: Record<MemoryLayout, string> = {
   single: 'Única',
   split: 'Lado a lado',
@@ -63,6 +65,28 @@ export function fivePhotoFeaturedIndex(layout: MemoryLayout, count: number) {
 
 export function fivePhotoFeaturedLayout(index: number): MemoryLayout {
   return fivePhotoFeaturedLayouts[Math.max(0, Math.min(index, fivePhotoFeaturedLayouts.length - 1))] ?? 'mosaic';
+}
+
+export function memoryFeedImageVariant(
+  layout: MemoryLayout,
+  count: number,
+  index: number,
+  zoom = 1
+): MemoryFeedImageVariant {
+  if (count <= 1 || layout === 'single' || zoom > 1.05) return 'feed';
+
+  const featuredIndex = fivePhotoFeaturedIndex(layout, count);
+  if (featuredIndex !== null) return index === featuredIndex ? 'feed-feature' : 'feed-cell';
+
+  if (layout === 'split' || layout === 'stacked' || layout === 'feature') return 'feed';
+  if (layout === 'hero-pair') return index === 0 ? 'feed' : 'feed-cell';
+  if (layout === 'balanced') return index === count - 1 ? 'feed' : 'feed-cell';
+  if (layout === 'grid') return count % 2 === 1 && index === count - 1 ? 'feed' : 'feed-cell';
+  if (layout === 'mosaic') {
+    if (index === 0 || (count === 8 && index === count - 1)) return 'feed-feature';
+    if ([7, 10].includes(count) && index === count - 1) return 'feed';
+  }
+  return 'feed-cell';
 }
 
 export function isMemoryLayoutCompatible(layout: MemoryLayout, count: number) {

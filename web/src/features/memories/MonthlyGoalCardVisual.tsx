@@ -1,6 +1,7 @@
 import { Bookmark, Heart, MoreHorizontal, Send, Trophy } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { decodeImageElement } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { MonthlyGoal } from '../../types/domain';
 import { formatDateOnly } from '../../utils/date';
@@ -13,6 +14,7 @@ export function MonthlyGoalCardVisual({
   staticVisual = false,
   exportBranding = false,
   mediaHeightPercent = 100,
+  priority = false,
   moreExpanded = false,
   onOpen,
   onInteraction,
@@ -24,6 +26,7 @@ export function MonthlyGoalCardVisual({
   staticVisual?: boolean;
   exportBranding?: boolean;
   mediaHeightPercent?: number;
+  priority?: boolean;
   moreExpanded?: boolean;
   onOpen?: (index: number) => void;
   onInteraction?: (liked: boolean, favorited: boolean) => void;
@@ -54,6 +57,7 @@ export function MonthlyGoalCardVisual({
       ? 'hero-pair'
       : mediaItems.length === 4 ? 'grid' : 'mosaic';
   const passiveProps = staticVisual ? { tabIndex: -1 } : {};
+  const singlePhotoSource = mediaItems[0] ? getCloudinaryImageUrl(mediaItems[0].url) : '';
 
   return (
     <article>
@@ -72,17 +76,19 @@ export function MonthlyGoalCardVisual({
           style={staticVisual ? { aspectRatio: singlePhotoAspect / (mediaHeightPercent / 100) } : undefined}
         >
           <img
-            src={getCloudinaryImageUrl(mediaItems[0].url)}
+            src={singlePhotoSource}
             data-export-src={getCloudinaryImageUrl(mediaItems[0].url, 'viewer')}
             crossOrigin={staticVisual ? 'anonymous' : undefined}
             alt={goal.chosen_option ?? 'Conquista do mês'}
-            loading={staticVisual ? 'eager' : 'lazy'}
+            loading={staticVisual || priority ? 'eager' : 'lazy'}
+            fetchPriority={staticVisual || priority ? 'high' : 'low'}
             decoding="async"
             onLoad={(event) => {
               const image = event.currentTarget;
               if (staticVisual && image.naturalWidth && image.naturalHeight) {
                 setSinglePhotoAspect(Math.max(image.naturalWidth / image.naturalHeight, 520 / 620));
               }
+              void decodeImageElement(image, singlePhotoSource);
             }}
           />
         </button>
@@ -94,6 +100,7 @@ export function MonthlyGoalCardVisual({
             aspectRatio="4:3"
             alt={goal.chosen_option ?? 'Conquista do mês'}
             staticVisual={staticVisual}
+            priority={priority}
             mediaHeightPercent={mediaHeightPercent}
             onSelect={staticVisual ? undefined : (_, index) => onOpen?.(index)}
           />

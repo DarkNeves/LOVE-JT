@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from 'framer-motion';
 import { Minus, Plus, RotateCcw, X } from 'lucide-react';
 import {
   type MouseEvent,
@@ -10,11 +9,18 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import {
+  decodeImageElement,
+  firstReadyImageSource,
+  isImageReady,
+  preloadImage
+} from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 
 interface Point {
@@ -27,78 +33,70 @@ interface ViewerTransform extends Point {
 }
 
 const SLIDE_GUTTER_PX = 12;
-const readyViewerSources = new Set<string>();
-const viewerPreloadRequests = new Map<string, Promise<void>>();
 
 function isAndroidDevice() {
   return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 }
 
-function preloadViewerSource(source: string) {
-  if (readyViewerSources.has(source)) return Promise.resolve();
-  const pending = viewerPreloadRequests.get(source);
-  if (pending) return pending;
-  const request = new Promise<void>((resolve) => {
-    const image = new Image();
-    const finish = () => {
-      if (image.naturalWidth > 0) readyViewerSources.add(source);
-      resolve();
-    };
-    image.onload = () => {
-      if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(finish);
-      else finish();
-    };
-    image.onerror = () => resolve();
-    image.decoding = 'async';
-    image.src = source;
-  }).finally(() => viewerPreloadRequests.delete(source));
-  viewerPreloadRequests.set(source, request);
-  return request;
-}
-
 const ViewerImage = memo(function ViewerImage({
   source,
+  fallbackSource,
   alt,
   imageRef,
   priority = false,
+  loadSource = true,
   onReady
 }: {
   source: string;
+  fallbackSource?: string | null;
   alt: string;
   imageRef?: RefObject<HTMLImageElement | null>;
   priority?: boolean;
-  onReady?: (image: HTMLImageElement) => void;
+  loadSource?: boolean;
+  onReady?: (image: HTMLImageElement, finalSource: boolean) => void;
 }) {
-  const [ready, setReady] = useState(() => readyViewerSources.has(source));
-
-  useEffect(() => {
-    setReady(readyViewerSources.has(source));
-  }, [source]);
+  const finalInitiallyReady = isImageReady(source);
+  const [previewSource] = useState(() => finalInitiallyReady ? null : firstReadyImageSource([fallbackSource]));
+  const [finalReady, setFinalReady] = useState(finalInitiallyReady);
+  const [finalFailed, setFinalFailed] = useState(false);
+  const ready = finalReady || Boolean(previewSource);
+  const shouldLoadFinal = !finalFailed && (loadSource || finalInitiallyReady);
 
   return (
-    <div className={`photo-viewer__image-frame${ready ? ' is-ready' : ''}`}>
+    <div className={`photo-viewer__image-frame${ready ? ' is-ready' : ''}${previewSource ? ' has-preview' : ''}${finalReady ? ' is-final-ready' : ''}`}>
       {!ready ? <span className="photo-viewer__image-placeholder" aria-hidden="true" /> : null}
-      <img
-        ref={imageRef}
-        className="photo-viewer__image"
-        src={source}
-        alt={alt}
-        draggable={false}
-        decoding="async"
-        loading={priority ? 'eager' : 'lazy'}
-        onLoad={(event) => {
-          const image = event.currentTarget;
-          const reveal = () => {
-            if (image.naturalWidth <= 0) return;
-            readyViewerSources.add(source);
-            setReady(true);
-            onReady?.(image);
-          };
-          if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(reveal);
-          else reveal();
-        }}
-        onError={() => setReady(false)}
-      />
+      {previewSource ? (
+        <img
+          className="photo-viewer__image photo-viewer__image--preview"
+          src={previewSource}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          decoding="async"
+          fetchPriority="high"
+        />
+      ) : null}
+      {shouldLoadFinal ? (
+        <img
+          ref={imageRef}
+          className="photo-viewer__image photo-viewer__image--final"
+          src={source}
+          alt={alt}
+          draggable={false}
+          decoding="async"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : 'low'}
+          onLoad={(event) => {
+            const image = event.currentTarget;
+            void decodeImageElement(image, source).then((loaded) => {
+              if (!loaded) return;
+              setFinalReady(true);
+              onReady?.(image, true);
+            });
+          }}
+          onError={() => setFinalFailed(true)}
+        />
+      ) : null}
     </div>
   );
 });
@@ -154,6 +152,8 @@ export function PhotoViewer({
   actions,
   useOriginalSource = false
 }: PhotoViewerProps) {
+  const [, refreshNeighborReadiness] = useState(0);
+  const preloadSession = useMemo(() => Symbol('photo-viewer-preload'), [imageKey, imageUrl, isOpen]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -164,6 +164,7 @@ export function PhotoViewer({
   const frameRef = useRef(0);
   const swipeFrameRef = useRef(0);
   const swipeTimeoutRef = useRef(0);
+  const activePreloadSessionRef = useRef<symbol | null>(preloadSession);
   const transformRef = useRef<ViewerTransform>({ x: 0, y: 0, scale: 1 });
   const boundsRef = useRef({
     viewportWidth: 0,
@@ -293,10 +294,12 @@ export function PhotoViewer({
     if (swipeTimeoutRef.current) window.clearTimeout(swipeTimeoutRef.current);
   }, []);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    if (nextImageUrl) void preloadViewerSource(getCloudinaryImageUrl(nextImageUrl, 'viewer'));
-  }, [isOpen, nextImageUrl]);
+  useLayoutEffect(() => {
+    activePreloadSessionRef.current = preloadSession;
+    return () => {
+      if (activePreloadSessionRef.current === preloadSession) activePreloadSessionRef.current = null;
+    };
+  }, [preloadSession]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -470,10 +473,44 @@ export function PhotoViewer({
   const visibleNextCaption = (nextCaption === undefined ? caption : nextCaption)?.trim();
   const visiblePreviousContext = previousContextLabel === undefined ? contextLabel : previousContextLabel;
   const visibleNextContext = nextContextLabel === undefined ? contextLabel : nextContextLabel;
+  const androidViewer = isAndroidDevice();
   const currentSource = useOriginalSource ? imageUrl : getCloudinaryImageUrl(imageUrl, 'viewer');
-  const backdropSource = useOriginalSource ? currentSource : getCloudinaryImageUrl(imageUrl, 'feed');
+  const currentFallbackSource = useMemo(() => useOriginalSource ? null : firstReadyImageSource([
+    getCloudinaryImageUrl(imageUrl, 'feed')
+  ]), [imageKey, imageUrl, useOriginalSource]);
+  const backdropSource = useMemo(
+    () => currentFallbackSource ?? (isImageReady(currentSource) ? currentSource : null),
+    [currentFallbackSource, currentSource, imageKey, isOpen]
+  );
   const previousSource = previousImageUrl ? getCloudinaryImageUrl(previousImageUrl, 'viewer') : null;
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
+  const previousFallbackSource = previousImageUrl ? firstReadyImageSource([
+    getCloudinaryImageUrl(previousImageUrl, 'feed')
+  ]) : null;
+  const nextFallbackSource = nextImageUrl ? firstReadyImageSource([
+    getCloudinaryImageUrl(nextImageUrl, 'feed')
+  ]) : null;
+  const handleCurrentImageReady = useCallback((_image: HTMLImageElement, finalSource: boolean) => {
+    if (activePreloadSessionRef.current !== preloadSession) return;
+    measureBounds();
+    if (!isOpen || !finalSource) return;
+    const sessionIsCurrent = () => activePreloadSessionRef.current === preloadSession;
+    if (nextSource) {
+      void preloadImage(nextSource, 'normal').then((loaded) => {
+        if (!sessionIsCurrent()) return;
+        if (loaded) refreshNeighborReadiness((version) => version + 1);
+        if (previousSource) {
+          void preloadImage(previousSource, 'low').then((previousLoaded) => {
+            if (sessionIsCurrent() && previousLoaded) refreshNeighborReadiness((version) => version + 1);
+          });
+        }
+      });
+    } else if (previousSource) {
+      void preloadImage(previousSource, 'low').then((loaded) => {
+        if (sessionIsCurrent() && loaded) refreshNeighborReadiness((version) => version + 1);
+      });
+    }
+  }, [isOpen, measureBounds, nextSource, preloadSession, previousSource]);
   const mediaClassName = (slideContext?: string | null, slideCaption?: string | null) => `photo-viewer__media${slideContext ? ' has-context' : ''}${slideCaption ? ' has-caption' : ''}`;
   const renderContext = (slideContext?: string | null) => slideContext ? (
     <div className="photo-viewer__context-anchor">
@@ -483,21 +520,16 @@ export function PhotoViewer({
   const renderCaption = (slideCaption?: string | null) => slideCaption ? <p className="photo-viewer__caption">{slideCaption}</p> : null;
 
   return createPortal(
-    <AnimatePresence>
-      {isOpen ? (
-        <motion.div
+    isOpen ? (
+        <div
           ref={dialogRef}
-          className={`photo-viewer${isAndroidDevice() ? ' photo-viewer--android' : ''}`}
+          className={`photo-viewer${androidViewer ? ' photo-viewer--android' : ''}`}
           role="dialog"
           aria-modal="true"
           aria-label="Visualizador de foto"
           onMouseDown={closeFromBackdrop}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
         >
-          <img className="photo-viewer__backdrop-image" src={backdropSource} alt="" aria-hidden="true" decoding="async" />
+          {backdropSource ? <img className="photo-viewer__backdrop-image" src={backdropSource} alt="" aria-hidden="true" decoding="async" fetchPriority="low" /> : null}
           <div className="photo-viewer__shade" aria-hidden="true" />
           <div className="photo-viewer__toolbar">
             <button type="button" onClick={() => setZoom(transformRef.current.scale - 0.5)} aria-label="Diminuir zoom" disabled={settledScale <= 1}>
@@ -530,7 +562,7 @@ export function PhotoViewer({
                   <div key={previousImageKey ?? previousImageUrl} className="photo-viewer__slide photo-viewer__slide--previous" aria-hidden="true">
                     <div className={mediaClassName(visiblePreviousContext, visiblePreviousCaption)}>
                       {renderContext(visiblePreviousContext)}
-                      <ViewerImage source={previousSource} alt="" />
+                      <ViewerImage source={previousSource} fallbackSource={previousFallbackSource} alt="" loadSource={isImageReady(previousSource)} />
                       {renderCaption(visiblePreviousCaption)}
                     </div>
                   </div>
@@ -538,30 +570,34 @@ export function PhotoViewer({
                 <div key={imageKey} className="photo-viewer__slide photo-viewer__slide--current">
                   <div className={mediaClassName(contextLabel, visibleCaption)}>
                     {renderContext(contextLabel)}
-                    <ViewerImage source={currentSource} alt={alt} imageRef={imageRef} priority onReady={measureBounds} />
+                    <ViewerImage source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} priority onReady={handleCurrentImageReady} />
                     {renderCaption(visibleCaption)}
+                    {androidViewer && actions ? (
+                      <div className="photo-viewer__footer" onPointerDown={(event) => event.stopPropagation()}>
+                        <div className="photo-viewer__actions">{actions}</div>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
                 {nextSource && nextImageUrl ? (
                   <div key={nextImageKey ?? nextImageUrl} className="photo-viewer__slide photo-viewer__slide--next" aria-hidden="true">
                     <div className={mediaClassName(visibleNextContext, visibleNextCaption)}>
                       {renderContext(visibleNextContext)}
-                      <ViewerImage source={nextSource} alt="" />
+                      <ViewerImage source={nextSource} fallbackSource={nextFallbackSource} alt="" loadSource={isImageReady(nextSource)} />
                       {renderCaption(visibleNextCaption)}
                     </div>
                   </div>
                 ) : null}
               </div>
             </div>
-            {actions ? (
+            {actions && !androidViewer ? (
               <div className="photo-viewer__footer">
-                {actions ? <div className="photo-viewer__actions">{actions}</div> : null}
+                <div className="photo-viewer__actions">{actions}</div>
               </div>
             ) : null}
           </div>
-        </motion.div>
-      ) : null}
-    </AnimatePresence>,
+        </div>
+      ) : null,
     document.body
   );
 }

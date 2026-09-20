@@ -31,6 +31,7 @@ import { subscribeToRoomChanges } from '../../services/realtime';
 import type { MonthlyGoal } from '../../types/domain';
 import { formatDateOnly, localDateInputValue } from '../../utils/date';
 import { markHomeActivity } from '../../utils/homeActivity';
+import { mapWithConcurrency } from '../../utils/limitedConcurrency';
 import { loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
@@ -391,11 +392,12 @@ export function MonthlyGoalPage() {
 
   const choosePhotos = (event: ChangeEvent<HTMLInputElement>) => {
     const files = [...(event.target.files ?? [])].filter((file) => file.type.startsWith('image/')).slice(0, 10 - photos.length);
-    setPhotos((current) => [...current, ...files.map((file, index) => ({
+    const additions = files.map((file, index) => ({
       id: `${Date.now()}-${index}-${file.name}`,
       file,
       previewUrl: URL.createObjectURL(file)
-    }))]);
+    }));
+    if (additions.length) setPhotos((current) => [...current, ...additions]);
     event.target.value = '';
   };
 
@@ -425,15 +427,13 @@ export function MonthlyGoalPage() {
     setCompletionStage('saving');
     setError(null);
     try {
-      const uploaded = [];
-      for (const photo of photos) {
-        let stored = uploadedPhotosRef.current.get(photo.id);
-        if (!stored) {
-          stored = await cloudinary.uploadMemoryImage(photo.file, room.room_id);
-          uploadedPhotosRef.current.set(photo.id, stored);
-        }
-        uploaded.push(stored);
-      }
+      const pendingPhotos = photos.filter((photo) => !uploadedPhotosRef.current.has(photo.id));
+      await mapWithConcurrency(pendingPhotos, 2, async (photo) => {
+        const stored = await cloudinary.uploadMemoryImage(photo.file, room.room_id);
+        uploadedPhotosRef.current.set(photo.id, stored);
+        return stored;
+      });
+      const uploaded = photos.map((photo) => uploadedPhotosRef.current.get(photo.id)!);
       const completed = await monthlyGoals.complete(room.room_id, {
         completion_date: completionDate,
         caption: null,
@@ -582,7 +582,13 @@ export function MonthlyGoalPage() {
           <Button type="button" variant="secondary" icon={<Camera />} onClick={() => inputRef.current?.click()} disabled={photos.length >= 10}>Adicionar fotos</Button>
           {photos.length ? <div className="monthly-goal-photo-drafts">{photos.map((photo, index) => (
             <div key={photo.id}>
-              <img src={photo.previewUrl} alt="" />
+              <img
+                src={photo.previewUrl}
+                alt=""
+                loading={index < 4 ? 'eager' : 'lazy'}
+                fetchPriority={index === 0 ? 'high' : 'low'}
+                decoding="async"
+              />
               <span>{index + 1}</span>
               <div><button type="button" onClick={() => movePhoto(index, -1)} disabled={index === 0} aria-label="Mover para trás"><ChevronLeft /></button><button type="button" onClick={() => movePhoto(index, 1)} disabled={index === photos.length - 1} aria-label="Mover para frente"><ChevronRight /></button><button type="button" onClick={() => removePhoto(photo.id)} aria-label="Remover foto"><Trash2 /></button></div>
             </div>

@@ -8,9 +8,10 @@ import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PhotoViewer } from '../../components/modals/PhotoViewer';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
+import { decodeImageElement, preloadImage } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { AppUser, CouplePost, MonthlyGoal } from '../../types/domain';
-import { postMediaItems } from '../../utils/memoryDisplay';
+import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { PartnerProfileSheet } from '../profile/PartnerProfileSheet';
 import { ConquestPhotoEditor, type ConquestPhotoUpdate } from './ConquestPhotoEditor';
@@ -88,12 +89,13 @@ function galleryPhotosForPosts(posts: CouplePost[]): GalleryPhoto[] {
     });
 }
 
-function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterName, onOpen, onShare, onInteraction, onRequestDeletion, onRespondDeletion, onOpenAuthor }: {
+function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterName, priority = false, onOpen, onShare, onInteraction, onRequestDeletion, onRespondDeletion, onOpenAuthor }: {
   post: CouplePost;
   authorName: string;
   authorPhoto?: string | null;
   currentUserId?: string | null;
   requesterName: string;
+  priority?: boolean;
   onOpen: (photoIndex: number) => void;
   onShare: () => void;
   onInteraction: (postId: string, liked: boolean, favorited: boolean) => void;
@@ -113,6 +115,7 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
         authorName={authorName}
         authorPhoto={authorPhoto}
         currentUserId={currentUserId}
+        priority={priority}
         onOpen={onOpen}
         onOpenAuthor={onOpenAuthor}
         onInteraction={onInteraction}
@@ -276,9 +279,10 @@ function galleryPhotosForGoals(goals: MonthlyGoal[]): GalleryPhoto[] {
   });
 }
 
-function MonthlyGoalMemoryCard({ goal, currentUserId, onOpen, onShare, onEditPhotos, onInteraction, onDelete }: {
+function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, onShare, onEditPhotos, onInteraction, onDelete }: {
   goal: MonthlyGoal;
   currentUserId?: string | null;
+  priority?: boolean;
   onOpen: (index: number) => void;
   onShare: () => void;
   onEditPhotos: () => void;
@@ -326,6 +330,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, onOpen, onShare, onEditPho
       <MonthlyGoalCardVisual
         goal={goal}
         currentUserId={currentUserId}
+        priority={priority}
         moreExpanded={menuOpen}
         onOpen={onOpen}
         onShare={onShare}
@@ -667,6 +672,10 @@ export function MemoriesPage() {
     }
     return groups;
   }, [galleryPhotos]);
+  const priorityGalleryIds = useMemo(
+    () => new Set(galleryPhotos.slice(0, 4).map((photo) => photo.id)),
+    [galleryPhotos]
+  );
   const activeViewerPhotos = view === 'gallery' ? galleryPhotos : viewerPhotos;
   const selectedPhotoIndex = activeViewerPhotos.findIndex((photo) => photo.id === selectedPhotoId);
   const selectedPhoto = selectedPhotoIndex >= 0 ? activeViewerPhotos[selectedPhotoIndex] : null;
@@ -681,6 +690,51 @@ export function MemoriesPage() {
     ...visibleItems.map((post) => ({ kind: 'post' as const, id: post.id, date: memoryDate(post).getTime(), post })),
     ...visibleGoals.map((goal) => ({ kind: 'goal' as const, id: goal.id, date: monthlyGoalDate(goal).getTime(), goal }))
   ].sort((left, right) => right.date - left.date), [visibleGoals, visibleItems]);
+
+  useEffect(() => {
+    if (view !== 'feed' || feedEntries.length === 0) return;
+    const sourceForEntry = (entry: (typeof feedEntries)[number]) => {
+      if (entry.kind === 'post') {
+        if (!entry.post.display_aspect_ratio) return { url: entry.post.media_url, variant: 'feed' as const };
+        const mediaItems = postMediaItems(entry.post);
+        const firstItem = mediaItems[0];
+        if (!firstItem) return null;
+        const layout = entry.post.memory_layout ?? (mediaItems.length > 1 ? 'mosaic' : 'single');
+        return {
+          url: firstItem.url,
+          variant: memoryFeedImageVariant(layout, mediaItems.length, 0, firstItem.zoom)
+        };
+      }
+
+      const photos = entry.goal.completion_photos;
+      const firstPhoto = photos[0];
+      if (!firstPhoto) return null;
+      const layout = photos.length === 1
+        ? 'single'
+        : photos.length === 2
+          ? 'split'
+          : photos.length === 3
+            ? 'hero-pair'
+            : photos.length === 4 ? 'grid' : 'mosaic';
+      return {
+        url: firstPhoto.media_url,
+        variant: memoryFeedImageVariant(layout, photos.length, 0)
+      };
+    };
+    const firstSource = sourceForEntry(feedEntries[0]);
+    const nextSource = feedEntries[1] ? sourceForEntry(feedEntries[1]) : null;
+    let cancelled = false;
+
+    if (firstSource) {
+      void preloadImage(getCloudinaryImageUrl(firstSource.url, firstSource.variant), 'high').then(() => {
+        if (!cancelled && nextSource) void preloadImage(getCloudinaryImageUrl(nextSource.url, nextSource.variant), 'low');
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [feedEntries, view]);
   const filterControl = (
     <div className={`memories-filter${filter === 'favorites' ? ' is-favorites' : ''}`} role="group" aria-label="Filtrar memórias">
       <span className="memories-filter__indicator" aria-hidden="true" />
@@ -755,24 +809,45 @@ export function MemoriesPage() {
                   <section className="memory-gallery__group" key={group.key}>
                     <h2>{group.label}</h2>
                     <div className="memory-gallery__grid">
-                      {group.photos.map((photo) => (
-                        <button key={photo.id} type="button" onClick={() => setSelectedPhotoId(photo.id)} aria-label={`Abrir ${photo.alt}`}>
-                          <img src={getCloudinaryImageUrl(photo.imageUrl, 'thumbnail')} alt="" loading="lazy" decoding="async" />
-                          {photo.goalId ? <span className="memory-gallery__goal-marker" aria-hidden="true"><Trophy /></span> : null}
-                        </button>
-                      ))}
+                      {group.photos.map((photo) => {
+                        const thumbnailSource = getCloudinaryImageUrl(photo.imageUrl, 'thumbnail');
+                        const isPriority = priorityGalleryIds.has(photo.id);
+                        const isFirst = photo.id === galleryPhotos[0]?.id;
+                        return (
+                          <button
+                            key={photo.id}
+                            type="button"
+                            onClick={() => {
+                              void preloadImage(getCloudinaryImageUrl(photo.imageUrl, 'viewer'), 'high');
+                              setSelectedPhotoId(photo.id);
+                            }}
+                            aria-label={`Abrir ${photo.alt}`}
+                          >
+                            <img
+                              src={thumbnailSource}
+                              alt=""
+                              loading={isPriority ? 'eager' : 'lazy'}
+                              fetchPriority={isFirst ? 'high' : isPriority ? 'auto' : 'low'}
+                              decoding="async"
+                              onLoad={(event) => void decodeImageElement(event.currentTarget, thumbnailSource)}
+                            />
+                            {photo.goalId ? <span className="memory-gallery__goal-marker" aria-hidden="true"><Trophy /></span> : null}
+                          </button>
+                        );
+                      })}
                     </div>
                   </section>
                 ))}
               </div>
             ) : (
               <div className="memories-feed">
-                {feedEntries.map((entry) => {
+                {feedEntries.map((entry, index) => {
                   if (entry.kind === 'goal') return (
                     <MonthlyGoalMemoryCard
                       key={`goal-${entry.id}`}
                       goal={entry.goal}
                       currentUserId={userId}
+                      priority={index === 0}
                       onOpen={(index) => setSelectedPhotoId(entry.goal.completion_photos[index]?.id ?? null)}
                       onShare={() => openGoalShareStudio(entry.goal)}
                       onEditPhotos={() => setEditingGoalId(entry.goal.id)}
@@ -792,6 +867,7 @@ export function MemoriesPage() {
                       authorName={author.name}
                       authorPhoto={author.photo}
                       currentUserId={userId}
+                      priority={index === 0}
                       requesterName={authors.get(post.delete_request?.requested_by)?.name ?? 'Seu amor'}
                       onOpen={(photoIndex) => setSelectedPhotoId(postMediaItems(post)[photoIndex]?.id ?? `${post.id}:primary`)}
                       onShare={() => openPostShareStudio(post)}

@@ -1,7 +1,8 @@
 import { Bookmark, Heart, ImageOff, MoreHorizontal, Send } from 'lucide-react';
-import { type CSSProperties, type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { Avatar } from '../../components/common/Avatar';
+import { decodeImageElement, isImageReady } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { CouplePost } from '../../types/domain';
 import { formatDateOnly } from '../../utils/date';
@@ -18,6 +19,7 @@ export interface MemoryCardVisualProps {
   staticVisual?: boolean;
   exportBranding?: boolean;
   mediaHeightPercent?: number;
+  priority?: boolean;
   moreExpanded?: boolean;
   onOpen?: (photoIndex: number) => void;
   onOpenAuthor?: () => void;
@@ -40,6 +42,7 @@ export function MemoryCardVisual({
   staticVisual = false,
   exportBranding = false,
   mediaHeightPercent = 100,
+  priority = false,
   moreExpanded = false,
   onOpen,
   onOpenAuthor,
@@ -47,8 +50,9 @@ export function MemoryCardVisual({
   onShare,
   onMore
 }: MemoryCardVisualProps) {
+  const legacySource = getCloudinaryImageUrl(post.media_url);
   const [imageFailed, setImageFailed] = useState(false);
-  const [imageReady, setImageReady] = useState(false);
+  const [imageReady, setImageReady] = useState(() => isImageReady(legacySource));
   const [legacyImageAspect, setLegacyImageAspect] = useState(4 / 3);
   const createdAt = new Date(post.created_at);
   const formattedDate = post.moment_date
@@ -60,13 +64,29 @@ export function MemoryCardVisual({
   const isLiked = interaction?.liked ?? false;
   const isFavorited = interaction?.favorited ?? false;
   const likeCount = post.interactions?.filter((item) => item.liked).length ?? 0;
-  const mediaItems = postMediaItems(post);
+  const mediaItems = useMemo(
+    () => postMediaItems(post),
+    [
+      post.cloudinary_public_id,
+      post.frame_position_x,
+      post.frame_position_y,
+      post.frame_zoom,
+      post.id,
+      post.media,
+      post.media_url
+    ]
+  );
   const passiveProps = staticVisual ? { tabIndex: -1 } : {};
   const cardColor = normalizeHexColor(post.card_color);
   const cardStyle: MemoryCardStyle | undefined = cardColor ? {
     '--memory-card-color': cardColor,
     '--memory-card-foreground': readableForegroundFor(cardColor)
   } : undefined;
+
+  useEffect(() => {
+    setImageFailed(false);
+    setImageReady(isImageReady(legacySource));
+  }, [legacySource]);
 
   return (
     <article className={cardColor ? 'has-custom-color' : undefined} style={cardStyle}>
@@ -88,6 +108,7 @@ export function MemoryCardVisual({
             aspectRatio={post.display_aspect_ratio}
             alt={post.caption}
             staticVisual={staticVisual}
+            priority={priority}
             mediaHeightPercent={mediaHeightPercent}
             onSelect={(_, index) => onOpen?.(index)}
           />
@@ -106,20 +127,21 @@ export function MemoryCardVisual({
               {!imageReady ? <span className="memory-card__photo-skeleton skeleton-panel" aria-hidden="true" /> : null}
               <img
                 className={imageReady ? 'is-ready' : ''}
-                src={getCloudinaryImageUrl(post.media_url)}
+                src={legacySource}
                 data-export-src={getCloudinaryImageUrl(post.media_url, 'viewer')}
                 crossOrigin={staticVisual ? 'anonymous' : undefined}
                 alt={post.caption}
-                loading={staticVisual ? 'eager' : 'lazy'}
+                loading={staticVisual || priority ? 'eager' : 'lazy'}
+                fetchPriority={staticVisual || priority ? 'high' : 'low'}
                 decoding="async"
                 onLoad={(event) => {
                   const image = event.currentTarget;
                   if (staticVisual && image.naturalWidth && image.naturalHeight) {
                     setLegacyImageAspect(image.naturalWidth / image.naturalHeight);
                   }
-                  const reveal = () => setImageReady(true);
-                  if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(reveal);
-                  else reveal();
+                  void decodeImageElement(image, legacySource).then((ready) => {
+                    if (ready) setImageReady(true);
+                  });
                 }}
                 onError={() => setImageFailed(true)}
               />

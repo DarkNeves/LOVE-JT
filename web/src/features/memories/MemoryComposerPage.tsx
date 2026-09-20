@@ -21,6 +21,7 @@ import { useAppServices } from '../../services/AppServicesProvider';
 import type { CouplePost, MemoryAspectRatio, MemoryLayout } from '../../types/domain';
 import { formatDateOnly, localDateInputValue } from '../../utils/date';
 import { markHomeActivity } from '../../utils/homeActivity';
+import { mapWithConcurrency } from '../../utils/limitedConcurrency';
 import {
   type MemoryFraming,
   type MemoryMediaItem,
@@ -631,11 +632,12 @@ export function MemoryComposerPage() {
     try {
       await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
       setPublishingStage('uploading');
-      for (const photo of photos) {
-        if (!uploadedRef.current.has(photo.id)) {
-          uploadedRef.current.set(photo.id, await cloudinary.uploadMemoryImage(photo.file, room.room_id));
-        }
-      }
+      const pendingPhotos = photos.filter((photo) => !uploadedRef.current.has(photo.id));
+      await mapWithConcurrency(pendingPhotos, 2, async (photo) => {
+        const uploaded = await cloudinary.uploadMemoryImage(photo.file, room.room_id);
+        uploadedRef.current.set(photo.id, uploaded);
+        return uploaded;
+      });
       const uploadedPhotos = photos.map((photo) => ({ photo, uploaded: uploadedRef.current.get(photo.id)! }));
       const primary = uploadedPhotos[0];
       setPublishingStage('saving');
@@ -780,6 +782,7 @@ export function MemoryComposerPage() {
                     layout={resolvedLayout}
                     aspectRatio={format}
                     alt="Prévia da memória"
+                    priority
                     onNaturalAspect={(aspectRatio, index) => {
                       if (index === 0 && !formatTouchedRef.current) setFormat(closestMemoryAspectRatio(aspectRatio));
                     }}
@@ -795,7 +798,14 @@ export function MemoryComposerPage() {
                       onClick={() => setSelectedPhotoId(photo.id)}
                       aria-label={`Selecionar foto ${index + 1}`}
                     >
-                      <img src={photo.previewUrl} alt="" draggable={false} />
+                      <img
+                        src={photo.previewUrl}
+                        alt=""
+                        draggable={false}
+                        loading={index < 4 ? 'eager' : 'lazy'}
+                        fetchPriority={index === 0 ? 'high' : 'low'}
+                        decoding="async"
+                      />
                       <span>{index + 1}</span>
                     </button>
                     <span>
@@ -929,7 +939,7 @@ export function MemoryComposerPage() {
                 onClick={() => selectPhotoForEditing(photo)}
                 aria-label={`Editar foto ${index + 1}`}
               >
-                <img src={photo.previewUrl} alt="" draggable={false} />
+                <img src={photo.previewUrl} alt="" draggable={false} loading={index === 0 ? 'eager' : 'lazy'} fetchPriority={index === 0 ? 'high' : 'low'} decoding="async" />
                 <span>{index + 1}</span>
               </button>
             ))}

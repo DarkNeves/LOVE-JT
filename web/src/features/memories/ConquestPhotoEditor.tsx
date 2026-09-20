@@ -6,6 +6,7 @@ import { Modal } from '../../components/common/Modal';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { MonthlyGoal } from '../../types/domain';
+import { mapWithConcurrency } from '../../utils/limitedConcurrency';
 
 const MAX_CONQUEST_PHOTOS = 10;
 
@@ -93,24 +94,24 @@ export function ConquestPhotoEditor({
 
   const choosePhotos = (event: ChangeEvent<HTMLInputElement>) => {
     const candidates = [...(event.target.files ?? [])].filter((file) => file.type.startsWith('image/'));
-    setDrafts((current) => {
-      const knownSignatures = new Set(current.flatMap((photo) => photo.fileSignature ? [photo.fileSignature] : []));
-      const additions = candidates
-        .filter((file) => !knownSignatures.has(signatureFor(file)))
-        .slice(0, MAX_CONQUEST_PHOTOS - current.length)
-        .map((file, index) => {
-          const previewUrl = URL.createObjectURL(file);
-          objectUrlsRef.current.add(previewUrl);
-          return {
-            key: `new:${Date.now()}:${index}:${signatureFor(file)}`,
-            kind: 'new' as const,
-            file,
-            previewUrl,
-            fileSignature: signatureFor(file),
-          };
-        });
-      return [...current, ...additions];
-    });
+    const knownSignatures = new Set(drafts.flatMap((photo) => photo.fileSignature ? [photo.fileSignature] : []));
+    const additions: PhotoDraft[] = [];
+    for (const file of candidates) {
+      if (additions.length >= MAX_CONQUEST_PHOTOS - drafts.length) break;
+      const fileSignature = signatureFor(file);
+      if (knownSignatures.has(fileSignature)) continue;
+      knownSignatures.add(fileSignature);
+      const previewUrl = URL.createObjectURL(file);
+      objectUrlsRef.current.add(previewUrl);
+      additions.push({
+        key: `new:${Date.now()}:${additions.length}:${fileSignature}`,
+        kind: 'new',
+        file,
+        previewUrl,
+        fileSignature,
+      });
+    }
+    if (additions.length) setDrafts((current) => [...current, ...additions]);
     event.target.value = '';
     setError(null);
   };
@@ -152,23 +153,22 @@ export function ConquestPhotoEditor({
     setError(null);
     try {
       const newPhotos = drafts.filter((photo) => photo.kind === 'new');
-      let uploadedCount = 0;
-      const photos: ConquestPhotoUpdate[] = [];
-      for (const draft of drafts) {
-        if (draft.kind === 'existing' && draft.photoId) {
-          photos.push({ id: draft.photoId });
-          continue;
-        }
+      const pendingPhotos = newPhotos.filter((photo) => !uploadedRef.current.has(photo.key));
+      let uploadedCount = newPhotos.length - pendingPhotos.length;
+      await mapWithConcurrency(pendingPhotos, 2, async (draft) => {
         if (!draft.file) throw new Error('Uma das novas fotos não está mais disponível.');
-        let uploaded = uploadedRef.current.get(draft.key);
-        if (!uploaded) {
-          uploadedCount += 1;
-          setProgress(`Enviando foto ${uploadedCount} de ${newPhotos.length}…`);
-          uploaded = await cloudinary.uploadMemoryImage(draft.file, goal.room_id);
-          uploadedRef.current.set(draft.key, uploaded);
-        }
-        photos.push({ media_asset_id: uploaded.assetId });
-      }
+        const uploaded = await cloudinary.uploadMemoryImage(draft.file, goal.room_id);
+        uploadedRef.current.set(draft.key, uploaded);
+        uploadedCount += 1;
+        setProgress(`Enviando foto ${uploadedCount} de ${newPhotos.length}…`);
+        return uploaded;
+      });
+      const photos: ConquestPhotoUpdate[] = drafts.map((draft) => {
+        if (draft.kind === 'existing' && draft.photoId) return { id: draft.photoId };
+        const uploaded = uploadedRef.current.get(draft.key);
+        if (!uploaded) throw new Error('Uma das novas fotos não foi enviada.');
+        return { media_asset_id: uploaded.assetId };
+      });
       setProgress('Atualizando a conquista…');
       await onSave(goal.id, photos);
       releaseObjectUrls();
@@ -222,7 +222,8 @@ export function ConquestPhotoEditor({
               <img
                 src={photo.kind === 'existing' ? getCloudinaryImageUrl(photo.previewUrl, 'thumbnail') : photo.previewUrl}
                 alt={`Foto ${index + 1} da conquista`}
-                loading="lazy"
+                loading={index === 0 ? 'eager' : 'lazy'}
+                fetchPriority={index === 0 ? 'high' : 'low'}
                 decoding="async"
               />
               <span>{index + 1}{photo.kind === 'new' ? ' · Nova' : ''}</span>

@@ -1426,6 +1426,74 @@
     .memory-card > article {
       min-height: 0;
     }
+
+    .memories-page .memories-feed {
+      gap: 12px;
+    }
+
+    .memories-feed .memory-card > article {
+      display: block;
+      height: auto;
+    }
+
+    .memories-feed .memory-card__header {
+      min-height: 0;
+      gap: 8px;
+      padding: 9px 13px 8px;
+    }
+
+    .memories-feed .memory-card__author-copy {
+      align-content: center;
+      gap: 0;
+    }
+
+    .memories-feed .memory-card__header strong { line-height: 1.25; }
+    .memories-feed .memory-card__header span,
+    .memories-feed .memory-card__header time { line-height: 1.3; }
+
+    .memories-feed .memory-card__photo,
+    .memories-feed .memory-card__photo > .memory-media,
+    .memories-feed .memory-media {
+      height: auto;
+      min-height: 0;
+      align-self: start;
+    }
+
+    .memories-feed .memory-card__photo.is-legacy-aspect {
+      min-height: 180px;
+    }
+
+    .memories-feed .memory-card__footer {
+      grid-auto-rows: max-content;
+      align-content: start;
+      gap: 2px;
+      padding: 7px 13px 10px;
+    }
+
+    .memories-feed .memory-card__caption {
+      line-height: 1.42;
+    }
+
+    .memories-feed .memory-card__interactions {
+      min-height: 34px;
+      align-self: start;
+    }
+
+    .memories-feed .monthly-goal-memory__header {
+      min-height: 0;
+      gap: 8px;
+      padding: 9px 13px 7px;
+    }
+
+    .memories-feed .monthly-goal-memory__copy {
+      gap: 4px;
+      padding: 10px 13px 12px;
+    }
+
+    .memories-feed .monthly-goal-memory__footer {
+      gap: 3px;
+      padding-top: 7px;
+    }
   }
 }
 

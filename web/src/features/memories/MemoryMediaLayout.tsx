@@ -1,24 +1,34 @@
 import { ImageOff } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 
+import { decodeImageElement, isImageReady } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { MemoryAspectRatio, MemoryLayout } from '../../types/domain';
 import {
   type MemoryMediaItem,
   fivePhotoFeaturedIndex,
   memoryAspectRatioCss,
-  memoryAspectRatioValue
+  memoryAspectRatioValue,
+  memoryFeedImageVariant,
+  type MemoryFeedImageVariant
 } from '../../utils/memoryDisplay';
 
-function MemoryMediaImage({ item, alt, staticVisual, onNaturalAspect }: {
+const MemoryMediaImage = memo(function MemoryMediaImage({ item, variant, alt, staticVisual, priority, onNaturalAspect }: {
   item: MemoryMediaItem;
+  variant: MemoryFeedImageVariant;
   alt: string;
   staticVisual: boolean;
+  priority: boolean;
   onNaturalAspect?: (aspectRatio: number) => void;
 }) {
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const source = item.url.startsWith('blob:') ? item.url : getCloudinaryImageUrl(item.url);
+  const source = item.url.startsWith('blob:') ? item.url : getCloudinaryImageUrl(item.url, variant);
   const exportSource = item.url.startsWith('blob:') ? item.url : getCloudinaryImageUrl(item.url, 'viewer');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => isImageReady(source) ? 'ready' : 'loading');
+
+  useEffect(() => {
+    setStatus(isImageReady(source) ? 'ready' : 'loading');
+  }, [source]);
+
   return (
     <>
       {status === 'loading' ? <span className="memory-media__skeleton skeleton-panel" aria-hidden="true" /> : null}
@@ -29,8 +39,10 @@ function MemoryMediaImage({ item, alt, staticVisual, onNaturalAspect }: {
           data-export-src={exportSource}
           crossOrigin={staticVisual ? 'anonymous' : undefined}
           alt={alt}
-          loading={staticVisual ? 'eager' : 'lazy'}
+          loading={staticVisual || priority ? 'eager' : 'lazy'}
           draggable={false}
+          fetchPriority={staticVisual || priority ? 'high' : 'low'}
+          decoding="async"
           style={{
             objectPosition: `${item.x}% ${item.y}%`,
             transform: `scale(${item.zoom})`,
@@ -39,16 +51,16 @@ function MemoryMediaImage({ item, alt, staticVisual, onNaturalAspect }: {
           onLoad={(event) => {
             const image = event.currentTarget;
             if (image.naturalWidth && image.naturalHeight) onNaturalAspect?.(image.naturalWidth / image.naturalHeight);
-            const reveal = () => setStatus('ready');
-            if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(reveal);
-            else reveal();
+            void decodeImageElement(image, source).then((ready) => {
+              if (ready) setStatus('ready');
+            });
           }}
           onError={() => setStatus('error')}
         />
       ) : <span className="memory-media__error"><ImageOff size={20} /></span>}
     </>
   );
-}
+});
 
 export function MemoryMediaLayout({
   items,
@@ -57,6 +69,7 @@ export function MemoryMediaLayout({
   alt,
   selectedId,
   staticVisual = false,
+  priority = false,
   mediaHeightPercent = 100,
   onSelect,
   onNaturalAspect
@@ -67,6 +80,7 @@ export function MemoryMediaLayout({
   alt: string;
   selectedId?: string;
   staticVisual?: boolean;
+  priority?: boolean;
   mediaHeightPercent?: number;
   onSelect?: (item: MemoryMediaItem, index: number) => void;
   onNaturalAspect?: (aspectRatio: number, index: number) => void;
@@ -89,7 +103,8 @@ export function MemoryMediaLayout({
           ? ''
           : ` memory-media__secondary--${secondarySlot++}`;
         const className = `${selectedId === item.id ? 'is-selected' : ''}${isFeatured ? ' is-featured' : ''}${slotClassName}`.trim();
-        const content = <MemoryMediaImage item={item} alt={`${alt}${items.length > 1 ? ` — foto ${index + 1}` : ''}`} staticVisual={staticVisual} onNaturalAspect={(aspectRatio) => onNaturalAspect?.(aspectRatio, index)} />;
+        const variant = memoryFeedImageVariant(layout, items.length, index, item.zoom);
+        const content = <MemoryMediaImage item={item} variant={variant} alt={`${alt}${items.length > 1 ? ` — foto ${index + 1}` : ''}`} staticVisual={staticVisual} priority={priority && index === 0} onNaturalAspect={onNaturalAspect ? (aspectRatio) => onNaturalAspect(aspectRatio, index) : undefined} />;
         return onSelect ? (
           <button
             key={item.id}

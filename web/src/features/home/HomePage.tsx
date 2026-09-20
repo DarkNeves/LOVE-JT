@@ -8,9 +8,10 @@ import { Brand } from '../../components/common/Brand';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageTransition } from '../../components/motion/LoveMotion';
+import { decodeImageElement, preloadImage } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import { formatEventDate } from '../../utils/date';
-import { memoryFramingStyle } from '../../utils/memoryDisplay';
+import { memoryFeedImageVariant, memoryFramingStyle, postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { HomeSection } from './HomeSection';
 import { RelationshipCardsCarousel } from './RelationshipCardsCarousel';
@@ -96,16 +97,36 @@ export function HomePage() {
           <ContentSkeleton variant="home-memories" label="Carregando memórias…" />
         ) : data.posts.length > 0 ? (
           <div className={`memory-preview-grid memory-preview-grid--${Math.min(data.posts.length, 4)}`}>
-            {data.posts.map((post) => (
-              <button key={post.id} type="button" onClick={() => navigate('/app/memories', { state: { photoId: post.id } })}>
-                <img
-                  src={getCloudinaryImageUrl(post.media_url)}
-                  alt={post.caption}
-                  loading="lazy"
-                  style={memoryFramingStyle(post)}
-                />
-              </button>
-            ))}
+            {data.posts.map((post, index) => {
+              const mediaItems = postMediaItems(post);
+              const primaryIndex = Math.max(0, mediaItems.findIndex((item) => item.id === `${post.id}:primary`));
+              const layout = post.memory_layout ?? (mediaItems.length > 1 ? 'mosaic' : 'single');
+              const variant = post.display_aspect_ratio
+                ? memoryFeedImageVariant(layout, mediaItems.length, primaryIndex, mediaItems[primaryIndex]?.zoom ?? 1)
+                : 'feed';
+              const source = getCloudinaryImageUrl(post.media_url, variant);
+              const memoriesAreFirst = data.sectionOrder[0] === 'memories';
+              return (
+                <button
+                  key={post.id}
+                  type="button"
+                  onClick={() => {
+                    void preloadImage(getCloudinaryImageUrl(post.media_url, 'viewer'), 'high');
+                    navigate('/app/memories', { state: { photoId: post.id } });
+                  }}
+                >
+                  <img
+                    src={source}
+                    alt={post.caption}
+                    loading={memoriesAreFirst ? 'eager' : 'lazy'}
+                    fetchPriority={memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
+                    decoding="async"
+                    onLoad={(event) => void decodeImageElement(event.currentTarget, source)}
+                    style={memoryFramingStyle(post)}
+                  />
+                </button>
+              );
+            })}
           </div>
         ) : data.postsStatus === 'error' ? (
           <ErrorState compact title="Fotos indisponíveis" message="Tente abrir esta seção novamente em instantes." />
@@ -201,7 +222,9 @@ export function HomePage() {
                 src={getCloudinaryImageUrl(data.monthlyGoal.completion_photos[0].media_url, 'home-card')}
                 alt=""
                 loading="lazy"
+                fetchPriority="low"
                 decoding="async"
+                onLoad={(event) => void decodeImageElement(event.currentTarget)}
               />
             ) : <MonthlyGoalVisual text={data.monthlyGoal.chosen_option} />}
             <span className="monthly-goal-preview__decor" aria-hidden="true"><Heart fill="currentColor" /><Star /><Trophy /><Sparkles /><Heart fill="currentColor" /><Heart fill="currentColor" /><Star /><Sparkles /></span>
