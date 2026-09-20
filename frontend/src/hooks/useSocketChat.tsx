@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSocket } from '../utils/SocketProvider';
 import type { EditMessage, Message, SendMessage } from '@/types/chat';
-import { sendMessage, editMessage, deleteMessage, fetchMessages } from '@/apis/chat';
+import { fetchMessages } from '@/apis/chat';
 
 export type ChatSocketProps = {
   room_id: string;
@@ -97,9 +97,8 @@ export const useChatSocket = ({ room_id, user_id }: ChatSocketProps) => {
 
   const handleDeleteMessage = async (messageId: string) => {
     try {
-      await deleteMessage(messageId);
-      socket?.emit('delete-message', { roomId: room_id, message_id: messageId });
-      setMessages((prev) => prev.filter((msg) => msg.message_id !== messageId));
+      if (!socket) return;
+      socket.emit('delete-message', { message_id: messageId });
     } catch (error) {
       console.error('Error deleting message:', error);
     }

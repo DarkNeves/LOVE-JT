@@ -14,6 +14,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { Button } from '../../components/common/Button';
+import { LOVE_COLOR_PRESETS, LoveColorPicker } from '../../components/common/LoveColorPicker';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
@@ -22,6 +23,7 @@ import { postMediaItems } from '../../utils/memoryDisplay';
 import { MemoryCardVisual } from './MemoryCardVisual';
 import { MonthlyGoalCardVisual } from './MonthlyGoalCardVisual';
 import {
+  createMemoryShareImageFile,
   downloadMemoryShareBlob,
   MEMORY_SHARE_GRADIENTS,
   memoryShareBackgroundPhoto,
@@ -41,7 +43,14 @@ const unsupportedShareMessage = "Este dispositivo não permite compartilhar a im
 
 function canShareFile(file: File) {
   if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
-  return typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+  if (typeof navigator.canShare !== 'function') return true;
+  return navigator.canShare({ files: [file] });
+}
+
+function isIOSWebKit() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
 function shareErrorName(reason: unknown) {
@@ -61,31 +70,40 @@ function isUnsupportedShare(reason: unknown) {
 }
 
 function ColorControl({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const customSelected = !LOVE_COLOR_PRESETS.some((option) => option.value === value.toUpperCase());
   return (
-    <label className="memory-share-color-control">
-      <span>{label}</span>
-      <span style={{ '--share-color': value } as CSSProperties}>
-        <input type="color" value={value} onChange={(event) => onChange(event.target.value)} />
-        <b>{value.toUpperCase()}</b>
-      </span>
-    </label>
+    <LoveColorPicker
+      compact
+      label={label}
+      value={value}
+      previewColor={value}
+      options={LOVE_COLOR_PRESETS}
+      customColor={value}
+      customSelected={customSelected}
+      onSelect={(nextValue) => { if (nextValue) onChange(nextValue); }}
+      onCustomColorChange={onChange}
+    />
   );
 }
 
 export function MemoryShareStudio({
+  isOpen,
   post,
   goal,
   authorName,
   authorPhoto,
   currentUserId,
-  onClose
+  onClose,
+  onExitComplete
 }: {
+  isOpen: boolean;
   post?: CouplePost | null;
   goal?: MonthlyGoal | null;
   authorName?: string;
   authorPhoto?: string | null;
   currentUserId?: string | null;
   onClose: () => void;
+  onExitComplete: () => void;
 }) {
   const { cloudinary } = useAppServices();
   const { accent, darkBackgroundStyle, resolvedAppearance } = useLoveTheme();
@@ -168,13 +186,13 @@ export function MemoryShareStudio({
 
   const shareExport = useCallback(async (blob: Blob, filename: string, generatedDuringThisTap: boolean) => {
     if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof File !== 'function') {
-      setFeedback({ type: 'error', message: unsupportedShareMessage });
+      downloadExport(blob, filename, 'Compartilhamento indisponível; a imagem foi baixada.');
       return false;
     }
 
     let file: File;
     try {
-      file = new File([blob], filename, { type: 'image/png' });
+      file = createMemoryShareImageFile(blob, filename);
     } catch (reason) {
       reportMemoryShareExportFailure('file', reason);
       setFeedback({ type: 'error', message: unsupportedShareMessage });
@@ -183,21 +201,24 @@ export function MemoryShareStudio({
 
     try {
       if (!canShareFile(file)) {
-        setFeedback({ type: 'error', message: unsupportedShareMessage });
+        downloadExport(blob, filename, 'Compartilhamento indisponível; a imagem foi baixada.');
         return false;
       }
     } catch (reason) {
       reportMemoryShareExportFailure('share', reason);
-      setFeedback({ type: 'error', message: unsupportedShareMessage });
+      downloadExport(blob, filename, 'Compartilhamento indisponível; a imagem foi baixada.');
       return false;
     }
 
     try {
-      await navigator.share({
-        files: [file],
-        title: 'Nossa memória no Love JT',
-        text: 'Um momento nosso, guardado no Love JT 💙'
-      });
+      const shareData: ShareData = { files: [file] };
+      // On iOS the file-only payload is the most reliable way to keep the
+      // item classified as an image instead of a generic attachment.
+      if (!isIOSWebKit()) {
+        shareData.title = 'Nossa memória no Love JT';
+        shareData.text = 'Um momento nosso, guardado no Love JT 💙';
+      }
+      await navigator.share(shareData);
       setFeedback({ type: 'success', message: 'Memória pronta para compartilhar.' });
       return true;
     } catch (reason) {
@@ -207,7 +228,7 @@ export function MemoryShareStudio({
       }
       reportMemoryShareExportFailure('share', reason);
       if (isUnsupportedShare(reason)) {
-        setFeedback({ type: 'error', message: unsupportedShareMessage });
+        downloadExport(blob, filename, 'Compartilhamento indisponível; a imagem foi baixada.');
         return false;
       }
       setFeedback({
@@ -218,7 +239,7 @@ export function MemoryShareStudio({
       });
       return true;
     }
-  }, []);
+  }, [downloadExport]);
 
   useEffect(() => {
     if (media.length === 0) return;
@@ -360,10 +381,27 @@ export function MemoryShareStudio({
   };
 
   return createPortal(
-    <AnimatePresence>
-      {shareItem ? (
-        <motion.div className="memory-share-backdrop" onMouseDown={closeFromBackdrop} initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduceMotion ? undefined : { opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.2 }}>
-          <motion.section ref={panelRef} className="memory-share-studio" role="dialog" aria-modal="true" aria-labelledby="memory-share-title" initial={reduceMotion ? false : { opacity: 0, y: 24, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reduceMotion ? undefined : { opacity: 0, y: 16, scale: 0.99 }} transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}>
+    <AnimatePresence onExitComplete={onExitComplete}>
+      {isOpen && shareItem ? (
+        <motion.div
+          className="memory-share-backdrop"
+          onMouseDown={closeFromBackdrop}
+          initial={reduceMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={reduceMotion ? undefined : { opacity: 0 }}
+          transition={{ duration: reduceMotion ? 0 : 0.22, ease: 'easeOut' }}
+        >
+          <motion.section
+            ref={panelRef}
+            className="memory-share-studio"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="memory-share-title"
+            initial={reduceMotion ? false : { opacity: 0, y: 20, scale: 0.982 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: 14, scale: 0.99 }}
+            transition={{ duration: reduceMotion ? 0 : 0.26, ease: [0.22, 1, 0.36, 1] }}
+          >
             <header className="memory-share-studio__header">
               <div><span><Sparkles size={14} /> COMPARTILHAR</span><h2 id="memory-share-title">Sua memória, do jeitinho do app</h2><p>Personalize o fundo e as proporções sem perder a identidade do cartão.</p></div>
               <button type="button" onClick={onClose} disabled={Boolean(action)} aria-label="Fechar compartilhamento"><X size={20} /></button>

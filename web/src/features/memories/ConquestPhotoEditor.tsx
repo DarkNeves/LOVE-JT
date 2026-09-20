@@ -20,8 +20,7 @@ type PhotoDraft = {
 
 export type ConquestPhotoUpdate = {
   id?: string;
-  media_url?: string;
-  cloudinary_public_id?: string;
+  media_asset_id?: string;
 };
 
 function existingDrafts(goal: MonthlyGoal): PhotoDraft[] {
@@ -53,7 +52,7 @@ export function ConquestPhotoEditor({
   const { cloudinary } = useAppServices();
   const inputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef(new Set<string>());
-  const uploadedRef = useRef(new Map<string, { url: string; publicId: string | null }>());
+  const uploadedRef = useRef(new Map<string, { assetId: string }>());
   const goalRef = useRef(goal);
   const [drafts, setDrafts] = useState<PhotoDraft[]>([]);
   const [isSaving, setIsSaving] = useState(false);
@@ -165,11 +164,10 @@ export function ConquestPhotoEditor({
         if (!uploaded) {
           uploadedCount += 1;
           setProgress(`Enviando foto ${uploadedCount} de ${newPhotos.length}…`);
-          uploaded = await cloudinary.uploadMemoryImage(draft.file);
+          uploaded = await cloudinary.uploadMemoryImage(draft.file, goal.room_id);
           uploadedRef.current.set(draft.key, uploaded);
         }
-        if (!uploaded.publicId) throw new Error('O armazenamento não identificou uma das novas fotos.');
-        photos.push({ media_url: uploaded.url, cloudinary_public_id: uploaded.publicId });
+        photos.push({ media_asset_id: uploaded.assetId });
       }
       setProgress('Atualizando a conquista…');
       await onSave(goal.id, photos);

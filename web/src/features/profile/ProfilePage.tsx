@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Clipboard,
   HeartHandshake,
-  Heart,
   LogOut,
   Monitor,
   MonitorDown,
@@ -21,6 +20,7 @@ import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState 
 
 import { Avatar } from '../../components/common/Avatar';
 import { Button } from '../../components/common/Button';
+import { LOVE_COLOR_PRESETS, LoveColorPicker, type LoveColorOption } from '../../components/common/LoveColorPicker';
 import { LoveDatePicker } from '../../components/common/LoveDatePicker';
 import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -29,7 +29,7 @@ import { useAppServices } from '../../services/AppServicesProvider';
 import { updatePwaAndReload } from '../../services/pwaUpdate';
 import type { ProfileCardStyle, UpdateProfileInput } from '../../types/domain';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
-import { formatDateOnly, formatDateOnlyNumeric, getRelationshipDetails, localDateInputValue, parseDateOnly } from '../../utils/date';
+import { formatDateOnly, formatDateOnlyNumeric, localDateInputValue, parseDateOnly } from '../../utils/date';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { usePwaInstall } from '../pwa/PwaInstallProvider';
 import { useSupabaseAuth } from '../auth/SupabaseAuthProvider';
@@ -45,6 +45,14 @@ function birthdateStorage(value: string) {
   const stored = `${match[3]}-${match[2]}-${match[1]}`;
   return parseDateOnly(stored) ? stored : null;
 }
+
+const APP_BACKGROUND_COLOR_OPTIONS: readonly LoveColorOption[] = [
+  { value: '#FFFFFF', label: 'Padrão', color: '#FFFFFF' },
+  { value: '#F8F2F4', label: 'Rosé suave', color: '#F8F2F4' },
+  { value: '#F0F3F8', label: 'Azul suave', color: '#F0F3F8' },
+  { value: '#F6F1E8', label: 'Areia', color: '#F6F1E8' },
+  { value: '#171419', label: 'Noite', color: '#171419' }
+];
 
 export function ProfilePage() {
   const { signOut } = useSupabaseAuth();
@@ -63,7 +71,6 @@ export function ProfilePage() {
     appearanceMode,
     appBackgroundColor,
     resolvedAppBackgroundColor,
-    appBackgroundForeground,
     darkBackgroundStyle,
     customColor,
     isHomeCardFilled,
@@ -276,8 +283,13 @@ export function ProfilePage() {
   const age = profileAge(user?.birthdate);
   const appearanceLabel = appearanceMode === 'system' ? 'Sistema' : appearanceMode === 'dark' ? 'Escuro' : 'Claro';
   const accentLabel = presetId === 'custom' ? 'Personalizada' : presets.find((preset) => preset.id === presetId)?.label ?? 'Vinho';
-  const relationship = getRelationshipDetails(room?.relationship_start_date);
-  const partnerAge = profileAge(partner?.birthdate);
+  const accentColorOptions = useMemo(() => presets.map((preset) => ({
+    value: preset.id,
+    label: preset.label,
+    color: preset.colors.primary
+  })), [presets]);
+  const appBackgroundUsesCustom = !APP_BACKGROUND_COLOR_OPTIONS.some((option) => option.value === appBackgroundColor.toUpperCase());
+  const profileCardUsesCustom = !LOVE_COLOR_PRESETS.some((option) => option.value === profileCardColor.toUpperCase());
 
   const toggleSection = (section: 'personal' | 'relationship' | 'couple' | 'appearance') => {
     setExpandedSection((current) => current === section ? null : section);
@@ -321,34 +333,6 @@ export function ProfilePage() {
               setExpandedSection('personal');
             }}
           >Editar</button>
-        </section>
-        <section className="couple-summary-card" aria-labelledby="couple-summary-title">
-          <div className="couple-summary-card__hearts" aria-hidden="true">
-            <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
-          </div>
-          <span className="eyebrow">CASAL</span>
-          <div className="couple-summary-card__avatars">
-            <div className="couple-summary-card__person couple-summary-card__person--self">
-              {age !== null ? <span>{age} {age === 1 ? 'ano' : 'anos'}</span> : null}
-              <button type="button" onClick={() => setProfileSheetTarget('self')} aria-label={`Abrir perfil de ${user?.username ?? 'você'}`}>
-                <Avatar src={user?.photo_url} name={user?.username} size="lg" />
-              </button>
-            </div>
-            <span aria-hidden="true"><Heart size={17} fill="currentColor" /></span>
-            <div className="couple-summary-card__person couple-summary-card__person--partner">
-              <button type="button" onClick={() => setProfileSheetTarget('partner')} aria-label={`Abrir perfil de ${partner?.username ?? 'seu amor'}`} disabled={!partner}>
-                <Avatar src={partner?.photo_url} name={partner?.username} size="lg" />
-              </button>
-              {partnerAge !== null ? <span>{partnerAge} {partnerAge === 1 ? 'ano' : 'anos'}</span> : null}
-            </div>
-          </div>
-          <h2 id="couple-summary-title">{user?.username ?? 'Você'} &amp; {partner?.username ?? 'seu amor'}</h2>
-          {relationship ? (
-            <div className="couple-summary-card__relationship">
-              <strong>{relationship.isFuture ? `Começa em ${relationship.duration}` : `Juntos há ${relationship.duration}`}</strong>
-              <span>{relationship.isFuture ? 'A partir de' : 'Desde'} {relationship.formattedDate}</span>
-            </div>
-          ) : <p>A história de vocês, reunida em um só lugar.</p>}
         </section>
         {profileError && !isEditing ? <p className="form-error profile-page__error" role="alert">{profileError}</p> : null}
 
@@ -524,54 +508,33 @@ export function ProfilePage() {
 
           <div className="appearance-group">
             <p className="appearance-group__label">COR PRINCIPAL</p>
-            <div className="accent-picker" role="radiogroup" aria-label="Cor principal">
-              {presets.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={presetId === preset.id}
-                  className={presetId === preset.id ? 'is-selected' : ''}
-                  onClick={() => setPreset(preset.id)}
-                >
-                  <span style={{ backgroundColor: preset.colors.primary }}><Check /></span>
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-            <label className={presetId === 'custom' ? 'custom-color is-selected' : 'custom-color'}>
-              <span className="custom-color__swatch" style={{ backgroundColor: accent.primary, color: accent.onPrimary }}>
-                {presetId === 'custom' ? <Check /> : null}
-              </span>
-              <span><strong>Cor personalizada</strong><small>Escolha uma cor; o contraste é ajustado automaticamente.</small></span>
-              <input type="color" value={customColor} onChange={(event) => setCustomColor(event.target.value)} aria-label="Escolher cor principal personalizada" />
-            </label>
+            <LoveColorPicker
+              label="Cor principal"
+              value={presetId}
+              previewColor={accent.primary}
+              options={accentColorOptions}
+              customColor={customColor}
+              customSelected={presetId === 'custom'}
+              onSelect={(value) => {
+                const preset = presets.find((option) => option.id === value);
+                if (preset) setPreset(preset.id);
+              }}
+              onCustomColorChange={setCustomColor}
+            />
           </div>
 
           <div className="appearance-group">
             <p className="appearance-group__label">COR DE FUNDO DO APP</p>
-            <div className="app-background-color-control">
-              <button
-                type="button"
-                className={appBackgroundColor === '#FFFFFF' ? 'is-selected' : ''}
-                aria-pressed={appBackgroundColor === '#FFFFFF'}
-                onClick={() => setAppBackgroundColor('#FFFFFF')}
-              >Padrão</button>
-              <label>
-                <span
-                  className="app-background-color-control__swatch"
-                  style={{ backgroundColor: resolvedAppBackgroundColor, color: appBackgroundForeground }}
-                  aria-hidden="true"
-                ><Check /></span>
-                <span><strong>Personalizada</strong><small>Escolha qualquer cor para o fundo das páginas.</small></span>
-                <input
-                  type="color"
-                  value={resolvedAppBackgroundColor}
-                  onChange={(event) => setAppBackgroundColor(event.target.value)}
-                  aria-label="Escolher cor de fundo do app"
-                />
-              </label>
-            </div>
+            <LoveColorPicker
+              label="Cor de fundo do app"
+              value={appBackgroundColor}
+              previewColor={resolvedAppBackgroundColor}
+              options={APP_BACKGROUND_COLOR_OPTIONS}
+              customColor={resolvedAppBackgroundColor}
+              customSelected={appBackgroundUsesCustom}
+              onSelect={(value) => { if (value) setAppBackgroundColor(value); }}
+              onCustomColorChange={setAppBackgroundColor}
+            />
           </div>
 
           <div className="appearance-group">
@@ -625,10 +588,16 @@ export function ProfilePage() {
                 </button>
               ))}
             </fieldset>
-            <label className="profile-card-color-field">
-              <span><strong>Cor do card</strong><small>Base do gradiente personalizado</small></span>
-              <input type="color" value={profileCardColor} onChange={(event) => setProfileCardColor(event.target.value)} />
-            </label>
+            <LoveColorPicker
+              label="Cor do card"
+              value={profileCardColor}
+              previewColor={profileCardColor}
+              options={LOVE_COLOR_PRESETS}
+              customColor={profileCardColor}
+              customSelected={profileCardUsesCustom}
+              onSelect={(value) => { if (value) setProfileCardColor(value); }}
+              onCustomColorChange={setProfileCardColor}
+            />
             <Button type="submit" variant="secondary" isLoading={isSavingProfileCard}>Salvar meu card</Button>
           </form>
             </div>

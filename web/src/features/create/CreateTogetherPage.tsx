@@ -1,4 +1,4 @@
-import { CalendarPlus, Heart, ImagePlus, NotebookPen } from 'lucide-react';
+import { CalendarPlus, Camera, Heart, ImagePlus, NotebookPen, Send } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -33,6 +33,20 @@ const cards = [
   }
 ] as const;
 
+function CreateActionsIllustration() {
+  return (
+    <div className="create-actions-illustration" aria-hidden="true">
+      <span className="create-actions-illustration__photo"><ImagePlus /></span>
+      <span className="create-actions-illustration__phone">
+        <i />
+        <span><Camera /><Heart fill="currentColor" /></span>
+      </span>
+      <span className="create-actions-illustration__send"><Send fill="currentColor" /></span>
+      <span className="create-actions-illustration__trail"><i /><i /><i /></span>
+    </div>
+  );
+}
+
 export function CreateTogetherPage() {
   const navigate = useNavigate();
   const { room, userId } = useSessionBootstrap();
@@ -49,23 +63,26 @@ export function CreateTogetherPage() {
           action={<span className="page-header-heart" aria-hidden="true"><Heart fill="currentColor" /></span>}
         />
 
-        <div className="create-card-list">
-          {cards.map(({ title, description, icon: Icon, to, accent }) => (
-            <TapCard key={title} className={`create-action-card create-action-card--${accent}`}>
-              {to ? (
-                <Link to={to}>
-                  <span className="create-action-card__icon"><Icon /></span>
-                  <span><strong>{title}</strong><small>{description}</small></span>
-                </Link>
-              ) : (
-                <button type="button" onClick={() => setIsComposerOpen(true)}>
-                  <span className="create-action-card__icon"><Icon /></span>
-                  <span><strong>{title}</strong><small>{description}</small></span>
-                </button>
-              )}
-            </TapCard>
-          ))}
-        </div>
+        <section className="create-actions-block" aria-label="Ações rápidas">
+          <CreateActionsIllustration />
+          <div className="create-card-list">
+            {cards.map(({ title, description, icon: Icon, to, accent }) => (
+              <TapCard key={title} className={`create-action-card create-action-card--${accent}`}>
+                {to ? (
+                  <Link to={to}>
+                    <span className="create-action-card__icon"><Icon /></span>
+                    <span><strong>{title}</strong><small>{description}</small></span>
+                  </Link>
+                ) : (
+                  <button type="button" onClick={() => setIsComposerOpen(true)}>
+                    <span className="create-action-card__icon"><Icon /></span>
+                    <span><strong>{title}</strong><small>{description}</small></span>
+                  </button>
+                )}
+              </TapCard>
+            ))}
+          </div>
+        </section>
 
         <EventComposerModal
           isOpen={isComposerOpen}

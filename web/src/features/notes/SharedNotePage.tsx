@@ -3,6 +3,7 @@ import { type CSSProperties, type FormEvent, useCallback, useEffect, useState } 
 
 import { Button } from '../../components/common/Button';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
+import { LOVE_COLOR_PRESETS, LoveColorPicker, type LoveColorOption } from '../../components/common/LoveColorPicker';
 import { ErrorState } from '../../components/common/PageStatus';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTransition } from '../../components/motion/LoveMotion';
@@ -16,6 +17,15 @@ import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 const TITLE_LIMIT = 120;
 const DESCRIPTION_LIMIT = 500;
 const DEFAULT_NOTE_BACKGROUND = '#F6E9EE';
+const NOTE_COLOR_OPTIONS: readonly LoveColorOption[] = [
+  { value: null, label: 'Padrão', color: DEFAULT_NOTE_BACKGROUND },
+  ...LOVE_COLOR_PRESETS
+];
+const NOTE_TEXT_COLOR_OPTIONS: readonly LoveColorOption<'white' | 'black'>[] = [
+  { value: null, label: 'Automática', color: 'var(--text-strong)' },
+  { value: 'white', label: 'Branco', color: '#FFFFFF' },
+  { value: 'black', label: 'Preto', color: '#111111' }
+];
 
 function noteCardStyle(backgroundColor: string | null, textColor: 'white' | 'black' | null): CSSProperties | undefined {
   if (!backgroundColor && !textColor) return undefined;
@@ -42,6 +52,7 @@ export function SharedNotePage() {
     || description !== (note?.description ?? '')
     || backgroundColor !== (note?.card_background_color ?? null)
     || textColor !== (note?.card_text_color ?? null);
+  const backgroundUsesCustom = Boolean(backgroundColor && !LOVE_COLOR_PRESETS.some((option) => option.value === backgroundColor.toUpperCase()));
 
   const load = useCallback(async (preserveDraft = false, force = false) => {
     if (!room?.room_id || !userId) return;
@@ -150,25 +161,27 @@ export function SharedNotePage() {
             </div>
             <section className="note-appearance-controls" aria-labelledby="note-appearance-title">
               <h3 id="note-appearance-title" className="note-appearance-controls__title">Aparência do cartão</h3>
-              <label className="note-color-picker">
-                <span>Cor de fundo</span>
-                <span style={{ '--note-picker-color': backgroundColor ?? DEFAULT_NOTE_BACKGROUND } as CSSProperties}>
-                  <input
-                    type="color"
-                    value={backgroundColor ?? DEFAULT_NOTE_BACKGROUND}
-                    onChange={(event) => setBackgroundColor(event.target.value.toUpperCase())}
-                    aria-label="Escolher qualquer cor de fundo para o recado"
-                  />
-                  <strong>{backgroundColor ?? 'Padrão atual'}</strong>
-                </span>
-              </label>
-              <div className="note-text-color" role="group" aria-label="Cor do texto do recado">
-                <span>Cor do texto</span>
-                <div>
-                  <button type="button" className={textColor === 'white' ? 'is-selected' : ''} aria-pressed={textColor === 'white'} onClick={() => setTextColor('white')}>Branco</button>
-                  <button type="button" className={textColor === 'black' ? 'is-selected' : ''} aria-pressed={textColor === 'black'} onClick={() => setTextColor('black')}>Preto</button>
-                </div>
-              </div>
+              <LoveColorPicker
+                label="Cor de fundo"
+                value={backgroundColor}
+                previewColor={backgroundColor ?? DEFAULT_NOTE_BACKGROUND}
+                options={NOTE_COLOR_OPTIONS}
+                customColor={backgroundColor ?? DEFAULT_NOTE_BACKGROUND}
+                customSelected={backgroundUsesCustom}
+                onSelect={setBackgroundColor}
+                onCustomColorChange={setBackgroundColor}
+              />
+              <LoveColorPicker
+                label="Cor do texto"
+                value={textColor}
+                previewColor={textColor === 'white' ? '#FFFFFF' : textColor === 'black' ? '#111111' : 'var(--text-strong)'}
+                options={NOTE_TEXT_COLOR_OPTIONS}
+                customColor={textColor === 'white' ? '#FFFFFF' : '#111111'}
+                customSelected={false}
+                onSelect={setTextColor}
+                onCustomColorChange={() => undefined}
+                allowCustom={false}
+              />
               {backgroundColor || textColor ? <button className="note-appearance-reset" type="button" onClick={() => { setBackgroundColor(null); setTextColor(null); }}>Usar aparência padrão</button> : null}
             </section>
             <p className="form-hint">Ao salvar, este texto substitui o recado atual para os dois.</p>

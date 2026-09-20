@@ -51,6 +51,63 @@ const layoutLabels: Record<MemoryLayout, string> = {
   mosaic: 'Mosaico'
 };
 
+// Reuse persisted layout values to remember the featured position without adding
+// a database field. The renderer only gives these values this meaning at count 5.
+const fivePhotoFeaturedLayouts: MemoryLayout[] = ['mosaic', 'feature', 'hero-pair', 'balanced', 'stacked'];
+
+export function fivePhotoFeaturedIndex(layout: MemoryLayout, count: number) {
+  if (count !== 5) return null;
+  const index = fivePhotoFeaturedLayouts.indexOf(layout);
+  return index >= 0 ? index : null;
+}
+
+export function fivePhotoFeaturedLayout(index: number): MemoryLayout {
+  return fivePhotoFeaturedLayouts[Math.max(0, Math.min(index, fivePhotoFeaturedLayouts.length - 1))] ?? 'mosaic';
+}
+
+export function isMemoryLayoutCompatible(layout: MemoryLayout, count: number) {
+  if (count <= 1) return layout === 'single';
+  if (count === 2) return ['split', 'stacked', 'feature'].includes(layout);
+  if (count === 3) return ['hero-pair', 'balanced'].includes(layout);
+  if (count === 4) return layout === 'grid';
+  if (count === 5) return layout === 'grid' || fivePhotoFeaturedIndex(layout, count) !== null;
+  return ['mosaic', 'grid'].includes(layout);
+}
+
+export function memoryMediaCellAspectRatio(
+  layout: MemoryLayout,
+  count: number,
+  index: number,
+  outputRatio: MemoryAspectRatio
+) {
+  const ratio = memoryAspectRatioValue[outputRatio];
+  if (count <= 1) return ratio;
+  if (count === 2) {
+    if (layout === 'stacked') return ratio * 2;
+    if (layout === 'feature') return ratio * (index === 0 ? 1.55 / 2.55 : 1 / 2.55);
+    return ratio / 2;
+  }
+  if (count === 3) {
+    if (layout === 'hero-pair') return ratio * (index === 0 ? 1.4 / 2.4 : 2 / 2.4);
+    return ratio * (index === 2 ? 2 : 1);
+  }
+  if (count === 5) {
+    const featuredIndex = fivePhotoFeaturedIndex(layout, count);
+    if (featuredIndex !== null) return ratio * (index === featuredIndex ? 0.75 : 1.5);
+  }
+  if (layout === 'grid') {
+    const rows = Math.ceil(count / 2);
+    return ratio * rows * (count % 2 === 1 && index === count - 1 ? 1 : 0.5);
+  }
+  if (layout === 'mosaic') {
+    const rows = Math.ceil((count + 3) / 3);
+    if ([7, 10].includes(count) && index === count - 1) return ratio * rows;
+    if (count === 8 && index === count - 1) return ratio * rows * (2 / 3);
+    return ratio * (rows / 3);
+  }
+  return ratio;
+}
+
 export function compatibleMemoryLayouts(count: number) {
   const layouts: MemoryLayout[] = count <= 1
     ? ['single']

@@ -446,12 +446,21 @@
 }
 .page-header > div > .eyebrow { color: color-mix(in srgb, var(--app-background-foreground) 68%, transparent); }
 
+.modal-backdrop--light-blur {
+  z-index: 1350;
+  background: color-mix(in srgb, var(--backdrop) 82%, transparent);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
 .modal-backdrop--strong-blur {
   z-index: 1450;
   background: color-mix(in srgb, var(--backdrop) 84%, rgba(10, 7, 9, 0.48));
   backdrop-filter: blur(18px) saturate(0.78);
   -webkit-backdrop-filter: blur(18px) saturate(0.78);
 }
+
+.love-color-editor-backdrop { z-index: 1850; }
 
 .modal-card {
   position: relative;
@@ -494,6 +503,60 @@
 .app-tab-swipe__handoff.is-revealing { opacity: 0; }
 .page-transition { width: 100%; }
 .app-page { width: 100%; }
+
+.love-color-picker { position: relative; z-index: 0; display: grid; width: 100%; max-width: 100%; min-width: 0; grid-column: 1 / -1; justify-self: stretch; }
+.love-color-picker.is-open { z-index: 4; }
+.love-color-picker__trigger { display: grid; width: 100%; min-height: 58px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 8px 11px; color: var(--text); background: var(--surface-muted); border: 1px solid var(--border-soft); border-radius: 15px; cursor: pointer; text-align: left; transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease; }
+.love-color-picker.is-open .love-color-picker__trigger { background: var(--surface-glass-strong); border-color: color-mix(in srgb, var(--color-primary) 36%, var(--border)); box-shadow: 0 5px 16px color-mix(in srgb, var(--color-primary) 9%, transparent); }
+.love-color-picker__trigger:disabled { cursor: default; opacity: 0.6; }
+.love-color-picker__preview,
+.love-color-picker__custom-preview { display: grid; width: 34px; height: 34px; flex: 0 0 auto; color: #fff; background: var(--love-color-preview); border: 3px solid var(--avatar-border); border-radius: 11px; box-shadow: 0 0 0 1px var(--border); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.36); place-items: center; }
+.love-color-picker__trigger > span:nth-child(2),
+.love-color-picker__custom > span:nth-child(2) { display: grid; min-width: 0; gap: 2px; }
+.love-color-picker__trigger strong,
+.love-color-picker__custom strong { color: var(--text-strong); font-size: 0.67rem; }
+.love-color-picker__trigger small,
+.love-color-picker__custom small { overflow: hidden; color: var(--text-muted); font-size: 0.55rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.love-color-picker__trigger > svg { color: var(--text-muted); transition: transform 170ms ease, color 170ms ease; }
+.love-color-picker.is-open .love-color-picker__trigger > svg { color: var(--color-primary); transform: rotate(180deg); }
+.love-color-picker__panel-shell { display: grid; min-width: 0; grid-template-rows: 0fr; opacity: 0; transform: translate3d(0, -4px, 0); transition: grid-template-rows 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+.love-color-picker.is-open .love-color-picker__panel-shell { grid-template-rows: 1fr; opacity: 1; transform: translate3d(0, 0, 0); }
+.love-color-picker__panel { min-height: 0; overflow: hidden; }
+.love-color-picker__panel::before { display: block; height: 7px; content: ''; }
+.love-color-picker__panel { padding-inline: 1px; }
+.love-color-picker__options { display: grid; grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); gap: 6px; padding: 9px; background: var(--surface-translucent-soft); border: 1px solid var(--border-soft); border-radius: 14px 14px 0 0; }
+.love-color-picker__options.is-complete { border-radius: 14px; }
+.love-color-picker__options button { display: grid; min-width: 0; min-height: 54px; justify-items: center; gap: 5px; padding: 6px 3px; color: var(--text-muted); background: var(--surface-muted); border: 1px solid transparent; border-radius: 11px; cursor: pointer; transition: transform 130ms ease, background-color 130ms ease, border-color 130ms ease; }
+.love-color-picker__options button:active { transform: scale(0.96); }
+.love-color-picker__options button.is-selected { color: var(--text-strong); background: var(--surface-strong); border-color: color-mix(in srgb, var(--color-primary) 38%, var(--border)); }
+.love-color-picker__options button > span { display: grid; width: 27px; height: 27px; color: #fff; background: var(--love-color-preview); border: 2px solid var(--avatar-border); border-radius: 9px; box-shadow: 0 0 0 1px var(--border-soft); place-items: center; }
+.love-color-picker__options button.is-selected > span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in srgb, var(--color-primary) 46%, transparent); }
+.love-color-picker__options button small { overflow: hidden; max-width: 100%; font-size: 0.5rem; text-overflow: ellipsis; white-space: nowrap; }
+.love-color-picker__custom { display: grid; min-height: 52px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px; padding: 7px 9px; color: var(--text); background: var(--surface-muted); border: 1px solid var(--border-soft); border-top: 0; border-radius: 0 0 14px 14px; cursor: pointer; }
+.love-color-picker__custom.is-selected { background: color-mix(in srgb, var(--color-primary-soft) 44%, var(--surface)); border-color: color-mix(in srgb, var(--color-primary) 34%, var(--border)); }
+.love-color-picker__custom-preview { width: 31px; height: 31px; border-radius: 10px; }
+.love-color-picker__custom-action { padding: 5px 8px; color: var(--color-primary); background: var(--color-primary-soft); border-radius: 8px; font-size: 0.54rem; font-weight: 700; }
+.love-color-picker.is-compact .love-color-picker__trigger { min-height: 44px; gap: 8px; padding: 5px 8px; border-radius: 12px; }
+.love-color-picker.is-compact .love-color-picker__preview { width: 29px; height: 29px; border-radius: 9px; }
+.love-color-picker.is-compact .love-color-picker__trigger strong { font-size: 0.58rem; }
+.love-color-picker.is-compact .love-color-picker__trigger small { font-size: 0.48rem; }
+.love-color-picker.is-compact .love-color-picker__options { grid-template-columns: repeat(3, minmax(48px, 1fr)); }
+.love-color-editor { display: grid; gap: 14px; }
+.love-color-editor__saturation { position: relative; height: clamp(168px, 36vh, 220px); overflow: hidden; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(var(--love-color-hue) 100% 50%); border: 1px solid var(--border-soft); border-radius: 17px; box-shadow: inset 0 0 0 1px color-mix(in srgb, white 10%, transparent); cursor: crosshair; touch-action: none; }
+.love-color-editor__saturation > span { position: absolute; top: var(--love-color-brightness); left: var(--love-color-saturation); width: 18px; height: 18px; background: var(--love-color-preview); border: 3px solid white; border-radius: 50%; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.42); pointer-events: none; transform: translate(-50%, -50%); }
+.love-color-editor__hue { position: relative; height: 22px; background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); border: 2px solid var(--surface); border-radius: 999px; box-shadow: 0 0 0 1px var(--border); cursor: ew-resize; touch-action: none; }
+.love-color-editor__hue > span { position: absolute; top: 50%; left: var(--love-color-hue-position); width: 18px; height: 28px; background: hsl(var(--love-color-hue) 100% 50%); border: 3px solid white; border-radius: 9px; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.38); pointer-events: none; transform: translate(-50%, -50%); }
+.love-color-editor__values { display: grid; grid-template-columns: 42px repeat(3, minmax(0, 1fr)); gap: 7px; }
+.love-color-editor__selected { display: block; min-height: 48px; background: var(--love-color-preview); border: 3px solid var(--avatar-border); border-radius: 13px; box-shadow: 0 0 0 1px var(--border); }
+.love-color-editor__values label,
+.love-color-editor__hex { display: grid; min-width: 0; gap: 4px; }
+.love-color-editor__values label > span,
+.love-color-editor__hex > span { color: var(--text-muted); font-size: 0.54rem; font-weight: 700; }
+.love-color-editor__values input,
+.love-color-editor__hex input { width: 100%; min-width: 0; height: 48px; padding: 0 8px; color: var(--text-strong); background: var(--surface-muted); border: 1px solid var(--border-soft); border-radius: 11px; font-size: 0.7rem; font-weight: 650; text-align: center; }
+.love-color-editor__hex { grid-template-columns: 34px minmax(0, 1fr); align-items: center; }
+.love-color-editor__hex > span { text-align: center; }
+.love-color-editor__hex input { text-transform: uppercase; }
 
 .skip-link {
   position: fixed;
@@ -795,6 +858,10 @@
 @keyframes memory-paper-plane { 0%, 18%, 100% { opacity: 0; transform: translate3d(-8px, 8px, 0) rotate(-13deg); } 38%, 68% { opacity: 0.5; } 78% { opacity: 0; transform: translate3d(34px, -28px, 0) rotate(-7deg); } }
 
 @media (prefers-reduced-motion: reduce) {
+  .love-color-picker__trigger,
+  .love-color-picker__trigger > svg,
+  .love-color-picker__panel-shell,
+  .love-color-picker__options button { transition: none; }
   .app-tab-swipe__stage.is-settling { transition: none; }
   .app-tab-swipe__handoff { transition: none; }
   .photo-viewer__stage.is-settling { transition: none; }
@@ -874,6 +941,7 @@
 @supports not (backdrop-filter: blur(1px)) {
   .bottom-navigation { background: var(--surface-strong); }
   .modal-card { background: var(--surface-strong); }
+  .modal-backdrop--light-blur { background: color-mix(in srgb, var(--backdrop) 90%, rgba(8, 6, 7, 0.3)); }
   .modal-backdrop--strong-blur { background: rgba(8, 6, 7, 0.88); }
   .network-status { background: var(--overlay-surface); }
   .photo-viewer__toolbar,

@@ -5,6 +5,8 @@ import type { CouplePost, MonthlyGoal } from '../../types/domain';
 import { postMediaItems } from '../../utils/memoryDisplay';
 
 export type MemoryShareFormat = '9:16' | '4:3' | '3:4' | '1:1';
+export const MEMORY_SHARE_IMAGE_MIME = 'image/png';
+export const MEMORY_SHARE_IMAGE_EXTENSION = 'png';
 export type MemoryShareBackground = 'solid' | 'gradient' | 'photo';
 export type MemoryShareCardTheme = 'white' | 'black';
 export type MemoryShareGradient =
@@ -151,16 +153,39 @@ export function memoryShareFilename(source: MemoryShareSource, format: MemorySha
   return `memoria-love-jt-${date}-${format.replace(':', 'x')}.png`;
 }
 
+function pngFilename(filename: string) {
+  const basename = filename.trim().replace(/\.[a-z0-9]+$/i, '') || 'memoria-love-jt';
+  return `${basename}.${MEMORY_SHARE_IMAGE_EXTENSION}`;
+}
+
+export function createMemoryShareImageFile(blob: Blob, filename: string) {
+  if (!blob.size) {
+    throw reportMemoryShareExportFailure('file', new Error('O arquivo de imagem está vazio.'));
+  }
+  const imageBlob = blob.type === MEMORY_SHARE_IMAGE_MIME
+    ? blob
+    : new Blob([blob], { type: MEMORY_SHARE_IMAGE_MIME });
+  return new File([imageBlob], pngFilename(filename), {
+    type: MEMORY_SHARE_IMAGE_MIME,
+    lastModified: Date.now()
+  });
+}
+
 export function downloadMemoryShareBlob(blob: Blob, filename: string) {
-  if (!blob.size || blob.type !== 'image/png') {
+  if (!blob.size || blob.type !== MEMORY_SHARE_IMAGE_MIME) {
     throw reportMemoryShareExportFailure('download', new Error('O arquivo PNG está vazio ou possui um tipo inválido.'));
   }
+  const downloadName = pngFilename(filename);
+  const imageFile: Blob = typeof File === 'function'
+    ? createMemoryShareImageFile(blob, downloadName)
+    : blob;
   let objectUrl = '';
   const anchor = document.createElement('a');
   try {
-    objectUrl = URL.createObjectURL(blob);
+    objectUrl = URL.createObjectURL(imageFile);
     anchor.href = objectUrl;
-    anchor.download = filename;
+    anchor.download = downloadName;
+    anchor.type = MEMORY_SHARE_IMAGE_MIME;
     anchor.rel = 'noopener';
     document.body.appendChild(anchor);
     anchor.click();
@@ -168,7 +193,9 @@ export function downloadMemoryShareBlob(blob: Blob, filename: string) {
     throw reportMemoryShareExportFailure('download', reason);
   } finally {
     anchor.remove();
-    if (objectUrl) window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1200);
+    // WebKit may consume the Blob URL after the synthetic click has returned.
+    // Keep it alive briefly, then always release it.
+    if (objectUrl) window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
   }
 }
 
@@ -315,7 +342,7 @@ function dataUrlToBlob(dataUrl: string) {
     throw new Error('O navegador não gerou um PNG válido.');
   }
   const bytes = Uint8Array.from(window.atob(encoded), (character) => character.charCodeAt(0));
-  return new Blob([bytes], { type: 'image/png' });
+  return new Blob([bytes], { type: MEMORY_SHARE_IMAGE_MIME });
 }
 
 async function canvasPngBlob(canvas: HTMLCanvasElement) {
@@ -323,26 +350,34 @@ async function canvasPngBlob(canvas: HTMLCanvasElement) {
   if (typeof canvas.toBlob === 'function') {
     blob = await new Promise<Blob | null>((resolve, reject) => {
       try {
-        canvas.toBlob(resolve, 'image/png');
+        canvas.toBlob(resolve, MEMORY_SHARE_IMAGE_MIME);
       } catch (error) {
         reject(error);
       }
     });
   }
-  if (!blob) blob = dataUrlToBlob(canvas.toDataURL('image/png'));
+  if (!blob) blob = dataUrlToBlob(canvas.toDataURL(MEMORY_SHARE_IMAGE_MIME));
   if (!blob.size) throw new Error('O navegador retornou um PNG vazio.');
-  const signature = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
-  const isPng = signature.length === 8
-    && signature[0] === 0x89
-    && signature[1] === 0x50
-    && signature[2] === 0x4e
-    && signature[3] === 0x47
-    && signature[4] === 0x0d
-    && signature[5] === 0x0a
-    && signature[6] === 0x1a
-    && signature[7] === 0x0a;
+  const header = new Uint8Array(await blob.slice(0, 24).arrayBuffer());
+  const isPng = header.length === 24
+    && header[0] === 0x89
+    && header[1] === 0x50
+    && header[2] === 0x4e
+    && header[3] === 0x47
+    && header[4] === 0x0d
+    && header[5] === 0x0a
+    && header[6] === 0x1a
+    && header[7] === 0x0a;
   if (!isPng) throw new Error('O navegador retornou um arquivo PNG inválido.');
-  return blob.type === 'image/png' ? blob : new Blob([blob], { type: 'image/png' });
+  const dimensions = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  const encodedWidth = dimensions.getUint32(16);
+  const encodedHeight = dimensions.getUint32(20);
+  if (encodedWidth !== canvas.width || encodedHeight !== canvas.height) {
+    throw new Error('O navegador gerou a imagem com dimensões incorretas.');
+  }
+  return blob.type === MEMORY_SHARE_IMAGE_MIME
+    ? blob
+    : new Blob([blob], { type: MEMORY_SHARE_IMAGE_MIME });
 }
 
 export async function renderMemoryShareElement(

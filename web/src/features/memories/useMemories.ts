@@ -208,8 +208,7 @@ export function useMemories() {
 
   const updateMonthlyGoalPhotos = useCallback(async (goalId: string, photos: Array<{
     id?: string;
-    media_url?: string;
-    cloudinary_public_id?: string;
+    media_asset_id?: string;
   }>) => {
     if (!room?.room_id) throw new Error('Sala do casal indisponível.');
     const saved = await monthlyGoals.updatePhotos(room.room_id, goalId, photos);

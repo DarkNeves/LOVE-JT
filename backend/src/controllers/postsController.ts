@@ -13,7 +13,8 @@ function layoutMatchesPhotoCount(layout: typeof memoryLayouts[number], count: nu
   if (count === 2) return ["split", "stacked", "feature"].includes(layout);
   if (count === 3) return ["hero-pair", "balanced"].includes(layout);
   if (count === 4) return layout === "grid";
-  return count >= 5 && ["mosaic", "grid"].includes(layout);
+  if (count === 5) return ["mosaic", "feature", "hero-pair", "balanced", "stacked", "grid"].includes(layout);
+  return count > 5 && ["mosaic", "grid"].includes(layout);
 }
 
 function isValidDateOnly(value: string) {

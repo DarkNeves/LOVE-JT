@@ -13,12 +13,12 @@ import { formatEventDate } from '../../utils/date';
 import { memoryFramingStyle } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { HomeSection } from './HomeSection';
-import { RelationshipCard } from './RelationshipCard';
+import { RelationshipCardsCarousel } from './RelationshipCardsCarousel';
 import { useHomeData } from './useHomeData';
 
 function SectionAction({ to, label }: { to: string; label: string }) {
   return (
-    <Link className="icon-button icon-button--soft" to={to} aria-label={label}>
+    <Link className="icon-button icon-button--soft home-section__add-action" to={to} aria-label={label}>
       <Plus size={18} />
     </Link>
   );
@@ -237,7 +237,11 @@ export function HomePage() {
           </button>
         </header>
 
-        <RelationshipCard relationshipStartDate={room?.relationship_start_date} />
+        <RelationshipCardsCarousel
+          user={user}
+          partner={partner}
+          relationshipStartDate={room?.relationship_start_date}
+        />
 
         <div className="home-grid">
           {data.sectionOrder.map((section) => sections[section])}

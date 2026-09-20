@@ -209,7 +209,7 @@ export function MonthlyGoalPage() {
   const selectionRunRef = useRef(0);
   const selectionWaitResolveRef = useRef<(() => void) | null>(null);
   const completionSubmitRef = useRef(false);
-  const uploadedPhotosRef = useRef(new Map<string, { url: string; publicId: string | null }>());
+  const uploadedPhotosRef = useRef(new Map<string, { assetId: string }>());
   const [goal, setGoal] = useState<MonthlyGoal | null>(() => cachedGoal.hit ? cachedGoal.value : null);
   const [history, setHistory] = useState<MonthlyGoal[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => cachedGoal.hit ? 'ready' : 'loading');
@@ -429,7 +429,7 @@ export function MonthlyGoalPage() {
       for (const photo of photos) {
         let stored = uploadedPhotosRef.current.get(photo.id);
         if (!stored) {
-          stored = await cloudinary.uploadMemoryImage(photo.file);
+          stored = await cloudinary.uploadMemoryImage(photo.file, room.room_id);
           uploadedPhotosRef.current.set(photo.id, stored);
         }
         uploaded.push(stored);
@@ -437,7 +437,7 @@ export function MonthlyGoalPage() {
       const completed = await monthlyGoals.complete(room.room_id, {
         completion_date: completionDate,
         caption: null,
-        photos: uploaded.map((photo) => ({ media_url: photo.url, cloudinary_public_id: photo.publicId }))
+        photos: uploaded.map((photo) => ({ media_asset_id: photo.assetId }))
       });
       setGoal(completed);
       writeSessionData(monthlyGoalCacheKey, completed);

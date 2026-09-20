@@ -105,6 +105,7 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
   const [deletionOpen, setDeletionOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const photoCount = postMediaItems(post).length;
   return (
     <TapCard className="memory-card">
       <MemoryCardVisual
@@ -142,12 +143,12 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
               onClick={() => {
                 setIsDownloading(true);
                 setDownloadError(null);
-                void downloadMemoryImage(post, post.media_url).then(() => setMenuOpen(false)).catch(() => {
-                  setDownloadError('Não foi possível baixar a imagem. Tente novamente.');
+                void downloadMemoryImages(post, post.media_url).then(() => setMenuOpen(false)).catch(() => {
+                  setDownloadError('Não foi possível baixar todas as fotos. Tente novamente.');
                 }).finally(() => setIsDownloading(false));
               }}
             >
-              <span><Download size={19} /></span><div><strong>{isDownloading ? 'Baixando…' : 'Baixar'}</strong><small>Imagem em boa qualidade</small></div>
+              <span><Download size={19} /></span><div><strong>{isDownloading ? 'Baixando…' : 'Baixar'}</strong><small>{photoCount > 1 ? `Todas as ${photoCount} fotos em boa qualidade` : 'Imagem em boa qualidade'}</small></div>
             </button>
             <button className="is-destructive" type="button" onClick={() => { setMenuOpen(false); setDeletionOpen(true); }}>
               <span><Trash2 size={19} /></span><div><strong>Apagar</strong><small>Solicita a aprovação do seu amor</small></div>
@@ -288,16 +289,16 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, onOpen, onShare, onEditPho
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
+  const photoCount = goal.completion_photos.length;
   const download = async () => {
-    const photo = goal.completion_photos[0];
-    if (!photo) return;
+    if (!photoCount) return;
     setIsWorking(true);
     setMenuError(null);
     try {
-      await downloadImage(photo.media_url, goal.completion_date ?? goal.completed_at ?? goal.created_at, 'conquista');
+      await downloadGoalImages(goal);
       setMenuOpen(false);
     } catch {
-      setMenuError('Não foi possível baixar a imagem. Tente novamente.');
+      setMenuError(photoCount > 1 ? 'Não foi possível baixar todas as fotos. Tente novamente.' : 'Não foi possível baixar a imagem. Tente novamente.');
     } finally {
       setIsWorking(false);
     }
@@ -347,7 +348,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, onOpen, onShare, onEditPho
           ) : (
             <div className="memory-options-sheet__actions">
               <button type="button" disabled={isWorking} onClick={() => void download()}>
-                <span><Download size={19} /></span><div><strong>{isWorking ? 'Baixando…' : 'Baixar'}</strong><small>Foto principal em boa qualidade</small></div>
+                <span><Download size={19} /></span><div><strong>{isWorking ? 'Baixando…' : 'Baixar'}</strong><small>{photoCount > 1 ? `Todas as ${photoCount} fotos em boa qualidade` : 'Foto principal em boa qualidade'}</small></div>
               </button>
               {goal.spun_by === currentUserId ? (
                 <button type="button" disabled={isWorking} onClick={() => { setMenuOpen(false); onEditPhotos(); }}>
@@ -366,23 +367,110 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, onOpen, onShare, onEditPho
 }
 
 async function downloadImage(imageUrl: string, dateValue: string, kind: 'memoria' | 'conquista' = 'memoria') {
+  const image = await prepareImageDownload(imageUrl, dateValue, kind);
+  triggerImageDownload(image);
+}
+
+interface PreparedImageDownload {
+  blob: Blob;
+  filename: string;
+  mime: string;
+}
+
+function downloadDate(value: string) {
+  const created = new Date(value);
+  return Number.isNaN(created.getTime()) ? 'foto' : created.toISOString().slice(0, 10);
+}
+
+async function prepareImageDownload(
+  imageUrl: string,
+  dateValue: string,
+  kind: 'memoria' | 'conquista',
+  position?: number
+): Promise<PreparedImageDownload> {
   const response = await fetch(imageUrl);
   if (!response.ok) throw new Error('download-failed');
   const blob = await response.blob();
+  if (!blob.size) throw new Error('empty-download');
+  const extension = downloadExtension(imageUrl, blob.type);
+  const mime = Object.entries(extensionByMime).find(([, value]) => value === extension)?.[0]
+    ?? (blob.type.startsWith('image/') ? blob.type : 'image/jpeg');
+  const suffix = position === undefined ? '' : `-${String(position + 1).padStart(2, '0')}`;
+  return {
+    blob: blob.type === mime ? blob : new Blob([blob], { type: mime }),
+    filename: `${kind}-love-jt-${downloadDate(dateValue)}${suffix}.${extension}`,
+    mime
+  };
+}
+
+function triggerImageDownload({ blob, filename, mime }: PreparedImageDownload) {
   const objectUrl = URL.createObjectURL(blob);
-  const created = new Date(dateValue);
-  const date = Number.isNaN(created.getTime()) ? 'foto' : created.toISOString().slice(0, 10);
   const anchor = document.createElement('a');
   anchor.href = objectUrl;
-  anchor.download = `${kind}-love-jt-${date}.${downloadExtension(imageUrl, blob.type)}`;
+  anchor.download = filename;
+  anchor.type = mime;
+  anchor.rel = 'noopener';
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
 }
 
-async function downloadMemoryImage(post: CouplePost, imageUrl: string) {
-  return downloadImage(imageUrl, post.created_at);
+function isIOSDevice() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+async function downloadMemoryImages(post: CouplePost, singleImageUrl: string) {
+  const media = postMediaItems(post);
+  return downloadImageCollection(
+    media.length > 1 ? media.map((item) => item.url) : [singleImageUrl],
+    post.created_at,
+    'memoria'
+  );
+}
+
+async function downloadGoalImages(goal: MonthlyGoal, fallbackImageUrl?: string) {
+  const imageUrls = goal.completion_photos.map((photo) => photo.media_url);
+  if (imageUrls.length === 0 && fallbackImageUrl) imageUrls.push(fallbackImageUrl);
+  return downloadImageCollection(
+    imageUrls,
+    goal.completion_date ?? goal.completed_at ?? goal.created_at,
+    'conquista'
+  );
+}
+
+async function downloadImageCollection(
+  imageUrls: string[],
+  dateValue: string,
+  kind: 'memoria' | 'conquista'
+) {
+  if (imageUrls.length === 0) return;
+  if (imageUrls.length === 1) return downloadImage(imageUrls[0], dateValue, kind);
+
+  const images = await Promise.all(imageUrls.map((imageUrl, index) => (
+    prepareImageDownload(imageUrl, dateValue, kind, index)
+  )));
+
+  if (isIOSDevice() && typeof navigator.share === 'function' && typeof File === 'function') {
+    const files = images.map((image) => new File([image.blob], image.filename, {
+      type: image.mime,
+      lastModified: Date.now()
+    }));
+    try {
+      if (typeof navigator.canShare !== 'function' || navigator.canShare({ files })) {
+        await navigator.share({ files });
+        return;
+      }
+    } catch (reason) {
+      if (reason && typeof reason === 'object' && (reason as { name?: unknown }).name === 'AbortError') return;
+    }
+  }
+
+  for (const image of images) {
+    triggerImageDownload(image);
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 140));
+  }
 }
 
 function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onShare, onInteraction, onRequest, onRespond }: {
@@ -401,14 +489,15 @@ function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onS
   const interaction = post.interactions?.find((item) => item.user_id === currentUserId);
   const liked = interaction?.liked ?? false;
   const favorited = interaction?.favorited ?? false;
+  const photoCount = postMediaItems(post).length;
 
   const downloadOriginal = async () => {
     setIsDownloading(true);
     setDownloadError(null);
     try {
-      await downloadMemoryImage(post, imageUrl);
+      await downloadMemoryImages(post, imageUrl);
     } catch {
-      setDownloadError('Não foi possível baixar a imagem. Tente novamente.');
+      setDownloadError(photoCount > 1 ? 'Não foi possível baixar todas as fotos. Tente novamente.' : 'Não foi possível baixar a imagem. Tente novamente.');
     } finally {
       setIsDownloading(false);
     }
@@ -420,7 +509,7 @@ function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onS
         <button type="button" className={liked ? 'is-active' : ''} aria-label={liked ? 'Remover curtida' : 'Curtir'} title={liked ? 'Remover curtida' : 'Curtir'} aria-pressed={liked} onClick={() => onInteraction(!liked, favorited)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button>
         <button type="button" className={favorited ? 'is-active' : ''} aria-label={favorited ? 'Remover dos favoritos' : 'Favoritar'} title={favorited ? 'Remover dos favoritos' : 'Favoritar'} aria-pressed={favorited} onClick={() => onInteraction(liked, !favorited)}><Bookmark size={16} fill={favorited ? 'currentColor' : 'none'} /></button>
         <button type="button" aria-label="Compartilhar" title="Compartilhar" onClick={onShare}><Send size={16} strokeWidth={1.9} /></button>
-        <button type="button" aria-label={isDownloading ? 'Baixando imagem' : 'Baixar imagem'} title={isDownloading ? 'Baixando imagem' : 'Baixar imagem'} disabled={isDownloading} onClick={() => void downloadOriginal()}><Download size={16} /></button>
+        <button type="button" aria-label={isDownloading ? 'Baixando imagens' : photoCount > 1 ? 'Baixar todas as fotos' : 'Baixar imagem'} title={isDownloading ? 'Baixando imagens' : photoCount > 1 ? 'Baixar todas as fotos' : 'Baixar imagem'} disabled={isDownloading} onClick={() => void downloadOriginal()}><Download size={16} /></button>
         <button type="button" className="is-destructive" aria-label="Apagar memória" title="Apagar memória" onClick={() => setDeletionOpen(true)}><Trash2 size={16} /></button>
       </div>
       {deletionOpen || post.delete_request?.status === 'pending' ? (
@@ -453,14 +542,15 @@ function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onShare, onIn
   const interaction = goal.interactions?.find((item) => item.user_id === currentUserId);
   const liked = interaction?.liked ?? false;
   const favorited = interaction?.favorited ?? false;
+  const photoCount = goal.completion_photos.length;
 
   const download = async () => {
     setIsWorking(true);
     setError(null);
     try {
-      await downloadImage(imageUrl, goal.completion_date ?? goal.completed_at ?? goal.created_at, 'conquista');
+      await downloadGoalImages(goal, imageUrl);
     } catch {
-      setError('Não foi possível baixar a imagem. Tente novamente.');
+      setError(photoCount > 1 ? 'Não foi possível baixar todas as fotos. Tente novamente.' : 'Não foi possível baixar a imagem. Tente novamente.');
     } finally {
       setIsWorking(false);
     }
@@ -484,7 +574,7 @@ function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onShare, onIn
         <button type="button" className={liked ? 'is-active' : ''} aria-label={liked ? 'Remover curtida' : 'Curtir'} title={liked ? 'Remover curtida' : 'Curtir'} aria-pressed={liked} onClick={() => onInteraction(!liked, favorited)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button>
         <button type="button" className={favorited ? 'is-active' : ''} aria-label={favorited ? 'Remover dos favoritos' : 'Favoritar'} title={favorited ? 'Remover dos favoritos' : 'Favoritar'} aria-pressed={favorited} onClick={() => onInteraction(liked, !favorited)}><Bookmark size={16} fill={favorited ? 'currentColor' : 'none'} /></button>
         <button type="button" aria-label="Compartilhar" title="Compartilhar" onClick={onShare}><Send size={16} strokeWidth={1.9} /></button>
-        <button type="button" aria-label={isWorking ? 'Baixando imagem' : 'Baixar imagem'} title={isWorking ? 'Baixando imagem' : 'Baixar imagem'} disabled={isWorking} onClick={() => void download()}><Download size={16} /></button>
+        <button type="button" aria-label={isWorking ? 'Baixando imagens' : photoCount > 1 ? 'Baixar todas as fotos' : 'Baixar imagem'} title={isWorking ? 'Baixando imagens' : photoCount > 1 ? 'Baixar todas as fotos' : 'Baixar imagem'} disabled={isWorking} onClick={() => void download()}><Download size={16} /></button>
         <button type="button" className="is-destructive" aria-label="Apagar conquista" title="Apagar conquista" disabled={isWorking} onClick={() => { setError(null); setConfirming(true); }}><Trash2 size={16} /></button>
       </div>
       {confirming ? <div className="monthly-goal-viewer-delete"><span>{goal.spun_by === currentUserId ? 'Excluir esta conquista definitivamente?' : 'Somente quem girou esta roleta pode excluir a meta.'}</span><div><button type="button" disabled={isWorking} onClick={() => setConfirming(false)}>Cancelar</button><button type="button" className="is-destructive" disabled={isWorking || goal.spun_by !== currentUserId} onClick={() => void remove()}>Excluir</button></div></div> : null}
@@ -505,7 +595,26 @@ export function MemoriesPage() {
   const [profileSheetUser, setProfileSheetUser] = useState<AppUser | null>(null);
   const [sharePost, setSharePost] = useState<CouplePost | null>(null);
   const [shareGoal, setShareGoal] = useState<MonthlyGoal | null>(null);
+  const [isShareStudioOpen, setIsShareStudioOpen] = useState(false);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+
+  const openPostShareStudio = (post: CouplePost) => {
+    setShareGoal(null);
+    setSharePost(post);
+    setIsShareStudioOpen(true);
+  };
+
+  const openGoalShareStudio = (goal: MonthlyGoal) => {
+    setSharePost(null);
+    setShareGoal(goal);
+    setIsShareStudioOpen(true);
+  };
+
+  const clearShareStudio = () => {
+    setIsShareStudioOpen(false);
+    setSharePost(null);
+    setShareGoal(null);
+  };
 
   useEffect(() => {
     if (requestedId && memories.items.length) {
@@ -665,7 +774,7 @@ export function MemoriesPage() {
                       goal={entry.goal}
                       currentUserId={userId}
                       onOpen={(index) => setSelectedPhotoId(entry.goal.completion_photos[index]?.id ?? null)}
-                      onShare={() => setShareGoal(entry.goal)}
+                      onShare={() => openGoalShareStudio(entry.goal)}
                       onEditPhotos={() => setEditingGoalId(entry.goal.id)}
                       onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(entry.goal.id, liked, favorited)}
                       onDelete={() => memories.deleteMonthlyGoal(entry.goal.id)}
@@ -685,7 +794,7 @@ export function MemoriesPage() {
                       currentUserId={userId}
                       requesterName={authors.get(post.delete_request?.requested_by)?.name ?? 'Seu amor'}
                       onOpen={(photoIndex) => setSelectedPhotoId(postMediaItems(post)[photoIndex]?.id ?? `${post.id}:primary`)}
-                      onShare={() => setSharePost(post)}
+                      onShare={() => openPostShareStudio(post)}
                       onInteraction={(postId, liked, favorited) => void memories.setInteraction(postId, liked, favorited)}
                       onRequestDeletion={() => memories.requestDeletion(post.id)}
                       onRespondDeletion={(decision) => memories.respondToDeletion(post.delete_request!.id, decision)}
@@ -732,12 +841,12 @@ export function MemoriesPage() {
               imageUrl={selectedPhoto?.imageUrl ?? selected.media_url}
               currentUserId={userId}
               requesterName={authors.get(selected.delete_request?.requested_by)?.name ?? 'Seu amor'}
-              onShare={() => setSharePost(selected)}
+              onShare={() => openPostShareStudio(selected)}
               onInteraction={(liked, favorited) => void memories.setInteraction(selected.id, liked, favorited)}
               onRequest={() => memories.requestDeletion(selected.id)}
               onRespond={(decision) => memories.respondToDeletion(selected.delete_request!.id, decision)}
             />
-          ) : selectedGoal ? <MonthlyGoalViewerActions key={selectedGoal.id} goal={selectedGoal} imageUrl={selectedPhoto?.imageUrl ?? selectedGoal.completion_photos[0]?.media_url ?? ''} currentUserId={userId} onShare={() => setShareGoal(selectedGoal)} onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(selectedGoal.id, liked, favorited)} onDelete={async () => { await memories.deleteMonthlyGoal(selectedGoal.id); setSelectedPhotoId(null); }} /> : null}
+          ) : selectedGoal ? <MonthlyGoalViewerActions key={selectedGoal.id} goal={selectedGoal} imageUrl={selectedPhoto?.imageUrl ?? selectedGoal.completion_photos[0]?.media_url ?? ''} currentUserId={userId} onShare={() => openGoalShareStudio(selectedGoal)} onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(selectedGoal.id, liked, favorited)} onDelete={async () => { await memories.deleteMonthlyGoal(selectedGoal.id); setSelectedPhotoId(null); }} /> : null}
         />
         <ConquestPhotoEditor
           goal={editingGoal}
@@ -747,15 +856,17 @@ export function MemoriesPage() {
           onSave={saveConquestPhotos}
         />
         {sharePost || shareGoal ? (
-          <MemoryShareBoundary resetKey={(sharePost ?? shareGoal)!.id} onFailure={() => { setSharePost(null); setShareGoal(null); }}>
+          <MemoryShareBoundary resetKey={(sharePost ?? shareGoal)!.id} onFailure={clearShareStudio}>
             <Suspense fallback={null}>
               <MemoryShareStudio
+                isOpen={isShareStudioOpen}
                 post={sharePost}
                 goal={shareGoal}
                 authorName={sharePost ? authors.get(sharePost.author_user_id)?.name ?? 'Seu amor' : undefined}
                 authorPhoto={sharePost ? authors.get(sharePost.author_user_id)?.photo : undefined}
                 currentUserId={userId}
-                onClose={() => { setSharePost(null); setShareGoal(null); }}
+                onClose={() => setIsShareStudioOpen(false)}
+                onExitComplete={clearShareStudio}
               />
             </Suspense>
           </MemoryShareBoundary>

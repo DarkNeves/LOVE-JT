@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Heart, ImagePlus, Pencil, RotateCcw, Send, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Heart, ImagePlus, Pencil, RotateCcw, Send, Star, Trash2 } from 'lucide-react';
 import {
   type ChangeEvent,
   type FormEvent,
@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
+import { LOVE_COLOR_PRESETS, LoveColorPicker, type LoveColorOption } from '../../components/common/LoveColorPicker';
 import { LoveDatePicker } from '../../components/common/LoveDatePicker';
 import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -25,8 +26,12 @@ import {
   type MemoryMediaItem,
   closestMemoryAspectRatio,
   compatibleMemoryLayouts,
+  fivePhotoFeaturedIndex,
+  fivePhotoFeaturedLayout,
+  isMemoryLayoutCompatible,
   memoryAspectRatioCss,
-  memoryAspectRatios
+  memoryAspectRatios,
+  memoryMediaCellAspectRatio
 } from '../../utils/memoryDisplay';
 import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
@@ -34,7 +39,12 @@ import { MemoryMediaLayout } from './MemoryMediaLayout';
 
 const CAPTION_LIMIT = 280;
 const IMAGE_FILE_EXTENSION = /\.(?:avif|gif|heic|heif|jpe?g|png|webp)$/i;
+const MEMORY_CARD_COLOR_OPTIONS: readonly LoveColorOption[] = [
+  { value: null, label: 'Padrão', color: 'var(--surface-strong)' },
+  ...LOVE_COLOR_PRESETS
+];
 type PublishingStage = 'idle' | 'preparing' | 'uploading' | 'saving' | 'success' | 'error';
+type PhotoEditSelectionState = 'idle' | 'selecting' | 'closing';
 
 interface DraftPhoto extends MemoryMediaItem {
   file: File;
@@ -71,9 +81,8 @@ function FramingPreview({
   framing,
   disabled,
   onChange,
-  onRemove,
-  onEdit,
   onNaturalAspect,
+  frameAspectRatio,
   interactive = true
 }: {
   previewUrl: string;
@@ -81,9 +90,8 @@ function FramingPreview({
   framing: MemoryFraming;
   disabled: boolean;
   onChange: (framing: MemoryFraming) => void;
-  onRemove?: () => void;
-  onEdit?: () => void;
   onNaturalAspect: (aspectRatio: number) => void;
+  frameAspectRatio?: number;
   interactive?: boolean;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -217,7 +225,7 @@ function FramingPreview({
       window.cancelAnimationFrame(frame);
       window.removeEventListener('resize', measureImage);
     };
-  }, [format]);
+  }, [format, frameAspectRatio]);
 
   useEffect(() => () => {
     if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
@@ -249,7 +257,14 @@ function FramingPreview({
       <div
         ref={frameRef}
         className={`photo-composer has-photo${interactive ? '' : ' is-preview'}`}
-        style={{ aspectRatio: memoryAspectRatioCss[format] }}
+        style={{
+          aspectRatio: frameAspectRatio ?? memoryAspectRatioCss[format],
+          ...(frameAspectRatio ? {
+            width: '100%',
+            maxWidth: `${frameAspectRatio * 58}vh`,
+            justifySelf: 'center'
+          } : {})
+        }}
         onPointerDown={(event) => {
           if (!interactive || disabled || (event.pointerType === 'mouse' && event.button !== 0)) return;
           measureImage();
@@ -330,23 +345,25 @@ function FramingPreview({
           }}
         />
         {interactive ? <span className="memory-framing__hint">Arraste · use dois dedos para ampliar</span> : null}
-        {onRemove || onEdit ? (
-          <div className="memory-image-actions">
-            {onEdit ? (
-              <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={onEdit} aria-label="Editar foto" disabled={disabled}>
-                <Pencil size={17} />
-              </button>
-            ) : null}
-            {onRemove ? (
-              <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={onRemove} aria-label="Remover foto" disabled={disabled}>
-                <X size={18} />
-              </button>
-            ) : null}
-          </div>
-        ) : null}
       </div>
       {interactive ? <div className="memory-framing__controls">
-        <span>Mova com um dedo e amplie com dois.</span>
+        <label>
+          <span>Zoom</span>
+          <input
+            type="range"
+            min="1"
+            max="3"
+            step="0.01"
+            value={framing.zoom}
+            disabled={disabled}
+            aria-label="Zoom da foto"
+            onChange={(event) => {
+              const next = { ...framingRef.current, zoom: Number(event.target.value) };
+              paint(next);
+              onChange(next);
+            }}
+          />
+        </label>
         <button
           type="button"
           onClick={() => {
@@ -444,6 +461,8 @@ export function MemoryComposerPage() {
   const [caption, setCaption] = useState('');
   const [photos, setPhotos] = useState<DraftPhoto[]>([]);
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
+  const [photoEditSelectionState, setPhotoEditSelectionState] = useState<PhotoEditSelectionState>('idle');
+  const [photoSelectionTargetId, setPhotoSelectionTargetId] = useState<string | null>(null);
   const [editingPhotoId, setEditingPhotoId] = useState<string | null>(null);
   const [editingFraming, setEditingFraming] = useState<MemoryFraming | null>(null);
   const [format, setFormat] = useState<MemoryAspectRatio>('1:1');
@@ -455,18 +474,22 @@ export function MemoryComposerPage() {
   const [error, setError] = useState<string | null>(null);
   const publishingRef = useRef(false);
   const successTimeoutRef = useRef(0);
+  const photoSelectionTimeoutRef = useRef(0);
   const galleryInputRef = useRef<HTMLInputElement>(null);
-  const uploadedRef = useRef(new Map<string, { url: string; publicId: string | null }>());
+  const uploadedRef = useRef(new Map<string, { assetId: string }>());
   const formatTouchedRef = useRef(false);
   const photosRef = useRef<DraftPhoto[]>([]);
   const isPublishing = ['preparing', 'uploading', 'saving', 'success'].includes(publishingStage);
+  const isSelectingPhotoToEdit = photoEditSelectionState !== 'idle';
   const selectedPhoto = photos.find((photo) => photo.id === selectedPhotoId) ?? photos[0] ?? null;
   const editingPhoto = photos.find((photo) => photo.id === editingPhotoId) ?? null;
   const layoutOptions = compatibleMemoryLayouts(photos.length);
-  const hasCustomCardColor = Boolean(cardColor);
-  const resolvedLayout = layoutOptions.some((option) => option.id === layout)
+  const hasCustomCardColor = Boolean(cardColor && !LOVE_COLOR_PRESETS.some((option) => option.value === cardColor.toUpperCase()));
+  const resolvedLayout = isMemoryLayoutCompatible(layout, photos.length)
     ? layout
     : layoutOptions[0].id;
+  const featuredPhotoIndex = fivePhotoFeaturedIndex(resolvedLayout, photos.length);
+  const selectedLayoutOption = featuredPhotoIndex === null ? resolvedLayout : 'mosaic';
 
   useEffect(() => { photosRef.current = photos; }, [photos]);
 
@@ -476,6 +499,7 @@ export function MemoryComposerPage() {
 
   useEffect(() => () => {
     if (successTimeoutRef.current) window.clearTimeout(successTimeoutRef.current);
+    if (photoSelectionTimeoutRef.current) window.clearTimeout(photoSelectionTimeoutRef.current);
   }, []);
 
   useEffect(() => {
@@ -487,7 +511,7 @@ export function MemoryComposerPage() {
 
   useEffect(() => {
     const compatibleLayouts = compatibleMemoryLayouts(photos.length);
-    if (!compatibleLayouts.some((option) => option.id === layout)) setLayout(compatibleLayouts[0].id);
+    if (!isMemoryLayoutCompatible(layout, photos.length)) setLayout(compatibleLayouts[0].id);
   }, [layout, photos.length]);
 
   const chooseFiles = (event: ChangeEvent<HTMLInputElement>) => {
@@ -528,6 +552,8 @@ export function MemoryComposerPage() {
   };
 
   const openPhotoEditor = (photo: DraftPhoto) => {
+    setSelectedPhotoId(photo.id);
+    setPhotoEditSelectionState('idle');
     setEditingPhotoId(photo.id);
     setEditingFraming({ x: photo.x, y: photo.y, zoom: photo.zoom });
   };
@@ -535,6 +561,39 @@ export function MemoryComposerPage() {
   const closePhotoEditor = () => {
     setEditingPhotoId(null);
     setEditingFraming(null);
+  };
+
+  const beginPhotoEditing = () => {
+    if (photos.length === 1 && photos[0]) {
+      openPhotoEditor(photos[0]);
+      return;
+    }
+    setPhotoSelectionTargetId(null);
+    setPhotoEditSelectionState('selecting');
+  };
+
+  const cancelPhotoSelection = () => {
+    if (photoSelectionTimeoutRef.current) {
+      window.clearTimeout(photoSelectionTimeoutRef.current);
+      photoSelectionTimeoutRef.current = 0;
+    }
+    setPhotoSelectionTargetId(null);
+    setPhotoEditSelectionState('idle');
+  };
+
+  const selectPhotoForEditing = (photo: DraftPhoto) => {
+    if (photoEditSelectionState !== 'selecting' || photoSelectionTimeoutRef.current) return;
+    setSelectedPhotoId(photo.id);
+    setPhotoSelectionTargetId(photo.id);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    photoSelectionTimeoutRef.current = window.setTimeout(() => {
+      setPhotoEditSelectionState('closing');
+      photoSelectionTimeoutRef.current = window.setTimeout(() => {
+        photoSelectionTimeoutRef.current = 0;
+        setPhotoSelectionTargetId(null);
+        openPhotoEditor(photo);
+      }, reducedMotion ? 0 : 180);
+    }, reducedMotion ? 0 : 60);
   };
 
   const savePhotoFraming = () => {
@@ -558,8 +617,10 @@ export function MemoryComposerPage() {
     const target = index + direction;
     if (index < 0 || target < 0 || target >= photos.length) return;
     const next = [...photos];
+    const featuredPhotoId = featuredPhotoIndex === null ? null : photos[featuredPhotoIndex]?.id;
     [next[index], next[target]] = [next[target], next[index]];
     setPhotos(next.map((photo, order) => ({ ...photo, order })));
+    if (featuredPhotoId) setLayout(fivePhotoFeaturedLayout(next.findIndex((photo) => photo.id === featuredPhotoId)));
   };
 
   const publishMemory = async () => {
@@ -572,22 +633,17 @@ export function MemoryComposerPage() {
       setPublishingStage('uploading');
       for (const photo of photos) {
         if (!uploadedRef.current.has(photo.id)) {
-          uploadedRef.current.set(photo.id, await cloudinary.uploadMemoryImage(photo.file));
+          uploadedRef.current.set(photo.id, await cloudinary.uploadMemoryImage(photo.file, room.room_id));
         }
       }
       const uploadedPhotos = photos.map((photo) => ({ photo, uploaded: uploadedRef.current.get(photo.id)! }));
-      if ((uploadedPhotos.length > 1 && !uploadedPhotos[0].uploaded.publicId)
-        || uploadedPhotos.slice(1).some(({ uploaded }) => !uploaded.publicId)) {
-        throw new Error('O Cloudinary não retornou os dados necessários para publicar todas as fotos.');
-      }
       const primary = uploadedPhotos[0];
       setPublishingStage('saving');
       const created = await posts.create({
         room_id: room.room_id,
         author_user_id: userId,
         caption: caption.trim(),
-        media_url: primary.uploaded.url,
-        ...(primary.uploaded.publicId && { cloudinary_public_id: primary.uploaded.publicId }),
+        media_asset_id: primary.uploaded.assetId,
         display_aspect_ratio: format,
         frame_position_x: Math.round(primary.photo.x),
         frame_position_y: Math.round(primary.photo.y),
@@ -596,8 +652,7 @@ export function MemoryComposerPage() {
         memory_layout: resolvedLayout,
         ...(cardColor && { card_color: cardColor }),
         additional_media: uploadedPhotos.slice(1).map(({ photo, uploaded }, index) => ({
-          media_url: uploaded.url,
-          cloudinary_public_id: uploaded.publicId!,
+          media_asset_id: uploaded.assetId,
           display_order: index + 1,
           frame_position_x: Math.round(photo.x),
           frame_position_y: Math.round(photo.y),
@@ -638,7 +693,7 @@ export function MemoryComposerPage() {
         <PageHeader eyebrow="UM NOVO CAPÍTULO" title="Nova memória" description="Escolha uma ou mais fotos e conte um pedacinho desse momento." />
 
         <form className="composer-card form-stack" onSubmit={submit}>
-          <fieldset className="memory-format-selector" disabled={isPublishing}>
+          <fieldset className="memory-format-selector" disabled={isPublishing || isSelectingPhotoToEdit}>
             <legend>Formato da memória</legend>
             <div>
               {memoryAspectRatios.map((ratio) => (
@@ -665,45 +720,66 @@ export function MemoryComposerPage() {
                 framing={selectedPhoto}
                 disabled={isPublishing}
                 onChange={(framing) => updateFraming(selectedPhoto.id, framing)}
-                onRemove={() => removePhoto(selectedPhoto.id)}
-                onEdit={() => openPhotoEditor(selectedPhoto)}
                 interactive={false}
                 onNaturalAspect={(aspectRatio) => {
                   if (!formatTouchedRef.current) setFormat(closestMemoryAspectRatio(aspectRatio));
                 }}
               />
+              <div className="memory-photo-edit-actions">
+                <span>Foto 1 selecionada</span>
+                <Button variant="secondary" type="button" icon={<Pencil size={16} />} onClick={beginPhotoEditing} disabled={isPublishing}>
+                  Editar imagem
+                </Button>
+              </div>
             </div>
           ) : photos.length > 1 && selectedPhoto ? (
             <div className="memory-gallery-editor">
-              <fieldset className="memory-layout-selector" disabled={isPublishing}>
+              <fieldset className="memory-layout-selector" disabled={isPublishing || isSelectingPhotoToEdit}>
                 <legend>Composição</legend>
                 <div>
                   {layoutOptions.map((option) => (
                     <button
                       key={option.id}
                       type="button"
-                      className={resolvedLayout === option.id ? 'is-selected' : ''}
-                      aria-pressed={resolvedLayout === option.id}
-                      onClick={() => setLayout(option.id)}
-                    >{option.label}</button>
+                      className={selectedLayoutOption === option.id ? 'is-selected' : ''}
+                      aria-pressed={selectedLayoutOption === option.id}
+                      onClick={() => setLayout(
+                        photos.length === 5 && option.id === 'mosaic'
+                          ? fivePhotoFeaturedLayout(photos.findIndex((photo) => photo.id === selectedPhoto.id))
+                          : option.id
+                      )}
+                    >
+                      <span className={`memory-layout-selector__icon memory-layout-selector__icon--${option.id} memory-layout-selector__icon--count-${photos.length}`} aria-hidden="true">
+                        {photos.slice(0, Math.min(photos.length, 6)).map((photo) => <i key={photo.id} />)}
+                      </span>
+                      <span>{photos.length === 5 && option.id === 'mosaic' ? 'Destaque' : option.label}</span>
+                    </button>
                   ))}
                 </div>
               </fieldset>
 
+              {photos.length === 5 && featuredPhotoIndex !== null ? (
+                <div className="memory-featured-photo-control">
+                  <span>Foto {featuredPhotoIndex + 1} em destaque</span>
+                  <button
+                    type="button"
+                    disabled={isPublishing || isSelectingPhotoToEdit || selectedPhoto.order === featuredPhotoIndex}
+                    onClick={() => setLayout(fivePhotoFeaturedLayout(photos.findIndex((photo) => photo.id === selectedPhoto.id)))}
+                  >
+                    <Star size={14} aria-hidden="true" />
+                    {selectedPhoto.order === featuredPhotoIndex ? 'Foto em destaque' : 'Destacar foto selecionada'}
+                  </button>
+                </div>
+              ) : null}
+
               <div className="memory-gallery-editor__preview">
                 <span>Prévia no feed · {photos.length} {photos.length === 1 ? 'foto' : 'fotos'}</span>
                 <div className="memory-gallery-editor__canvas">
-                  <div className="memory-image-actions">
-                    <button type="button" onClick={() => openPhotoEditor(selectedPhoto)} aria-label="Editar foto selecionada" disabled={isPublishing}><Pencil size={17} /></button>
-                    <button type="button" onClick={() => removePhoto(selectedPhoto.id)} aria-label="Remover foto selecionada" disabled={isPublishing}><X size={18} /></button>
-                  </div>
                   <MemoryMediaLayout
                     items={photos}
                     layout={resolvedLayout}
                     aspectRatio={format}
                     alt="Prévia da memória"
-                    selectedId={selectedPhoto?.id}
-                    onSelect={(photo) => setSelectedPhotoId(photo.id)}
                     onNaturalAspect={(aspectRatio, index) => {
                       if (index === 0 && !formatTouchedRef.current) setFormat(closestMemoryAspectRatio(aspectRatio));
                     }}
@@ -714,20 +790,27 @@ export function MemoryComposerPage() {
               <div className="memory-photo-strip" aria-label="Fotos selecionadas">
                 {photos.map((photo, index) => (
                   <div key={photo.id} className={selectedPhoto?.id === photo.id ? 'is-selected' : ''}>
-                    <button type="button" onClick={() => setSelectedPhotoId(photo.id)} aria-label={`Selecionar foto ${index + 1}`}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPhotoId(photo.id)}
+                      aria-label={`Selecionar foto ${index + 1}`}
+                    >
                       <img src={photo.previewUrl} alt="" draggable={false} />
                       <span>{index + 1}</span>
                     </button>
                     <span>
-                      <button type="button" onClick={() => movePhoto(photo.id, -1)} disabled={isPublishing || index === 0} aria-label="Mover foto para trás"><ChevronLeft size={14} /></button>
-                      <button type="button" onClick={() => movePhoto(photo.id, 1)} disabled={isPublishing || index === photos.length - 1} aria-label="Mover foto para frente"><ChevronRight size={14} /></button>
+                      <button type="button" onClick={() => movePhoto(photo.id, -1)} disabled={isPublishing || isSelectingPhotoToEdit || index === 0} aria-label="Mover foto para trás"><ChevronLeft size={14} /></button>
+                      <button type="button" onClick={() => movePhoto(photo.id, 1)} disabled={isPublishing || isSelectingPhotoToEdit || index === photos.length - 1} aria-label="Mover foto para frente"><ChevronRight size={14} /></button>
                     </span>
                   </div>
                 ))}
               </div>
 
-              <div className="memory-preview-actions">
+              <div className="memory-photo-edit-actions">
                 <span>Foto {selectedPhoto.order + 1} selecionada</span>
+                <Button variant="secondary" type="button" icon={<Pencil size={16} />} onClick={beginPhotoEditing} disabled={isPublishing || isSelectingPhotoToEdit}>
+                  Editar imagem
+                </Button>
               </div>
             </div>
           ) : (
@@ -785,28 +868,17 @@ export function MemoryComposerPage() {
             ) : null}
           </div>
 
-          <fieldset className="memory-card-color-selector" disabled={isPublishing}>
-            <legend>Cor do cartão <small>opcional</small></legend>
-            <div>
-              <button
-                type="button"
-                className={`memory-card-color-selector__default${cardColor ? '' : ' is-selected'}`}
-                aria-pressed={!cardColor}
-                onClick={() => setCardColor(null)}
-              >Padrão</button>
-              <label className={`memory-card-color-selector__custom${hasCustomCardColor ? ' is-selected' : ''}`}>
-                <input
-                  type="color"
-                  value={cardColor ?? '#7A3148'}
-                  onChange={(event) => setCardColor(event.target.value.toUpperCase())}
-                  disabled={isPublishing}
-                  aria-label="Escolher cor personalizada para o cartão"
-                />
-                <span style={{ backgroundColor: cardColor ?? undefined }}>{hasCustomCardColor ? <Check size={14} /> : '+'}</span>
-                <b>Escolher cor</b>
-              </label>
-            </div>
-          </fieldset>
+          <LoveColorPicker
+            label="Cor do cartão (opcional)"
+            value={cardColor}
+            previewColor={cardColor ?? 'var(--surface-strong)'}
+            options={MEMORY_CARD_COLOR_OPTIONS}
+            customColor={cardColor ?? '#7A3148'}
+            customSelected={hasCustomCardColor}
+            onSelect={setCardColor}
+            onCustomColorChange={setCardColor}
+            disabled={isPublishing}
+          />
 
           <label className="field">
             <span>Legenda</span>
@@ -822,7 +894,7 @@ export function MemoryComposerPage() {
             <small className="character-count">{caption.length}/{CAPTION_LIMIT}</small>
           </label>
 
-          {!cloudinary.isConfigured() ? (
+          {!cloudinary.isMemoryUploadConfigured() ? (
             <p className="form-warning" role="status">
               O envio de fotos ficará disponível quando as variáveis públicas do Cloudinary forem adicionadas.
             </p>
@@ -832,36 +904,84 @@ export function MemoryComposerPage() {
             fullWidth
             type="submit"
             icon={<Send size={18} />}
-            disabled={isPublishing || !photos.length || !caption.trim() || !momentDate || !cloudinary.isConfigured()}
+            disabled={isPublishing || !photos.length || !caption.trim() || !momentDate || !cloudinary.isMemoryUploadConfigured()}
           >
             Publicar memória
           </Button>
         </form>
 
         <Modal
+          isOpen={photoEditSelectionState === 'selecting'}
+          onClose={cancelPhotoSelection}
+          backdropVariant="light-blur"
+          title="Qual imagem você quer editar?"
+          description="Selecione uma foto abaixo."
+          size="lg"
+          className="memory-photo-selection-modal"
+          footer={<Button variant="ghost" onClick={cancelPhotoSelection}>Cancelar</Button>}
+        >
+          <div className="memory-photo-selection-grid" aria-label="Fotos disponíveis para edição">
+            {photos.map((photo, index) => (
+              <button
+                key={photo.id}
+                type="button"
+                className={photoSelectionTargetId === photo.id ? 'is-selected' : ''}
+                onClick={() => selectPhotoForEditing(photo)}
+                aria-label={`Editar foto ${index + 1}`}
+              >
+                <img src={photo.previewUrl} alt="" draggable={false} />
+                <span>{index + 1}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
+
+        <Modal
           isOpen={Boolean(editingPhoto && editingFraming)}
           onClose={closePhotoEditor}
           backdropVariant="strong-blur"
-          title="Editar foto"
-          description="Mova com um dedo e use dois dedos para ampliar."
+          title={editingPhoto ? `Editar foto ${editingPhoto.order + 1} de ${photos.length}` : 'Editar foto'}
+          description="Ajuste o enquadramento apenas desta imagem."
           size="lg"
+          className="memory-photo-editor-modal"
           footer={(
             <>
+              {editingPhoto ? (
+                <Button
+                  variant="danger"
+                  icon={<Trash2 size={16} />}
+                  onClick={() => {
+                    const photoId = editingPhoto.id;
+                    closePhotoEditor();
+                    removePhoto(photoId);
+                  }}
+                >Remover</Button>
+              ) : null}
               <Button variant="ghost" onClick={closePhotoEditor}>Cancelar</Button>
               <Button onClick={savePhotoFraming}>Salvar</Button>
             </>
           )}
         >
           {editingPhoto && editingFraming ? (
-            <FramingPreview
-              key={editingPhoto.id}
-              previewUrl={editingPhoto.previewUrl}
-              format={format}
-              framing={editingFraming}
-              disabled={false}
-              onChange={setEditingFraming}
-              onNaturalAspect={() => undefined}
-            />
+            <div className="memory-photo-editor">
+              <div className="memory-photo-editor__identity">
+                <span>{editingPhoto.order + 1}</span>
+                <div>
+                  <strong>Foto {editingPhoto.order + 1} selecionada</strong>
+                  <small>As outras imagens não serão alteradas.</small>
+                </div>
+              </div>
+              <FramingPreview
+                key={editingPhoto.id}
+                previewUrl={editingPhoto.previewUrl}
+                format={format}
+                frameAspectRatio={memoryMediaCellAspectRatio(resolvedLayout, photos.length, editingPhoto.order, format)}
+                framing={editingFraming}
+                disabled={false}
+                onChange={setEditingFraming}
+                onNaturalAspect={() => undefined}
+              />
+            </div>
           ) : null}
         </Modal>
         {publishingStage !== 'idle' ? (

@@ -55,6 +55,7 @@ export interface CouplePost {
   caption: string;
   media_url: string;
   cloudinary_public_id?: string | null;
+  media_asset_id?: string | null;
   display_aspect_ratio?: MemoryAspectRatio | null;
   frame_position_x?: number;
   frame_position_y?: number;
@@ -77,6 +78,7 @@ export interface CouplePostMedia {
   post_id: string;
   media_url: string;
   cloudinary_public_id: string;
+  media_asset_id?: string | null;
   display_order: number;
   frame_position_x: number;
   frame_position_y: number;
@@ -142,8 +144,7 @@ export interface CreatePostInput {
   room_id: string;
   author_user_id: string;
   caption: string;
-  media_url: string;
-  cloudinary_public_id?: string;
+  media_asset_id: string;
   display_aspect_ratio: MemoryAspectRatio;
   frame_position_x: number;
   frame_position_y: number;
@@ -152,8 +153,7 @@ export interface CreatePostInput {
   memory_layout: MemoryLayout;
   card_color?: string;
   additional_media: Array<{
-    media_url: string;
-    cloudinary_public_id: string;
+    media_asset_id: string;
     display_order: number;
     frame_position_x: number;
     frame_position_y: number;
@@ -187,6 +187,7 @@ export interface MonthlyGoalPhoto {
   goal_id: string;
   media_url: string;
   cloudinary_public_id: string | null;
+  media_asset_id?: string | null;
   display_order: number;
   created_at: string;
 }

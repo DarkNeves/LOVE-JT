@@ -19,14 +19,13 @@ export function createMonthlyGoalService(api: ApiClient) {
     async complete(roomId: string, input: {
       completion_date: string;
       caption: string | null;
-      photos: Array<{ media_url: string; cloudinary_public_id: string | null }>;
+      photos: Array<{ media_asset_id: string }>;
     }) {
       return (await api.post<ApiEnvelope<MonthlyGoal>>(path(roomId, 'complete'), input)).data;
     },
     async updatePhotos(roomId: string, goalId: string, photos: Array<{
       id?: string;
-      media_url?: string;
-      cloudinary_public_id?: string;
+      media_asset_id?: string;
     }>) {
       return (await api.put<ApiEnvelope<MonthlyGoal>>(
         `/monthly-goals/${encodeURIComponent(roomId)}/${encodeURIComponent(goalId)}/photos`,
