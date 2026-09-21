@@ -55,6 +55,8 @@ export const MEMORY_SHARE_GRADIENTS: Array<{ id: MemoryShareGradient; label: str
 
 export type MemoryShareAssetCache = Map<string, Promise<string>>;
 export type MemoryShareImageLoader = (url: string) => Promise<Blob>;
+const IMAGE_LOAD_TIMEOUT_MS = 15_000;
+const IMAGE_DECODE_GRACE_MS = 1_500;
 const MEMORY_SHARE_OUTPUT_SIZE: Record<MemoryShareFormat, { width: number; height: number }> = {
   '9:16': { width: 1080, height: 1920 },
   '4:3': { width: 1440, height: 1080 },
@@ -220,6 +222,51 @@ function ensureUsableBlob(blob: Blob, imageOnly: boolean) {
   return blob;
 }
 
+function loadEmbeddedImage(source: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    let settled = false;
+    const timeout = window.setTimeout(() => finish(new Error('A imagem incorporada não ficou pronta a tempo.')), IMAGE_LOAD_TIMEOUT_MS);
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      image.onload = null;
+      image.onerror = null;
+      if (error) reject(error);
+      else if (image.naturalWidth > 0 && image.naturalHeight > 0) resolve(image);
+      else reject(new Error('A imagem incorporada não possui dimensões válidas.'));
+    };
+    image.onload = () => finish();
+    image.onerror = () => finish(new Error('A imagem incorporada não pôde ser carregada.'));
+    image.src = source;
+  });
+}
+
+async function exportSafeImageDataUrl(blob: Blob) {
+  const source = await blobToDataUrl(blob);
+  const safeWithoutConversion = blob.type === 'image/png' || blob.type === 'image/jpeg';
+  const image = await loadEmbeddedImage(source);
+  if (safeWithoutConversion) return source;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  try {
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('O navegador não conseguiu converter a foto para a exportação.');
+    context.drawImage(image, 0, 0);
+    const photographicFormat = blob.type === 'image/avif' || blob.type === 'image/webp';
+    const normalized = canvas.toDataURL(photographicFormat ? 'image/jpeg' : 'image/png', 0.95);
+    await loadEmbeddedImage(normalized);
+    return normalized;
+  } finally {
+    image.src = '';
+    canvas.width = 1;
+    canvas.height = 1;
+  }
+}
+
 async function fetchAssetBlob(url: string, fallback?: MemoryShareImageLoader, imageOnly = false) {
   let directFailure: unknown = null;
   try {
@@ -240,12 +287,13 @@ async function fetchAssetBlob(url: string, fallback?: MemoryShareImageLoader, im
 }
 
 function assetDataUrl(url: string, cache: MemoryShareAssetCache, fallback?: MemoryShareImageLoader, imageOnly = false) {
-  if (url.startsWith('data:')) return Promise.resolve(url);
   const cacheKey = `${imageOnly ? 'image' : 'asset'}:${url}`;
   const cached = cache.get(cacheKey);
   if (cached) return cached;
-  const request = fetchAssetBlob(url, fallback, imageOnly)
-    .then(blobToDataUrl)
+  const request = (url.startsWith('data:')
+    ? fetch(url).then((response) => response.blob()).then((blob) => ensureUsableBlob(blob, imageOnly))
+    : fetchAssetBlob(url, fallback, imageOnly))
+    .then((blob) => imageOnly ? exportSafeImageDataUrl(blob) : blobToDataUrl(blob))
     .catch((error: unknown) => {
       cache.delete(cacheKey);
       throw error;
@@ -254,16 +302,46 @@ function assetDataUrl(url: string, cache: MemoryShareAssetCache, fallback?: Memo
   return request;
 }
 
+async function waitForImageElement(image: HTMLImageElement) {
+  if (!image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const timeout = window.setTimeout(() => finish(new Error('A foto não ficou pronta a tempo.')), IMAGE_LOAD_TIMEOUT_MS);
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeout);
+        image.removeEventListener('load', handleLoad);
+        image.removeEventListener('error', handleError);
+        if (error) reject(error);
+        else if (image.naturalWidth > 0 && image.naturalHeight > 0) resolve();
+        else reject(new Error('A foto não possui dimensões válidas.'));
+      };
+      const handleLoad = () => finish();
+      const handleError = () => finish(new Error('A foto não pôde ser carregada.'));
+      image.addEventListener('load', handleLoad, { once: true });
+      image.addEventListener('error', handleError, { once: true });
+      if (image.complete) finish(image.naturalWidth > 0 ? undefined : new Error('A foto não pôde ser carregada.'));
+    });
+  }
+
+  if (typeof image.decode === 'function') {
+    await Promise.race([
+      image.decode().catch(() => undefined),
+      new Promise<void>((resolve) => window.setTimeout(resolve, IMAGE_DECODE_GRACE_MS))
+    ]);
+  }
+  if (image.naturalWidth <= 0 || image.naturalHeight <= 0) throw new Error('A foto deixou de estar disponível.');
+}
+
 async function waitForImages(root: HTMLElement) {
   const images = [...root.querySelectorAll('img')];
   await Promise.all(images.map(async (image) => {
-    if (!image.complete) {
-      await new Promise<void>((resolve) => {
-        image.addEventListener('load', () => resolve(), { once: true });
-        image.addEventListener('error', () => resolve(), { once: true });
-      });
+    try {
+      await waitForImageElement(image);
+    } catch (error) {
+      if (image.dataset.exportOptional !== 'true') throw error;
     }
-    if (image.naturalWidth && typeof image.decode === 'function') await image.decode().catch(() => undefined);
   }));
   await new Promise<void>((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
 }
@@ -293,6 +371,7 @@ async function inlineImages(
 ) {
   const sourceImages = [...sourceRoot.querySelectorAll('img')];
   const cloneImages = [...cloneRoot.querySelectorAll('img')];
+  cloneRoot.querySelectorAll('picture source').forEach((source) => source.remove());
   for (let index = 0; index < sourceImages.length; index += 1) {
     const source = sourceImages[index];
     const clone = cloneImages[index];
@@ -300,7 +379,13 @@ async function inlineImages(
     const exportSource = source.dataset.exportSrc || source.currentSrc || source.src;
     if (!exportSource) continue;
     try {
-      clone.src = await assetDataUrl(exportSource, cache, fallback, true);
+      const embeddedSource = await assetDataUrl(exportSource, cache, fallback, true);
+      clone.removeAttribute('srcset');
+      clone.removeAttribute('loading');
+      clone.removeAttribute('crossorigin');
+      clone.removeAttribute('data-export-src');
+      clone.src = embeddedSource;
+      await waitForImageElement(clone);
     } catch (error) {
       if (source.dataset.exportOptional !== 'true') throw error;
       const replacement = document.createElement('span');
@@ -309,9 +394,39 @@ async function inlineImages(
       clone.replaceWith(replacement);
       continue;
     }
-    clone.removeAttribute('srcset');
-    clone.removeAttribute('loading');
-    clone.removeAttribute('crossorigin');
+  }
+}
+
+function cssImageReferences(value: string) {
+  const references: Array<{ match: string; url: string }> = [];
+  const pattern = /url\((?:"([^"]*)"|'([^']*)'|([^)]*))\)/g;
+  for (const match of value.matchAll(pattern)) {
+    const url = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+    if (url) references.push({ match: match[0], url });
+  }
+  return references;
+}
+
+async function inlineBackgroundImages(
+  sourceRoot: HTMLElement,
+  cloneRoot: HTMLElement,
+  cache: MemoryShareAssetCache,
+  fallback: MemoryShareImageLoader
+) {
+  const sources: Element[] = [sourceRoot, ...sourceRoot.querySelectorAll('*')];
+  const clones: Element[] = [cloneRoot, ...cloneRoot.querySelectorAll('*')];
+  for (let index = 0; index < sources.length; index += 1) {
+    const clone = clones[index];
+    if (!(clone instanceof HTMLElement || clone instanceof SVGElement)) continue;
+    const backgroundImage = window.getComputedStyle(sources[index]).backgroundImage;
+    const references = cssImageReferences(backgroundImage);
+    if (references.length === 0) continue;
+    let embeddedBackground = backgroundImage;
+    for (const reference of references) {
+      const dataUrl = await assetDataUrl(reference.url, cache, fallback, true);
+      embeddedBackground = embeddedBackground.replace(reference.match, `url("${dataUrl}")`);
+    }
+    clone.style.setProperty('background-image', embeddedBackground);
   }
 }
 
@@ -329,17 +444,15 @@ async function embeddedFontCss(cache: MemoryShareAssetCache) {
 
 async function loadSvgImage(source: string) {
   const dataUrl = await blobToDataUrl(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }));
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image();
-    image.decoding = 'async';
-    image.onload = () => {
-      const finish = () => resolve(image);
-      if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(finish);
-      else finish();
-    };
-    image.onerror = () => reject(new Error('Não foi possível finalizar a imagem.'));
-    image.src = dataUrl;
-  });
+  const image = await loadEmbeddedImage(dataUrl);
+  image.decoding = 'async';
+  if (typeof image.decode === 'function') {
+    await Promise.race([
+      image.decode().catch(() => undefined),
+      new Promise<void>((resolve) => window.setTimeout(resolve, IMAGE_DECODE_GRACE_MS))
+    ]);
+  }
+  return image;
 }
 
 function dataUrlToBlob(dataUrl: string) {
@@ -403,7 +516,10 @@ export async function renderMemoryShareElement(
   const scaleY = output.height / sourceHeight;
   const clone = element.cloneNode(true) as HTMLElement;
   inlineComputedStyles(element, clone);
-  await runExportStage('embed-media', () => inlineImages(element, clone, cache, fallback));
+  await runExportStage('embed-media', async () => {
+    await inlineBackgroundImages(element, clone, cache, fallback);
+    await inlineImages(element, clone, cache, fallback);
+  });
   await runExportStage('load-media', () => waitForImages(clone));
   const fonts = await embeddedFontCss(cache);
   const svg = await runExportStage('svg', () => {

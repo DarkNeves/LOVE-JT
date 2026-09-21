@@ -421,6 +421,7 @@ export function MemoryShareStudio({
                         className={`memory-share-artwork__card memory-card is-card-${settings.cardTheme}${goal ? ' memory-card--monthly-goal' : ''}`}
                         style={{
                           '--memory-share-brand-scale': settings.brandScale / 100,
+                          '--color-primary': post ? accent.primary : undefined,
                           '--memory-share-card-accent': settings.cardAccentColor,
                           '--memory-share-card-accent-text': settings.cardAccentTextColor
                         } as CSSProperties}

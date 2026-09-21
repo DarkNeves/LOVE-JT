@@ -35,6 +35,12 @@ interface ViewerTransform extends Point {
 const SLIDE_GUTTER_PX = 12;
 const IMAGE_CROSSFADE_MS = 120;
 
+function isIOSWebKit() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 interface ViewerImageLayer {
   id: number;
   source: string;
@@ -48,6 +54,7 @@ const ViewerImage = memo(function ViewerImage({
   fallbackSource,
   alt,
   imageRef,
+  imageFrameRef,
   priority = false,
   loadSource = true,
   onReady
@@ -56,6 +63,7 @@ const ViewerImage = memo(function ViewerImage({
   fallbackSource?: string | null;
   alt: string;
   imageRef?: RefObject<HTMLImageElement | null>;
+  imageFrameRef?: RefObject<HTMLDivElement | null>;
   priority?: boolean;
   loadSource?: boolean;
   onReady?: (image: HTMLImageElement, finalSource: boolean) => void;
@@ -71,8 +79,11 @@ const ViewerImage = memo(function ViewerImage({
     ready: true
   } : null);
   const [incomingLayer, setIncomingLayer] = useState<ViewerImageLayer | null>(null);
+  const iosWebKit = useMemo(isIOSWebKit, []);
   const layerIdRef = useRef(0);
   const promotionTimeoutRef = useRef(0);
+  const incomingImageRef = useRef<HTMLImageElement>(null);
+  const promotingLayerRef = useRef(-1);
   const failedSourcesRef = useRef(new Set<string>());
   const reportedLayerRef = useRef(-1);
   const targetSourceRef = useRef(source);
@@ -81,6 +92,7 @@ const ViewerImage = memo(function ViewerImage({
   useLayoutEffect(() => {
     targetSourceRef.current = source;
     reportedLayerRef.current = -1;
+    promotingLayerRef.current = -1;
     failedSourcesRef.current.delete(source);
     if (promotionTimeoutRef.current) {
       window.clearTimeout(promotionTimeoutRef.current);
@@ -106,11 +118,24 @@ const ViewerImage = memo(function ViewerImage({
 
     const queueNextLayer = async () => {
       const changingPhoto = visibleLayer?.target !== source;
-      const readyPreview = changingPhoto ? firstReadyImageSource([fallbackSource]) : null;
+      const readyPreview = changingPhoto
+        ? (iosWebKit ? fallbackSource ?? null : firstReadyImageSource([fallbackSource]))
+        : null;
       const nextSource = readyPreview ?? source;
       const final = nextSource === source;
       if (failedSourcesRef.current.has(nextSource)) return;
       if (final && !priority && !loadSource && !isImageReady(nextSource)) return;
+
+      if (iosWebKit) {
+        setIncomingLayer((current) => current ?? {
+          id: ++layerIdRef.current,
+          source: nextSource,
+          target: source,
+          final,
+          ready: false
+        });
+        return;
+      }
 
       const loaded = isImageReady(nextSource)
         || await preloadImage(nextSource, priority ? 'high' : final ? 'normal' : 'low');
@@ -129,7 +154,7 @@ const ViewerImage = memo(function ViewerImage({
     return () => {
       cancelled = true;
     };
-  }, [fallbackSource, incomingLayer, loadSource, priority, source, visibleLayer]);
+  }, [fallbackSource, incomingLayer, iosWebKit, loadSource, priority, source, visibleLayer]);
 
   useLayoutEffect(() => {
     if (
@@ -159,10 +184,14 @@ const ViewerImage = memo(function ViewerImage({
     });
   };
 
-  const promoteIncomingLayer = (layer: ViewerImageLayer, image: HTMLImageElement) => {
-    void decodeImageElement(image, layer.source).then((loaded) => {
-      if (!loaded || targetSourceRef.current !== layer.target) return;
-      image.style.transform = imageRef?.current?.style.transform ?? '';
+  const promoteIncomingLayer = useCallback((layer: ViewerImageLayer, image: HTMLImageElement) => {
+    if (promotingLayerRef.current === layer.id) return;
+    promotingLayerRef.current = layer.id;
+    const promote = () => {
+      if (targetSourceRef.current !== layer.target) {
+        if (promotingLayerRef.current === layer.id) promotingLayerRef.current = -1;
+        return;
+      }
       setIncomingLayer((current) => current?.id === layer.id ? { ...current, ready: true } : current);
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       promotionTimeoutRef.current = window.setTimeout(() => {
@@ -171,11 +200,34 @@ const ViewerImage = memo(function ViewerImage({
         setVisibleLayer({ ...layer, ready: true });
         setIncomingLayer((current) => current?.id === layer.id ? null : current);
       }, reducedMotion ? 0 : IMAGE_CROSSFADE_MS);
+    };
+
+    if (iosWebKit) {
+      if (!image.complete || image.naturalWidth <= 0) {
+        promotingLayerRef.current = -1;
+        return;
+      }
+      promote();
+      return;
+    }
+
+    void decodeImageElement(image, layer.source).then((loaded) => {
+      if (!loaded) {
+        if (promotingLayerRef.current === layer.id) promotingLayerRef.current = -1;
+        return;
+      }
+      promote();
     });
-  };
+  }, [iosWebKit]);
+
+  useLayoutEffect(() => {
+    if (!iosWebKit || !incomingLayer || incomingLayer.ready) return;
+    const image = incomingImageRef.current;
+    if (image?.complete && image.naturalWidth > 0) promoteIncomingLayer(incomingLayer, image);
+  }, [incomingLayer, iosWebKit, promoteIncomingLayer]);
 
   return (
-    <div className={`photo-viewer__image-frame${visibleLayer ? ' is-ready' : ''}`}>
+    <div ref={imageFrameRef} className={`photo-viewer__image-frame${visibleLayer ? ' is-ready' : ''}`}>
       {!visibleLayer ? <span className="photo-viewer__image-placeholder" aria-hidden="true" /> : null}
       {visibleLayer ? (
         <img
@@ -187,25 +239,27 @@ const ViewerImage = memo(function ViewerImage({
           aria-hidden={visibleLayer.target === source ? undefined : true}
           draggable={false}
           decoding="async"
-          loading={priority ? 'eager' : 'lazy'}
-          fetchPriority={priority ? 'high' : 'low'}
+          loading={priority || iosWebKit ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : iosWebKit ? 'auto' : 'low'}
           onLoad={(event) => reportVisibleImageReady(visibleLayer, event.currentTarget)}
         />
       ) : null}
       {incomingLayer ? (
         <img
           key={incomingLayer.id}
+          ref={incomingImageRef}
           className={`photo-viewer__image photo-viewer__image--incoming${incomingLayer.ready ? ' is-ready' : ''}`}
           src={incomingLayer.source}
           alt=""
           aria-hidden="true"
           draggable={false}
           decoding="async"
-          loading={priority ? 'eager' : 'lazy'}
-          fetchPriority={priority ? 'high' : 'low'}
+          loading={priority || iosWebKit ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : iosWebKit ? 'auto' : 'low'}
           onLoad={(event) => promoteIncomingLayer(incomingLayer, event.currentTarget)}
           onError={() => {
             failedSourcesRef.current.add(incomingLayer.source);
+            if (promotingLayerRef.current === incomingLayer.id) promotingLayerRef.current = -1;
             setIncomingLayer((current) => current?.id === incomingLayer.id ? null : current);
           }}
         />
@@ -311,15 +365,17 @@ export function PhotoViewer({
   useOriginalSource = false
 }: PhotoViewerProps) {
   const [, refreshNeighborReadiness] = useState(0);
+  const iosWebKit = useMemo(isIOSWebKit, []);
   const preloadSession = useMemo(() => Symbol('photo-viewer-preload'), [imageKey, imageUrl, isOpen]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
+  const imageFrameRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const scaleLabelRef = useRef<HTMLSpanElement>(null);
   const pointersRef = useRef(new Map<number, Point>());
-  const frameRef = useRef(0);
+  const transformFrameRef = useRef(0);
   const swipeFrameRef = useRef(0);
   const swipeTimeoutRef = useRef(0);
   const activePreloadSessionRef = useRef<symbol | null>(preloadSession);
@@ -330,6 +386,8 @@ export function PhotoViewer({
     viewportHeight: 0,
     viewportCenterX: 0,
     viewportCenterY: 0,
+    imageCenterX: 0,
+    imageCenterY: 0,
     imageWidth: 0,
     imageHeight: 0
   });
@@ -371,13 +429,18 @@ export function PhotoViewer({
   const measureBounds = useCallback(() => {
     const viewport = viewportRef.current;
     const image = imageRef.current;
-    if (!viewport || !image) return;
+    const imageFrame = imageFrameRef.current;
+    if (!viewport || !image || !imageFrame) return;
     const viewportRect = viewport.getBoundingClientRect();
+    const imageFrameRect = imageFrame.getBoundingClientRect();
+    const current = transformRef.current;
     boundsRef.current = {
       viewportWidth: viewportRect.width,
       viewportHeight: viewportRect.height,
       viewportCenterX: viewportRect.left + viewportRect.width / 2,
       viewportCenterY: viewportRect.top + viewportRect.height / 2,
+      imageCenterX: imageFrameRect.left + imageFrameRect.width / 2 - current.x,
+      imageCenterY: imageFrameRect.top + imageFrameRect.height / 2 - current.y,
       imageWidth: image.offsetWidth,
       imageHeight: image.offsetHeight
     };
@@ -399,12 +462,12 @@ export function PhotoViewer({
   const applyTransform = useCallback((next: ViewerTransform) => {
     const clamped = clampTransform(next);
     transformRef.current = clamped;
-    if (frameRef.current) return clamped;
-    frameRef.current = window.requestAnimationFrame(() => {
-      frameRef.current = 0;
+    if (transformFrameRef.current) return clamped;
+    transformFrameRef.current = window.requestAnimationFrame(() => {
+      transformFrameRef.current = 0;
       const current = transformRef.current;
-      if (imageRef.current) {
-        imageRef.current.style.transform = `translate3d(${current.x}px, ${current.y}px, 0) scale(${current.scale})`;
+      if (imageFrameRef.current) {
+        imageFrameRef.current.style.transform = `translate3d(${current.x}px, ${current.y}px, 0) scale(${current.scale})`;
       }
       if (scaleLabelRef.current) scaleLabelRef.current.textContent = `${Math.round(current.scale * 100)}%`;
       viewportRef.current?.classList.toggle('is-zoomed', current.scale > 1);
@@ -448,7 +511,7 @@ export function PhotoViewer({
   }, [imageUrl, isOpen, reset]);
 
   useEffect(() => () => {
-    if (frameRef.current) window.cancelAnimationFrame(frameRef.current);
+    if (transformFrameRef.current) window.cancelAnimationFrame(transformFrameRef.current);
     if (swipeFrameRef.current) window.cancelAnimationFrame(swipeFrameRef.current);
     if (swipeTimeoutRef.current) window.clearTimeout(swipeTimeoutRef.current);
   }, []);
@@ -500,6 +563,7 @@ export function PhotoViewer({
   }, [applyTransform, isOpen, measureBounds, onClose]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (iosWebKit) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.classList.add('is-interacting');
     measureBounds();
@@ -531,6 +595,7 @@ export function PhotoViewer({
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (iosWebKit) return;
     if (!pointersRef.current.has(event.pointerId)) return;
     pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const points = [...pointersRef.current.values()];
@@ -544,9 +609,12 @@ export function PhotoViewer({
     ) {
       event.preventDefault();
       const currentMidpoint = midpoint(points[0], points[1]);
-      const scale = gesture.pinchScale * (distance(points[0], points[1]) / gesture.pinchDistance);
+      const scale = Math.max(1, Math.min(
+        4,
+        gesture.pinchScale * (distance(points[0], points[1]) / gesture.pinchDistance)
+      ));
       const ratio = scale / gesture.pinchScale;
-      const center = { x: boundsRef.current.viewportCenterX, y: boundsRef.current.viewportCenterY };
+      const center = { x: boundsRef.current.imageCenterX, y: boundsRef.current.imageCenterY };
       applyTransform({
         scale,
         x: currentMidpoint.x - center.x
@@ -583,6 +651,7 @@ export function PhotoViewer({
   };
 
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (iosWebKit) return;
     const gesture = gestureRef.current;
     pointersRef.current.delete(event.pointerId);
     const points = [...pointersRef.current.values()];
@@ -618,6 +687,179 @@ export function PhotoViewer({
     setSettledScale(next.scale);
   };
 
+  useEffect(() => {
+    if (!isOpen || !iosWebKit) return undefined;
+    const viewport = viewportRef.current;
+    if (!viewport) return undefined;
+
+    const syncTouches = (touches: TouchList) => {
+      const activeIdentifiers = new Set<number>();
+      for (let index = 0; index < touches.length; index += 1) {
+        const touch = touches.item(index);
+        if (!touch) continue;
+        activeIdentifiers.add(touch.identifier);
+        pointersRef.current.set(touch.identifier, { x: touch.clientX, y: touch.clientY });
+      }
+      for (const identifier of pointersRef.current.keys()) {
+        if (!activeIdentifiers.has(identifier)) pointersRef.current.delete(identifier);
+      }
+      return [...pointersRef.current.values()];
+    };
+
+    const startTouchGesture = (event: TouchEvent) => {
+      event.preventDefault();
+      viewport.classList.add('is-interacting');
+      const viewportRect = viewport.getBoundingClientRect();
+      boundsRef.current.viewportWidth = viewportRect.width;
+      boundsRef.current.viewportHeight = viewportRect.height;
+      boundsRef.current.viewportCenterX = viewportRect.left + viewportRect.width / 2;
+      boundsRef.current.viewportCenterY = viewportRect.top + viewportRect.height / 2;
+      measureBounds();
+      const points = syncTouches(event.touches);
+      if (points.length === 1) {
+        gestureRef.current = {
+          startPoint: points[0],
+          startPosition: transformRef.current,
+          ...(transformRef.current.scale <= 1 && {
+            swipeStart: points[0],
+            swipeX: 0,
+            swipeLastX: points[0].x,
+            swipeLastTime: event.timeStamp,
+            swipeVelocityX: 0,
+            canSwipePrevious: Boolean(previousImageUrl && onPrevious),
+            canSwipeNext: Boolean(nextImageUrl && onNext)
+          })
+        };
+        return;
+      }
+      if (points.length >= 2) {
+        applySwipe(0);
+        gestureRef.current = {
+          startPosition: transformRef.current,
+          pinchDistance: distance(points[0], points[1]),
+          pinchScale: transformRef.current.scale,
+          pinchMidpoint: midpoint(points[0], points[1])
+        };
+      }
+    };
+
+    const moveTouchGesture = (event: TouchEvent) => {
+      event.preventDefault();
+      const points = syncTouches(event.touches);
+      const gesture = gestureRef.current;
+      if (
+        points.length >= 2
+        && gesture.pinchDistance
+        && gesture.pinchScale
+        && gesture.pinchMidpoint
+        && gesture.startPosition
+      ) {
+        const currentMidpoint = midpoint(points[0], points[1]);
+        const scale = Math.max(1, Math.min(
+          4,
+          gesture.pinchScale * (distance(points[0], points[1]) / gesture.pinchDistance)
+        ));
+        const ratio = scale / gesture.pinchScale;
+        const center = { x: boundsRef.current.imageCenterX, y: boundsRef.current.imageCenterY };
+        applyTransform({
+          scale,
+          x: currentMidpoint.x - center.x
+            - (gesture.pinchMidpoint.x - center.x - gesture.startPosition.x) * ratio,
+          y: currentMidpoint.y - center.y
+            - (gesture.pinchMidpoint.y - center.y - gesture.startPosition.y) * ratio
+        });
+        return;
+      }
+      if (points.length === 1 && transformRef.current.scale <= 1 && gesture.swipeStart) {
+        const point = points[0];
+        const deltaX = point.x - gesture.swipeStart.x;
+        const deltaY = point.y - gesture.swipeStart.y;
+        if (Math.abs(deltaX) < Math.abs(deltaY)) return;
+        const canNavigate = deltaX < 0 ? gesture.canSwipeNext : gesture.canSwipePrevious;
+        const swipeX = canNavigate ? deltaX : deltaX * 0.24;
+        const elapsed = Math.max(1, event.timeStamp - (gesture.swipeLastTime ?? event.timeStamp));
+        const instantVelocity = (point.x - (gesture.swipeLastX ?? point.x)) / elapsed;
+        gesture.swipeVelocityX = (gesture.swipeVelocityX ?? 0) * 0.35 + instantVelocity * 0.65;
+        gesture.swipeLastX = point.x;
+        gesture.swipeLastTime = event.timeStamp;
+        gesture.swipeX = swipeX;
+        applySwipe(swipeX);
+        return;
+      }
+      if (points.length === 1 && transformRef.current.scale > 1 && gesture.startPoint && gesture.startPosition) {
+        const point = points[0];
+        applyTransform({
+          scale: transformRef.current.scale,
+          x: gesture.startPosition.x + point.x - gesture.startPoint.x,
+          y: gesture.startPosition.y + point.y - gesture.startPoint.y
+        });
+      }
+    };
+
+    const finishTouchGesture = (event: TouchEvent, cancelled: boolean) => {
+      event.preventDefault();
+      const gesture = gestureRef.current;
+      const points = syncTouches(event.touches);
+      if (points.length >= 2) {
+        gestureRef.current = {
+          startPosition: transformRef.current,
+          pinchDistance: distance(points[0], points[1]),
+          pinchScale: transformRef.current.scale,
+          pinchMidpoint: midpoint(points[0], points[1])
+        };
+        return;
+      }
+      if (points.length === 1) {
+        gestureRef.current = { startPoint: points[0], startPosition: transformRef.current };
+        return;
+      }
+
+      gestureRef.current = {};
+      viewport.classList.remove('is-interacting');
+      if (!cancelled && transformRef.current.scale <= 1 && gesture.swipeStart) {
+        const swipeX = gesture.swipeX ?? 0;
+        const swipeDistance = Math.abs(swipeX);
+        const threshold = Math.min(64, Math.max(44, boundsRef.current.viewportWidth * 0.14));
+        const velocityX = gesture.swipeVelocityX ?? 0;
+        const intentionalFlick = swipeDistance >= 18
+          && swipeX * velocityX > 0
+          && Math.abs(velocityX) >= 0.38;
+        const navigate = swipeX < 0 ? onNext : onPrevious;
+        const destinationReady = swipeX < 0 ? gesture.canSwipeNext : gesture.canSwipePrevious;
+        if ((swipeDistance >= threshold || intentionalFlick) && navigate && destinationReady) {
+          const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          const slideTravel = boundsRef.current.viewportWidth + SLIDE_GUTTER_PX;
+          applySwipe(swipeX < 0 ? -slideTravel : slideTravel, !reducedMotion);
+          swipeTimeoutRef.current = window.setTimeout(() => {
+            swipeTimeoutRef.current = 0;
+            navigate();
+          }, reducedMotion ? 0 : 210);
+          return;
+        }
+      }
+
+      applySwipe(0, true);
+      const current = transformRef.current;
+      const next = applyTransform(current.scale <= 1.02 ? { x: 0, y: 0, scale: 1 } : current);
+      setSettledScale(next.scale);
+    };
+
+    const cancelTouchGesture = (event: TouchEvent) => finishTouchGesture(event, true);
+    const endTouchGesture = (event: TouchEvent) => finishTouchGesture(event, false);
+    const listenerOptions: AddEventListenerOptions = { passive: false };
+    viewport.addEventListener('touchstart', startTouchGesture, listenerOptions);
+    viewport.addEventListener('touchmove', moveTouchGesture, listenerOptions);
+    viewport.addEventListener('touchend', endTouchGesture, listenerOptions);
+    viewport.addEventListener('touchcancel', cancelTouchGesture, listenerOptions);
+    return () => {
+      viewport.removeEventListener('touchstart', startTouchGesture, listenerOptions);
+      viewport.removeEventListener('touchmove', moveTouchGesture, listenerOptions);
+      viewport.removeEventListener('touchend', endTouchGesture, listenerOptions);
+      viewport.removeEventListener('touchcancel', cancelTouchGesture, listenerOptions);
+      pointersRef.current.clear();
+    };
+  }, [applySwipe, applyTransform, iosWebKit, isOpen, measureBounds, nextImageUrl, onNext, onPrevious, previousImageUrl]);
+
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
     event.preventDefault();
     setZoom(transformRef.current.scale + (event.deltaY < 0 ? 0.2 : -0.2));
@@ -633,9 +875,11 @@ export function PhotoViewer({
   const visiblePreviousContext = previousContextLabel === undefined ? contextLabel : previousContextLabel;
   const visibleNextContext = nextContextLabel === undefined ? contextLabel : nextContextLabel;
   const currentSource = useOriginalSource ? imageUrl : getCloudinaryImageUrl(imageUrl, 'viewer');
-  const currentFallbackSource = useMemo(() => useOriginalSource ? null : firstReadyImageSource([
-    getCloudinaryImageUrl(imageUrl, 'feed')
-  ]), [imageKey, imageUrl, useOriginalSource]);
+  const currentFallbackSource = useMemo(() => {
+    if (useOriginalSource) return null;
+    const previewSource = getCloudinaryImageUrl(imageUrl, iosWebKit ? 'feed-cell' : 'feed');
+    return iosWebKit ? previewSource : firstReadyImageSource([previewSource]);
+  }, [imageKey, imageUrl, iosWebKit, useOriginalSource]);
   const backdropCandidate = currentFallbackSource ?? (isImageReady(currentSource) ? currentSource : null);
   const [backdropSource, setBackdropSource] = useState<string | null>(null);
   useLayoutEffect(() => {
@@ -650,16 +894,20 @@ export function PhotoViewer({
   }, [backdropCandidate, isOpen]);
   const previousSource = previousImageUrl ? getCloudinaryImageUrl(previousImageUrl, 'viewer') : null;
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
-  const previousFallbackSource = previousImageUrl ? firstReadyImageSource([
-    getCloudinaryImageUrl(previousImageUrl, 'feed')
-  ]) : null;
-  const nextFallbackSource = nextImageUrl ? firstReadyImageSource([
-    getCloudinaryImageUrl(nextImageUrl, 'feed')
-  ]) : null;
+  const previousFallbackSource = previousImageUrl
+    ? (iosWebKit
+        ? getCloudinaryImageUrl(previousImageUrl, 'feed-cell')
+        : firstReadyImageSource([getCloudinaryImageUrl(previousImageUrl, 'feed')]))
+    : null;
+  const nextFallbackSource = nextImageUrl
+    ? (iosWebKit
+        ? getCloudinaryImageUrl(nextImageUrl, 'feed-cell')
+        : firstReadyImageSource([getCloudinaryImageUrl(nextImageUrl, 'feed')]))
+    : null;
   const handleCurrentImageReady = useCallback((_image: HTMLImageElement, finalSource: boolean) => {
     if (activePreloadSessionRef.current !== preloadSession) return;
     measureBounds();
-    if (!isOpen || !finalSource) return;
+    if (!isOpen || !finalSource || iosWebKit) return;
     const sessionIsCurrent = () => activePreloadSessionRef.current === preloadSession;
     if (nextSource) {
       void preloadImage(nextSource, 'normal').then((loaded) => {
@@ -676,7 +924,7 @@ export function PhotoViewer({
         if (sessionIsCurrent() && loaded) refreshNeighborReadiness((version) => version + 1);
       });
     }
-  }, [isOpen, measureBounds, nextSource, preloadSession, previousSource]);
+  }, [iosWebKit, isOpen, measureBounds, nextSource, preloadSession, previousSource]);
   const mediaClassName = (slideContext?: string | null, slideCaption?: string | null) => `photo-viewer__media${slideContext ? ' has-context' : ''}${slideCaption ? ' has-caption' : ''}`;
   const renderContext = (slideContext?: string | null) => slideContext ? (
     <div className="photo-viewer__context-anchor">
@@ -739,7 +987,7 @@ export function PhotoViewer({
                   <div className={mediaClassName(contextLabel, visibleCaption)}>
                     {renderContext(contextLabel)}
                     <PhotoBlock>
-                      <ViewerImage source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} priority onReady={handleCurrentImageReady} />
+                      <ViewerImage source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} imageFrameRef={imageFrameRef} priority onReady={handleCurrentImageReady} />
                       {renderCaption(visibleCaption)}
                     </PhotoBlock>
                   </div>

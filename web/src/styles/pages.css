@@ -957,7 +957,13 @@
 .memory-share-card-theme button > span.is-white { background: #fff; }
 .memory-share-card-theme button > span.is-black { background: #09090b; }
 .memory-share-card-theme strong { color: inherit; font-size: 0.62rem; }
-.memory-share-card-accent-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 10px; }
+.memory-share-card-accent-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin-top: 10px; }
+.memory-share-card-accent-controls .love-color-picker { grid-column: auto; }
+.memory-share-card-accent-controls .love-color-picker__trigger { grid-template-columns: 29px minmax(0, 1fr) 17px; gap: 9px; }
+.memory-share-card-accent-controls .love-color-picker__trigger > span:nth-child(2) { display: flex; min-width: 0; align-items: center; overflow: hidden; }
+.memory-share-card-accent-controls .love-color-picker__trigger strong { overflow: hidden; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.memory-share-card-accent-controls .love-color-picker__trigger small { display: none; }
+.memory-share-card-accent-controls .love-color-picker__trigger > svg { justify-self: end; }
 .memory-share-direction-strip::-webkit-scrollbar,
 .memory-share-photo-strip::-webkit-scrollbar { display: none; }
 .memory-share-formats > div { gap: 8px; }
@@ -1388,22 +1394,27 @@
       align-items: flex-start;
     }
 
-    .relationship-cards-carousel__slide > .relationship-card,
-    .relationship-cards-carousel__slide > .couple-summary-card {
+    .relationship-cards-carousel__slide > .relationship-card {
       height: auto;
       min-height: 174px;
       flex: 0 0 auto;
     }
 
-    .couple-summary-card {
-      grid-auto-rows: max-content;
-      align-content: center;
-      row-gap: 0;
-      padding: 12px 16px 14px;
+    .relationship-cards-carousel__slide > .couple-summary-card {
+      height: auto;
+      min-height: 0;
+      flex: 0 0 auto;
     }
 
-    .couple-summary-card__avatars { margin-top: 5px; }
-    .couple-summary-card h2 { margin-top: 5px; }
+    .couple-summary-card {
+      grid-auto-rows: max-content;
+      align-content: start;
+      row-gap: 0;
+      padding: 10px 16px 12px;
+    }
+
+    .couple-summary-card__avatars { margin-top: 4px; }
+    .couple-summary-card h2 { margin-top: 4px; }
     .couple-summary-card__relationship { margin-top: 2px; }
 
     .home-grid,
@@ -1437,19 +1448,48 @@
     }
 
     .memories-feed .memory-card__header {
+      display: grid;
       min-height: 0;
-      gap: 8px;
-      padding: 9px 13px 8px;
+      grid-template-columns: 36px minmax(0, 1fr) max-content;
+      align-items: center;
+      column-gap: 8px;
+      padding: 8px 13px 7px;
+    }
+
+    .memories-feed .memory-card__author {
+      display: grid;
+      align-self: center;
+      line-height: 0;
+      place-items: center;
     }
 
     .memories-feed .memory-card__author-copy {
+      width: 100%;
+      align-self: center;
       align-content: center;
       gap: 0;
+      justify-items: start;
     }
 
-    .memories-feed .memory-card__header strong { line-height: 1.25; }
-    .memories-feed .memory-card__header span,
-    .memories-feed .memory-card__header time { line-height: 1.3; }
+    .memories-feed .memory-card__header strong,
+    .memories-feed .memory-card__header span {
+      display: block;
+      overflow: hidden;
+      max-width: 100%;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .memories-feed .memory-card__header strong { line-height: 1.2; }
+    .memories-feed .memory-card__header span { line-height: 1.25; }
+
+    .memories-feed .memory-card__header time {
+      margin-left: 0;
+      align-self: center;
+      justify-self: end;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
 
     .memories-feed .memory-card__photo,
     .memories-feed .memory-card__photo > .memory-media,
