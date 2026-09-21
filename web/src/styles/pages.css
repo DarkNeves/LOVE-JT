@@ -1197,14 +1197,19 @@
 }
 .relationship-cards-carousel__slide > .couple-summary-card .couple-summary-card__hearts svg { color: var(--color-on-primary); }
 .relationship-cards-carousel.is-ios-webkit .relationship-cards-carousel__slide > .couple-summary-card {
-  height: auto;
-  min-height: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 174px;
+  min-height: 174px;
   grid-template-rows: repeat(4, max-content);
   align-self: flex-start;
   align-content: start;
   row-gap: 0;
-  flex: 0 0 auto;
+  flex: 0 0 100%;
   padding: 8px 16px 10px;
+  box-sizing: border-box;
+  border-radius: 26px;
 }
 .relationship-cards-carousel.is-ios-webkit .couple-summary-card > .eyebrow { line-height: 1.1; }
 .relationship-cards-carousel.is-ios-webkit .couple-summary-card__avatars { margin-top: 2px; }
