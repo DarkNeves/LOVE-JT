@@ -33,9 +33,14 @@ interface ViewerTransform extends Point {
 }
 
 const SLIDE_GUTTER_PX = 12;
+const IMAGE_CROSSFADE_MS = 120;
 
-function isAndroidDevice() {
-  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+interface ViewerImageLayer {
+  id: number;
+  source: string;
+  target: string;
+  final: boolean;
+  ready: boolean;
 }
 
 const ViewerImage = memo(function ViewerImage({
@@ -55,52 +60,204 @@ const ViewerImage = memo(function ViewerImage({
   loadSource?: boolean;
   onReady?: (image: HTMLImageElement, finalSource: boolean) => void;
 }) {
-  const [finalInitiallyReady] = useState(() => isImageReady(source));
-  const [previewSource] = useState(() => finalInitiallyReady ? null : firstReadyImageSource([fallbackSource]));
-  const [finalReady, setFinalReady] = useState(finalInitiallyReady);
-  const [finalFailed, setFinalFailed] = useState(false);
-  const ready = finalReady || Boolean(previewSource);
-  const hasInitialImage = finalInitiallyReady || Boolean(previewSource);
-  const shouldLoadFinal = !finalFailed && (loadSource || finalInitiallyReady);
+  const initialFinalReady = isImageReady(source);
+  const initialPreviewSource = initialFinalReady ? null : firstReadyImageSource([fallbackSource]);
+  const initialSource = initialFinalReady ? source : initialPreviewSource;
+  const [visibleLayer, setVisibleLayer] = useState<ViewerImageLayer | null>(() => initialSource ? {
+    id: 0,
+    source: initialSource,
+    target: source,
+    final: initialFinalReady,
+    ready: true
+  } : null);
+  const [incomingLayer, setIncomingLayer] = useState<ViewerImageLayer | null>(null);
+  const layerIdRef = useRef(0);
+  const promotionTimeoutRef = useRef(0);
+  const failedSourcesRef = useRef(new Set<string>());
+  const reportedLayerRef = useRef(-1);
+  const targetSourceRef = useRef(source);
+  targetSourceRef.current = source;
+
+  useLayoutEffect(() => {
+    targetSourceRef.current = source;
+    reportedLayerRef.current = -1;
+    failedSourcesRef.current.delete(source);
+    if (promotionTimeoutRef.current) {
+      window.clearTimeout(promotionTimeoutRef.current);
+      promotionTimeoutRef.current = 0;
+    }
+    setIncomingLayer(null);
+    const finalReady = isImageReady(source);
+    const readySource = finalReady ? source : firstReadyImageSource([fallbackSource]);
+    if (readySource) {
+      setVisibleLayer((current) => current?.target === source ? current : {
+        id: ++layerIdRef.current,
+        source: readySource,
+        target: source,
+        final: finalReady,
+        ready: true
+      });
+    }
+  }, [fallbackSource, source]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (incomingLayer || (visibleLayer?.target === source && visibleLayer.final)) return undefined;
+
+    const queueNextLayer = async () => {
+      const changingPhoto = visibleLayer?.target !== source;
+      const readyPreview = changingPhoto ? firstReadyImageSource([fallbackSource]) : null;
+      const nextSource = readyPreview ?? source;
+      const final = nextSource === source;
+      if (failedSourcesRef.current.has(nextSource)) return;
+      if (final && !priority && !loadSource && !isImageReady(nextSource)) return;
+
+      const loaded = isImageReady(nextSource)
+        || await preloadImage(nextSource, priority ? 'high' : final ? 'normal' : 'low');
+      if (!loaded || cancelled || targetSourceRef.current !== source) return;
+      setIncomingLayer((current) => current ?? {
+        id: ++layerIdRef.current,
+        source: nextSource,
+        target: source,
+        final,
+        ready: false
+      });
+    };
+
+    void queueNextLayer();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fallbackSource, incomingLayer, loadSource, priority, source, visibleLayer]);
+
+  useLayoutEffect(() => {
+    if (
+      !visibleLayer
+      || visibleLayer.target !== source
+      || reportedLayerRef.current === visibleLayer.id
+    ) return;
+    const image = imageRef?.current;
+    if (!image?.complete || image.naturalWidth <= 0) return;
+    reportedLayerRef.current = visibleLayer.id;
+    onReady?.(image, visibleLayer.final);
+  }, [imageRef, onReady, source, visibleLayer]);
+
+  useEffect(() => () => {
+    if (promotionTimeoutRef.current) window.clearTimeout(promotionTimeoutRef.current);
+  }, []);
+
+  const reportVisibleImageReady = (layer: ViewerImageLayer, image: HTMLImageElement) => {
+    void decodeImageElement(image, layer.source).then((loaded) => {
+      if (
+        !loaded
+        || targetSourceRef.current !== layer.target
+        || reportedLayerRef.current === layer.id
+      ) return;
+      reportedLayerRef.current = layer.id;
+      onReady?.(image, layer.final);
+    });
+  };
+
+  const promoteIncomingLayer = (layer: ViewerImageLayer, image: HTMLImageElement) => {
+    void decodeImageElement(image, layer.source).then((loaded) => {
+      if (!loaded || targetSourceRef.current !== layer.target) return;
+      image.style.transform = imageRef?.current?.style.transform ?? '';
+      setIncomingLayer((current) => current?.id === layer.id ? { ...current, ready: true } : current);
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      promotionTimeoutRef.current = window.setTimeout(() => {
+        promotionTimeoutRef.current = 0;
+        if (targetSourceRef.current !== layer.target) return;
+        setVisibleLayer({ ...layer, ready: true });
+        setIncomingLayer((current) => current?.id === layer.id ? null : current);
+      }, reducedMotion ? 0 : IMAGE_CROSSFADE_MS);
+    });
+  };
 
   return (
-    <div className={`photo-viewer__image-frame${ready ? ' is-ready' : ''}${hasInitialImage ? ' has-initial-image' : ''}${previewSource ? ' has-preview' : ''}${finalReady ? ' is-final-ready' : ''}`}>
-      {!ready ? <span className="photo-viewer__image-placeholder" aria-hidden="true" /> : null}
-      {previewSource ? (
+    <div className={`photo-viewer__image-frame${visibleLayer ? ' is-ready' : ''}`}>
+      {!visibleLayer ? <span className="photo-viewer__image-placeholder" aria-hidden="true" /> : null}
+      {visibleLayer ? (
         <img
-          className="photo-viewer__image photo-viewer__image--preview"
-          src={previewSource}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          decoding="async"
-          fetchPriority="high"
-        />
-      ) : null}
-      {shouldLoadFinal ? (
-        <img
+          key={visibleLayer.id}
           ref={imageRef}
-          className="photo-viewer__image photo-viewer__image--final"
-          src={source}
-          alt={alt}
+          className="photo-viewer__image photo-viewer__image--visible"
+          src={visibleLayer.source}
+          alt={visibleLayer.target === source ? alt : ''}
+          aria-hidden={visibleLayer.target === source ? undefined : true}
           draggable={false}
           decoding="async"
           loading={priority ? 'eager' : 'lazy'}
           fetchPriority={priority ? 'high' : 'low'}
-          onLoad={(event) => {
-            const image = event.currentTarget;
-            void decodeImageElement(image, source).then((loaded) => {
-              if (!loaded) return;
-              setFinalReady(true);
-              onReady?.(image, true);
-            });
+          onLoad={(event) => reportVisibleImageReady(visibleLayer, event.currentTarget)}
+        />
+      ) : null}
+      {incomingLayer ? (
+        <img
+          key={incomingLayer.id}
+          className={`photo-viewer__image photo-viewer__image--incoming${incomingLayer.ready ? ' is-ready' : ''}`}
+          src={incomingLayer.source}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          decoding="async"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : 'low'}
+          onLoad={(event) => promoteIncomingLayer(incomingLayer, event.currentTarget)}
+          onError={() => {
+            failedSourcesRef.current.add(incomingLayer.source);
+            setIncomingLayer((current) => current?.id === incomingLayer.id ? null : current);
           }}
-          onError={() => setFinalFailed(true)}
         />
       ) : null}
     </div>
   );
 });
+
+function PhotoBlock({ children }: { children: ReactNode }) {
+  const blockRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const block = blockRef.current;
+    if (!block) return;
+    let observedImage: HTMLImageElement | null = null;
+    const updateCaptionWidth = () => {
+      if (!observedImage?.offsetWidth) return;
+      const width = `${observedImage.offsetWidth}px`;
+      if (block.style.getPropertyValue('--photo-viewer-caption-width') !== width) {
+        block.style.setProperty('--photo-viewer-caption-width', width);
+      }
+    };
+    const resizeObserver = new ResizeObserver(updateCaptionWidth);
+    const observeVisibleImage = () => {
+      const image = block.querySelector<HTMLImageElement>('.photo-viewer__image--visible');
+      if (image === observedImage) {
+        updateCaptionWidth();
+        return;
+      }
+      if (observedImage) resizeObserver.unobserve(observedImage);
+      observedImage = image;
+      if (observedImage) {
+        resizeObserver.observe(observedImage);
+        updateCaptionWidth();
+      }
+    };
+    const mutationObserver = new MutationObserver(observeVisibleImage);
+    mutationObserver.observe(block, {
+      attributes: true,
+      attributeFilter: ['class', 'src'],
+      childList: true,
+      subtree: true
+    });
+    observeVisibleImage();
+    return () => {
+      mutationObserver.disconnect();
+      resizeObserver.disconnect();
+    };
+  }, []);
+
+  return <div ref={blockRef} className="photo-viewer__photo-block">{children}</div>;
+}
 
 interface PhotoViewerProps {
   isOpen: boolean;
@@ -166,6 +323,7 @@ export function PhotoViewer({
   const swipeFrameRef = useRef(0);
   const swipeTimeoutRef = useRef(0);
   const activePreloadSessionRef = useRef<symbol | null>(preloadSession);
+  const backdropSessionStartedRef = useRef(false);
   const transformRef = useRef<ViewerTransform>({ x: 0, y: 0, scale: 1 });
   const boundsRef = useRef({
     viewportWidth: 0,
@@ -474,15 +632,22 @@ export function PhotoViewer({
   const visibleNextCaption = (nextCaption === undefined ? caption : nextCaption)?.trim();
   const visiblePreviousContext = previousContextLabel === undefined ? contextLabel : previousContextLabel;
   const visibleNextContext = nextContextLabel === undefined ? contextLabel : nextContextLabel;
-  const androidViewer = isAndroidDevice();
   const currentSource = useOriginalSource ? imageUrl : getCloudinaryImageUrl(imageUrl, 'viewer');
   const currentFallbackSource = useMemo(() => useOriginalSource ? null : firstReadyImageSource([
     getCloudinaryImageUrl(imageUrl, 'feed')
   ]), [imageKey, imageUrl, useOriginalSource]);
-  const backdropSource = useMemo(
-    () => currentFallbackSource ?? (isImageReady(currentSource) ? currentSource : null),
-    [currentFallbackSource, currentSource, imageKey, isOpen]
-  );
+  const backdropCandidate = currentFallbackSource ?? (isImageReady(currentSource) ? currentSource : null);
+  const [backdropSource, setBackdropSource] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      backdropSessionStartedRef.current = false;
+      setBackdropSource(null);
+      return;
+    }
+    if (backdropSessionStartedRef.current) return;
+    backdropSessionStartedRef.current = true;
+    setBackdropSource(backdropCandidate);
+  }, [backdropCandidate, isOpen]);
   const previousSource = previousImageUrl ? getCloudinaryImageUrl(previousImageUrl, 'viewer') : null;
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
   const previousFallbackSource = previousImageUrl ? firstReadyImageSource([
@@ -524,7 +689,7 @@ export function PhotoViewer({
     isOpen ? (
         <div
           ref={dialogRef}
-          className={`photo-viewer${androidViewer ? ' photo-viewer--android' : ''}`}
+          className={`photo-viewer${actions ? ' has-actions' : ''}`}
           role="dialog"
           aria-modal="true"
           aria-label="Visualizador de foto"
@@ -563,35 +728,41 @@ export function PhotoViewer({
                   <div key={previousImageKey ?? previousImageUrl} className="photo-viewer__slide photo-viewer__slide--previous" aria-hidden="true">
                     <div className={mediaClassName(visiblePreviousContext, visiblePreviousCaption)}>
                       {renderContext(visiblePreviousContext)}
-                      <ViewerImage source={previousSource} fallbackSource={previousFallbackSource} alt="" loadSource={isImageReady(previousSource)} />
-                      {renderCaption(visiblePreviousCaption)}
+                      <PhotoBlock>
+                        <ViewerImage source={previousSource} fallbackSource={previousFallbackSource} alt="" loadSource={isImageReady(previousSource)} />
+                        {renderCaption(visiblePreviousCaption)}
+                      </PhotoBlock>
                     </div>
                   </div>
                 ) : null}
-                <div key={imageKey} className="photo-viewer__slide photo-viewer__slide--current">
+                <div key="current" className="photo-viewer__slide photo-viewer__slide--current">
                   <div className={mediaClassName(contextLabel, visibleCaption)}>
                     {renderContext(contextLabel)}
-                    <ViewerImage source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} priority onReady={handleCurrentImageReady} />
-                    {renderCaption(visibleCaption)}
+                    <PhotoBlock>
+                      <ViewerImage source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} priority onReady={handleCurrentImageReady} />
+                      {renderCaption(visibleCaption)}
+                    </PhotoBlock>
                   </div>
                 </div>
                 {nextSource && nextImageUrl ? (
                   <div key={nextImageKey ?? nextImageUrl} className="photo-viewer__slide photo-viewer__slide--next" aria-hidden="true">
                     <div className={mediaClassName(visibleNextContext, visibleNextCaption)}>
                       {renderContext(visibleNextContext)}
-                      <ViewerImage source={nextSource} fallbackSource={nextFallbackSource} alt="" loadSource={isImageReady(nextSource)} />
-                      {renderCaption(visibleNextCaption)}
+                      <PhotoBlock>
+                        <ViewerImage source={nextSource} fallbackSource={nextFallbackSource} alt="" loadSource={isImageReady(nextSource)} />
+                        {renderCaption(visibleNextCaption)}
+                      </PhotoBlock>
                     </div>
                   </div>
                 ) : null}
               </div>
             </div>
-            {actions ? (
-              <div className="photo-viewer__footer">
-                <div className="photo-viewer__actions">{actions}</div>
-              </div>
-            ) : null}
           </div>
+          {actions ? (
+            <div className="photo-viewer__actions-footer" onPointerDown={(event) => event.stopPropagation()}>
+              <div className="photo-viewer__actions">{actions}</div>
+            </div>
+          ) : null}
         </div>
       ) : null,
     document.body
