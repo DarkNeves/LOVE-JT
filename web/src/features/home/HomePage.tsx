@@ -8,7 +8,7 @@ import { Brand } from '../../components/common/Brand';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageTransition } from '../../components/motion/LoveMotion';
-import { decodeImageElement, preloadImage } from '../../services/imageLoading';
+import { decodeImageElement, isIOSWebKitImageEnvironment, preloadImage } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import { formatEventDate } from '../../utils/date';
 import { memoryFeedImageVariant, memoryFramingStyle, postMediaItems } from '../../utils/memoryDisplay';
@@ -53,6 +53,7 @@ export function HomePage() {
   const reduceMotion = useReducedMotion();
   const { user, partner, room } = useSessionBootstrap();
   const data = useHomeData();
+  const iosWebKit = isIOSWebKitImageEnvironment();
   const [isOpeningMonthlyGoal, setIsOpeningMonthlyGoal] = useState(false);
   const monthlyGoalNavigationTimerRef = useRef(0);
 
@@ -118,8 +119,8 @@ export function HomePage() {
                   <img
                     src={source}
                     alt={post.caption}
-                    loading={memoriesAreFirst ? 'eager' : 'lazy'}
-                    fetchPriority={memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
+                    loading={iosWebKit || memoriesAreFirst ? 'eager' : 'lazy'}
+                    fetchPriority={iosWebKit ? (index === 0 ? 'high' : 'auto') : memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
                     decoding="async"
                     onLoad={(event) => void decodeImageElement(event.currentTarget, source)}
                     style={memoryFramingStyle(post)}
@@ -221,8 +222,8 @@ export function HomePage() {
               <img
                 src={getCloudinaryImageUrl(data.monthlyGoal.completion_photos[0].media_url, 'home-card')}
                 alt=""
-                loading="lazy"
-                fetchPriority="low"
+                loading={iosWebKit ? 'eager' : 'lazy'}
+                fetchPriority={iosWebKit ? 'auto' : 'low'}
                 decoding="async"
                 onLoad={(event) => void decodeImageElement(event.currentTarget)}
               />

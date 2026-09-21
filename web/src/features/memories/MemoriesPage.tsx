@@ -672,9 +672,10 @@ export function MemoriesPage() {
     }
     return groups;
   }, [galleryPhotos]);
+  const iosDevice = useMemo(isIOSDevice, []);
   const priorityGalleryIds = useMemo(
-    () => new Set(galleryPhotos.slice(0, 4).map((photo) => photo.id)),
-    [galleryPhotos]
+    () => new Set(galleryPhotos.slice(0, iosDevice ? 8 : 4).map((photo) => photo.id)),
+    [galleryPhotos, iosDevice]
   );
   const activeViewerPhotos = view === 'gallery' ? galleryPhotos : viewerPhotos;
   const selectedPhotoIndex = activeViewerPhotos.findIndex((photo) => photo.id === selectedPhotoId);

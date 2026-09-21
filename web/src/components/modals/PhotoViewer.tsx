@@ -207,6 +207,7 @@ const ViewerImage = memo(function ViewerImage({
         promotingLayerRef.current = -1;
         return;
       }
+      void decodeImageElement(image, layer.source);
       promote();
       return;
     }
@@ -878,7 +879,7 @@ export function PhotoViewer({
   const currentFallbackSource = useMemo(() => {
     if (useOriginalSource) return null;
     const previewSource = getCloudinaryImageUrl(imageUrl, iosWebKit ? 'feed-cell' : 'feed');
-    return iosWebKit ? previewSource : firstReadyImageSource([previewSource]);
+    return iosWebKit ? firstReadyImageSource([previewSource]) ?? previewSource : firstReadyImageSource([previewSource]);
   }, [imageKey, imageUrl, iosWebKit, useOriginalSource]);
   const backdropCandidate = currentFallbackSource ?? (isImageReady(currentSource) ? currentSource : null);
   const [backdropSource, setBackdropSource] = useState<string | null>(null);
@@ -896,12 +897,14 @@ export function PhotoViewer({
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
   const previousFallbackSource = previousImageUrl
     ? (iosWebKit
-        ? getCloudinaryImageUrl(previousImageUrl, 'feed-cell')
+        ? firstReadyImageSource([getCloudinaryImageUrl(previousImageUrl, 'feed-cell')])
+          ?? getCloudinaryImageUrl(previousImageUrl, 'feed-cell')
         : firstReadyImageSource([getCloudinaryImageUrl(previousImageUrl, 'feed')]))
     : null;
   const nextFallbackSource = nextImageUrl
     ? (iosWebKit
-        ? getCloudinaryImageUrl(nextImageUrl, 'feed-cell')
+        ? firstReadyImageSource([getCloudinaryImageUrl(nextImageUrl, 'feed-cell')])
+          ?? getCloudinaryImageUrl(nextImageUrl, 'feed-cell')
         : firstReadyImageSource([getCloudinaryImageUrl(nextImageUrl, 'feed')]))
     : null;
   const handleCurrentImageReady = useCallback((_image: HTMLImageElement, finalSource: boolean) => {

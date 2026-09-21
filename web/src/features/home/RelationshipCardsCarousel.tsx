@@ -35,6 +35,12 @@ interface PageMetrics {
 
 const HOME_RELATIONSHIP_CARD_STORAGE_KEY = 'love-jt/home-relationship-card-v1';
 
+function isIOSWebKit() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 function carouselStorageKey(userId?: string | null) {
   return `${HOME_RELATIONSHIP_CARD_STORAGE_KEY}:${userId ?? 'local'}`;
 }
@@ -57,6 +63,7 @@ function storeCard(storageKey: string, index: number) {
 
 export function RelationshipCardsCarousel({ user, partner, relationshipStartDate }: RelationshipCardsCarouselProps) {
   const storageKey = carouselStorageKey(user?.user_id);
+  const [iosWebKit] = useState(isIOSWebKit);
   const [activeIndex, setActiveIndex] = useState(() => readStoredCard(storageKey));
   const viewportRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -190,7 +197,7 @@ export function RelationshipCardsCarousel({ user, partner, relationshipStartDate
 
   return (
     <>
-      <section className="relationship-cards-carousel" aria-label="Cards do relacionamento" data-tab-swipe-ignore>
+      <section className={`relationship-cards-carousel${iosWebKit ? ' is-ios-webkit' : ''}`} aria-label="Cards do relacionamento" data-tab-swipe-ignore>
         <div
           ref={viewportRef}
           className="relationship-cards-carousel__viewport"

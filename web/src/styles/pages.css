@@ -1196,6 +1196,22 @@
   box-shadow: 0 8px 22px color-mix(in srgb, #000 20%, transparent);
 }
 .relationship-cards-carousel__slide > .couple-summary-card .couple-summary-card__hearts svg { color: var(--color-on-primary); }
+.relationship-cards-carousel.is-ios-webkit .relationship-cards-carousel__slide > .couple-summary-card {
+  height: auto;
+  min-height: 0;
+  grid-template-rows: repeat(4, max-content);
+  align-self: flex-start;
+  align-content: start;
+  row-gap: 0;
+  flex: 0 0 auto;
+  padding: 8px 16px 10px;
+}
+.relationship-cards-carousel.is-ios-webkit .couple-summary-card > .eyebrow { line-height: 1.1; }
+.relationship-cards-carousel.is-ios-webkit .couple-summary-card__avatars { margin-top: 2px; }
+.relationship-cards-carousel.is-ios-webkit .couple-summary-card__person > span { line-height: 1.1; }
+.relationship-cards-carousel.is-ios-webkit .couple-summary-card h2 { margin-top: 2px; line-height: 1.15; }
+.relationship-cards-carousel.is-ios-webkit .couple-summary-card__relationship { gap: 0; margin-top: 1px; line-height: 1.2; }
+.relationship-cards-carousel.is-ios-webkit .couple-summary-card > p { line-height: 1.2; }
 .profile-page__error { margin-block: -3px 1px; }
 .profile-accordion { overflow: hidden; padding: 0; }
 .profile-accordion__trigger { display: grid; width: 100%; min-height: 70px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 14px 16px; color: var(--text); background: transparent; cursor: pointer; text-align: left; }

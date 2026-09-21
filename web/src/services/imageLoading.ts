@@ -2,6 +2,7 @@ export type ImageLoadPriority = 'high' | 'normal' | 'low';
 
 const MAX_READY_SOURCES = 256;
 const MAX_CONCURRENT_PRELOADS = 2;
+const IOS_IMAGE_TIMEOUT_MS = 15_000;
 const readySources = new Map<string, true>();
 
 type PreloadTask = {
@@ -14,9 +15,16 @@ type PreloadTask = {
 };
 
 const preloadTasks = new Map<string, PreloadTask>();
+const iosImmediateTasks = new Map<string, Promise<boolean>>();
 const decodeRequests = new Map<string, Promise<boolean>>();
 const preloadQueue: PreloadTask[] = [];
 let activePreloads = 0;
+
+export function isIOSWebKitImageEnvironment() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
 
 function priorityRank(priority: ImageLoadPriority) {
   return priority === 'high' ? 2 : priority === 'normal' ? 1 : 0;
@@ -79,6 +87,12 @@ export async function decodeImageElement(image: HTMLImageElement, source = image
   if (!source || image.naturalWidth <= 0) return false;
   if (isImageReady(source)) return true;
 
+  if (isIOSWebKitImageEnvironment()) {
+    const loaded = image.naturalHeight > 0;
+    if (loaded) rememberReadySource(source);
+    return loaded;
+  }
+
   const pending = preloadTasks.get(source);
   if (pending?.started && await pending.promise) return true;
 
@@ -102,9 +116,43 @@ export async function decodeImageElement(image: HTMLImageElement, source = image
   return request;
 }
 
+function loadIOSImageImmediately(source: string) {
+  if (isImageReady(source)) return Promise.resolve(true);
+  const existing = iosImmediateTasks.get(source);
+  if (existing) return existing;
+
+  const request = new Promise<boolean>((resolve) => {
+    const image = new Image();
+    let settled = false;
+    let timeout = 0;
+    const finish = (loaded: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      if (loaded) rememberReadySource(source);
+      image.onload = null;
+      image.onerror = null;
+      if (!loaded) image.src = '';
+      resolve(loaded);
+    };
+    timeout = window.setTimeout(() => finish(false), IOS_IMAGE_TIMEOUT_MS);
+    image.decoding = 'async';
+    image.loading = 'eager';
+    image.fetchPriority = 'high';
+    image.onload = () => finish(image.naturalWidth > 0 && image.naturalHeight > 0);
+    image.onerror = () => finish(false);
+    image.src = source;
+  }).finally(() => {
+    if (iosImmediateTasks.get(source) === request) iosImmediateTasks.delete(source);
+  });
+  iosImmediateTasks.set(source, request);
+  return request;
+}
+
 export function preloadImage(source: string, priority: ImageLoadPriority = 'normal') {
   if (!source) return Promise.resolve(false);
   if (isImageReady(source)) return Promise.resolve(true);
+  if (priority === 'high' && isIOSWebKitImageEnvironment()) return loadIOSImageImmediately(source);
   const pending = preloadTasks.get(source);
   if (pending) {
     if (priorityRank(priority) > priorityRank(pending.priority)) {
@@ -144,23 +192,31 @@ export function preloadImage(source: string, priority: ImageLoadPriority = 'norm
       const image = new Image();
       task.image = image;
       let settled = false;
+      const iosWebKit = isIOSWebKitImageEnvironment();
+      let timeout = 0;
       image.decoding = 'async';
       image.fetchPriority = imageFetchPriority(task.priority);
 
       const finish = (loaded: boolean) => {
         if (settled) return;
         settled = true;
+        if (timeout) window.clearTimeout(timeout);
         if (loaded) rememberReadySource(source);
         preloadTasks.delete(source);
         task.image = null;
         activePreloads -= 1;
+        image.onload = null;
+        image.onerror = null;
+        if (!loaded && iosWebKit) image.src = '';
         resolveRequest(loaded);
         runQueuedPreloads();
       };
+      if (iosWebKit) timeout = window.setTimeout(() => finish(false), IOS_IMAGE_TIMEOUT_MS);
 
       image.onload = () => {
-        const complete = () => finish(image.naturalWidth > 0);
-        if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(complete);
+        const complete = () => finish(image.naturalWidth > 0 && (!iosWebKit || image.naturalHeight > 0));
+        if (iosWebKit) complete();
+        else if (typeof image.decode === 'function') void image.decode().catch(() => undefined).then(complete);
         else complete();
       };
       image.onerror = () => finish(false);

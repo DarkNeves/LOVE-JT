@@ -1,5 +1,8 @@
 import { UserRound } from 'lucide-react';
 
+import { isIOSWebKitImageEnvironment } from '../../services/imageLoading';
+import { getCloudinaryImageUrl } from '../../services/posts';
+
 interface AvatarProps {
   src?: string | null;
   name?: string | null;
@@ -9,6 +12,8 @@ interface AvatarProps {
 }
 
 export function Avatar({ src, name, size = 'md', crossOrigin, exportFallback = false }: AvatarProps) {
+  const iosWebKit = isIOSWebKitImageEnvironment();
+  const imageSource = src && iosWebKit ? getCloudinaryImageUrl(src, 'thumbnail') : src;
   const initials = name
     ?.split(/\s+/)
     .filter(Boolean)
@@ -18,17 +23,20 @@ export function Avatar({ src, name, size = 'md', crossOrigin, exportFallback = f
 
   return (
     <span className={`avatar avatar--${size}`} title={name ?? undefined}>
-      {src ? (
+      {imageSource ? (
         <img
-          src={src}
+          src={imageSource}
           crossOrigin={crossOrigin}
           data-export-optional={exportFallback ? 'true' : undefined}
           data-export-fallback={exportFallback ? initials || '♡' : undefined}
           alt={name ? `Foto de ${name}` : 'Foto de perfil'}
+          loading={iosWebKit ? 'eager' : undefined}
+          fetchPriority={iosWebKit ? 'high' : undefined}
+          decoding={iosWebKit ? 'async' : undefined}
         />
       ) : null}
-      {!src && initials ? <span aria-hidden="true">{initials}</span> : null}
-      {!src && !initials ? <UserRound aria-hidden="true" /> : null}
+      {!imageSource && initials ? <span aria-hidden="true">{initials}</span> : null}
+      {!imageSource && !initials ? <UserRound aria-hidden="true" /> : null}
     </span>
   );
 }
