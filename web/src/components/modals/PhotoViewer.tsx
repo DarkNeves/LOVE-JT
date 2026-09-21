@@ -19,7 +19,9 @@ import {
   decodeImageElement,
   firstReadyImageSource,
   isImageReady,
-  preloadImage
+  markImageReady,
+  preloadImage,
+  promotePreloadTask
 } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 
@@ -71,15 +73,29 @@ const ViewerImage = memo(function ViewerImage({
   const initialFinalReady = isImageReady(source);
   const initialPreviewSource = initialFinalReady ? null : firstReadyImageSource([fallbackSource]);
   const initialSource = initialFinalReady ? source : initialPreviewSource;
-  const [visibleLayer, setVisibleLayer] = useState<ViewerImageLayer | null>(() => initialSource ? {
-    id: 0,
-    source: initialSource,
-    target: source,
-    final: initialFinalReady,
-    ready: true
-  } : null);
-  const [incomingLayer, setIncomingLayer] = useState<ViewerImageLayer | null>(null);
+  // On iOS, if no cached source is found, still mount an <img> with the
+  // best available URL (fallback or source) so Safari starts loading
+  // immediately instead of showing a blank placeholder.
   const iosWebKit = useMemo(isIOSWebKit, []);
+  const iosImmediateSource = !initialSource && iosWebKit ? (fallbackSource || source) : null;
+  const [visibleLayer, setVisibleLayer] = useState<ViewerImageLayer | null>(() => {
+    if (initialSource) return {
+      id: 0,
+      source: initialSource,
+      target: source,
+      final: initialFinalReady,
+      ready: true
+    };
+    if (iosImmediateSource) return {
+      id: 0,
+      source: iosImmediateSource,
+      target: source,
+      final: iosImmediateSource === source,
+      ready: false
+    };
+    return null;
+  });
+  const [incomingLayer, setIncomingLayer] = useState<ViewerImageLayer | null>(null);
   const layerIdRef = useRef(0);
   const promotionTimeoutRef = useRef(0);
   const incomingImageRef = useRef<HTMLImageElement>(null);
@@ -109,24 +125,54 @@ const ViewerImage = memo(function ViewerImage({
         final: finalReady,
         ready: true
       });
+    } else if (iosWebKit) {
+      // No cached source available — render an <img> immediately with
+      // the best URL so Safari starts its native HTTP load.  The layer
+      // starts with ready=false; its onLoad handler will promote it.
+      const immediateUrl = fallbackSource || source;
+      setVisibleLayer((current) => {
+        if (current?.target === source && current.source === immediateUrl) return current;
+        return {
+          id: ++layerIdRef.current,
+          source: immediateUrl,
+          target: source,
+          final: immediateUrl === source,
+          ready: false
+        };
+      });
     }
-  }, [fallbackSource, source]);
+  }, [fallbackSource, iosWebKit, source]);
 
   useEffect(() => {
     let cancelled = false;
     if (incomingLayer || (visibleLayer?.target === source && visibleLayer.final)) return undefined;
 
     const queueNextLayer = async () => {
-      const changingPhoto = visibleLayer?.target !== source;
-      const readyPreview = changingPhoto
-        ? (iosWebKit ? fallbackSource ?? null : firstReadyImageSource([fallbackSource]))
-        : null;
-      const nextSource = readyPreview ?? source;
-      const final = nextSource === source;
-      if (failedSourcesRef.current.has(nextSource)) return;
-      if (final && !priority && !loadSource && !isImageReady(nextSource)) return;
+      // If the visible layer already shows a non-final source for the
+      // current target, we only need the high-res upgrade.
+      const needsUpgradeOnly = visibleLayer?.target === source && !visibleLayer.final;
 
       if (iosWebKit) {
+        // On iOS the active image must never wait for the preload queue.
+        // When we need the high-res upgrade, create an incoming layer
+        // directly with the viewer source; Safari's native <img> will
+        // load it.  Promote any existing preload task for this source.
+        if (needsUpgradeOnly || priority) {
+          if (failedSourcesRef.current.has(source)) return;
+          promotePreloadTask(source);
+          setIncomingLayer((current) => current ?? {
+            id: ++layerIdRef.current,
+            source,
+            target: source,
+            final: true,
+            ready: false
+          });
+          return;
+        }
+        // Changing photo — try to show fallback first, then final.
+        const nextSource = fallbackSource ?? source;
+        const final = nextSource === source;
+        if (failedSourcesRef.current.has(nextSource)) return;
         setIncomingLayer((current) => current ?? {
           id: ++layerIdRef.current,
           source: nextSource,
@@ -136,6 +182,16 @@ const ViewerImage = memo(function ViewerImage({
         });
         return;
       }
+
+      // Non-iOS path (unchanged).
+      const changingPhoto = visibleLayer?.target !== source;
+      const readyPreview = changingPhoto
+        ? firstReadyImageSource([fallbackSource])
+        : null;
+      const nextSource = readyPreview ?? source;
+      const final = nextSource === source;
+      if (failedSourcesRef.current.has(nextSource)) return;
+      if (final && !priority && !loadSource && !isImageReady(nextSource)) return;
 
       const loaded = isImageReady(nextSource)
         || await preloadImage(nextSource, priority ? 'high' : final ? 'normal' : 'low');
@@ -173,6 +229,26 @@ const ViewerImage = memo(function ViewerImage({
   }, []);
 
   const reportVisibleImageReady = (layer: ViewerImageLayer, image: HTMLImageElement) => {
+    if (iosWebKit) {
+      // iOS: if the image has valid dimensions, it is renderable.
+      // Mark it ready synchronously so we never gate visibility on
+      // an asynchronous decode promise.
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+        markImageReady(layer.source);
+        // If this layer was mounted with ready=false (direct URL mount),
+        // promote it to ready so the skeleton/loading state disappears.
+        if (!layer.ready) {
+          setVisibleLayer((current) => current?.id === layer.id && !current.ready
+            ? { ...current, ready: true }
+            : current);
+        }
+        if (targetSourceRef.current === layer.target && reportedLayerRef.current !== layer.id) {
+          reportedLayerRef.current = layer.id;
+          onReady?.(image, layer.final);
+        }
+      }
+      return;
+    }
     void decodeImageElement(image, layer.source).then((loaded) => {
       if (
         !loaded
@@ -228,7 +304,7 @@ const ViewerImage = memo(function ViewerImage({
   }, [incomingLayer, iosWebKit, promoteIncomingLayer]);
 
   return (
-    <div ref={imageFrameRef} className={`photo-viewer__image-frame${visibleLayer ? ' is-ready' : ''}`}>
+    <div ref={imageFrameRef} className={`photo-viewer__image-frame${visibleLayer?.ready !== false ? (visibleLayer ? ' is-ready' : '') : ''}`}>
       {!visibleLayer ? <span className="photo-viewer__image-placeholder" aria-hidden="true" /> : null}
       {visibleLayer ? (
         <img
@@ -241,7 +317,7 @@ const ViewerImage = memo(function ViewerImage({
           draggable={false}
           decoding="async"
           loading={priority || iosWebKit ? 'eager' : 'lazy'}
-          fetchPriority={priority ? 'high' : iosWebKit ? 'auto' : 'low'}
+          fetchPriority={priority ? 'high' : iosWebKit ? 'high' : 'low'}
           onLoad={(event) => reportVisibleImageReady(visibleLayer, event.currentTarget)}
         />
       ) : null}
@@ -878,8 +954,18 @@ export function PhotoViewer({
   const currentSource = useOriginalSource ? imageUrl : getCloudinaryImageUrl(imageUrl, 'viewer');
   const currentFallbackSource = useMemo(() => {
     if (useOriginalSource) return null;
-    const previewSource = getCloudinaryImageUrl(imageUrl, iosWebKit ? 'feed-cell' : 'feed');
-    return iosWebKit ? firstReadyImageSource([previewSource]) ?? previewSource : firstReadyImageSource([previewSource]);
+    // Try to find the EXACT feed image URL already loaded in the browser.
+    // firstReadyImageSource uses proportional Cloudinary key matching, so
+    // it will find 'feed', 'feed-feature', or 'feed-cell' variants of the
+    // same base image — whichever one was actually rendered in the feed.
+    const feedSource = getCloudinaryImageUrl(imageUrl, 'feed');
+    const feedCellSource = getCloudinaryImageUrl(imageUrl, 'feed-cell');
+    const cached = firstReadyImageSource([feedSource, feedCellSource]);
+    if (cached) return cached;
+    // On iOS, if nothing is cached, return the smallest reasonable feed
+    // variant URL. ViewerImage will mount it directly as an <img src> for
+    // Safari to load natively — much smaller than the viewer 2000×3200.
+    return iosWebKit ? feedCellSource : null;
   }, [imageKey, imageUrl, iosWebKit, useOriginalSource]);
   const backdropCandidate = currentFallbackSource ?? (isImageReady(currentSource) ? currentSource : null);
   const [backdropSource, setBackdropSource] = useState<string | null>(null);
@@ -896,16 +982,16 @@ export function PhotoViewer({
   const previousSource = previousImageUrl ? getCloudinaryImageUrl(previousImageUrl, 'viewer') : null;
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
   const previousFallbackSource = previousImageUrl
-    ? (iosWebKit
-        ? firstReadyImageSource([getCloudinaryImageUrl(previousImageUrl, 'feed-cell')])
-          ?? getCloudinaryImageUrl(previousImageUrl, 'feed-cell')
-        : firstReadyImageSource([getCloudinaryImageUrl(previousImageUrl, 'feed')]))
+    ? (firstReadyImageSource([
+        getCloudinaryImageUrl(previousImageUrl, 'feed'),
+        getCloudinaryImageUrl(previousImageUrl, 'feed-cell')
+      ]) ?? (iosWebKit ? getCloudinaryImageUrl(previousImageUrl, 'feed-cell') : null))
     : null;
   const nextFallbackSource = nextImageUrl
-    ? (iosWebKit
-        ? firstReadyImageSource([getCloudinaryImageUrl(nextImageUrl, 'feed-cell')])
-          ?? getCloudinaryImageUrl(nextImageUrl, 'feed-cell')
-        : firstReadyImageSource([getCloudinaryImageUrl(nextImageUrl, 'feed')]))
+    ? (firstReadyImageSource([
+        getCloudinaryImageUrl(nextImageUrl, 'feed'),
+        getCloudinaryImageUrl(nextImageUrl, 'feed-cell')
+      ]) ?? (iosWebKit ? getCloudinaryImageUrl(nextImageUrl, 'feed-cell') : null))
     : null;
   const handleCurrentImageReady = useCallback((_image: HTMLImageElement, finalSource: boolean) => {
     if (activePreloadSessionRef.current !== preloadSession) return;

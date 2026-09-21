@@ -5,6 +5,15 @@ const MAX_CONCURRENT_PRELOADS = 2;
 const IOS_IMAGE_TIMEOUT_MS = 15_000;
 const readySources = new Map<string, true>();
 
+/**
+ * Mark a URL as ready/decoded immediately.
+ * Use when a browser `<img>` has already loaded the source (e.g. in a feed card)
+ * so PhotoViewer can reuse it without going through the preload pipeline.
+ */
+export function markImageReady(source: string) {
+  if (source) rememberReadySource(source);
+}
+
 type PreloadTask = {
   source: string;
   priority: ImageLoadPriority;
@@ -60,6 +69,29 @@ export function isImageReady(source?: string | null) {
   return true;
 }
 
+/**
+ * If the source has an existing preload task that hasn't started yet,
+ * start it immediately—bypassing the concurrency limit—so the active
+ * image the user is looking at right now is never blocked behind queued
+ * background preloads.  If the task already started, promote its priority.
+ */
+export function promotePreloadTask(source: string) {
+  const task = preloadTasks.get(source);
+  if (!task) return;
+  if (task.started) {
+    if (task.priority !== 'high' && task.image) {
+      task.priority = 'high';
+      task.image.fetchPriority = 'high';
+    }
+    return;
+  }
+  // Remove from queue and start immediately, even if at concurrency limit.
+  const queueIndex = preloadQueue.indexOf(task);
+  if (queueIndex >= 0) preloadQueue.splice(queueIndex, 1);
+  task.priority = 'high';
+  task.start();
+}
+
 function proportionalCloudinarySourceKey(source: string) {
   const match = source.match(/^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)c_limit,[^/]+\/(.+)$/);
   return match ? `${match[1]}${match[2]}` : null;
@@ -83,16 +115,22 @@ export function firstReadyImageSource(sources: Array<string | null | undefined>)
   return null;
 }
 
-export async function decodeImageElement(image: HTMLImageElement, source = image.currentSrc || image.src) {
-  if (!source || image.naturalWidth <= 0) return false;
-  if (isImageReady(source)) return true;
+export async function decodeImageElement(image: HTMLImageElement, source = image.currentSrc || image.src): Promise<boolean> {
+  if (!source || image.naturalWidth <= 0) return Promise.resolve(false);
+  if (isImageReady(source)) return Promise.resolve(true);
 
   if (isIOSWebKitImageEnvironment()) {
+    // iOS/Safari: do not gate on decode(). If the image has valid
+    // dimensions after onLoad, it is renderable — mark it ready
+    // synchronously so callers can see the result within the same
+    // microtask when possible.
     const loaded = image.naturalHeight > 0;
     if (loaded) rememberReadySource(source);
-    return loaded;
+    return Promise.resolve(loaded);
   }
 
+  // On non-iOS: only await a *started* preload.  If the task is queued
+  // but hasn't started, do not block — proceed to a fresh decode below.
   const pending = preloadTasks.get(source);
   if (pending?.started && await pending.promise) return true;
 

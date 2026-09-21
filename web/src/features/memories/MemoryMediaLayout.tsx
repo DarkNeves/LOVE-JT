@@ -1,7 +1,7 @@
 import { ImageOff } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 
-import { decodeImageElement, isImageReady } from '../../services/imageLoading';
+import { decodeImageElement, isIOSWebKitImageEnvironment, isImageReady, markImageReady } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { MemoryAspectRatio, MemoryLayout } from '../../types/domain';
 import {
@@ -51,6 +51,13 @@ const MemoryMediaImage = memo(function MemoryMediaImage({ item, variant, alt, st
           onLoad={(event) => {
             const image = event.currentTarget;
             if (image.naturalWidth && image.naturalHeight) onNaturalAspect?.(image.naturalWidth / image.naturalHeight);
+            if (isIOSWebKitImageEnvironment()) {
+              if (image.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
+                markImageReady(source);
+                setStatus('ready');
+              }
+              return;
+            }
             void decodeImageElement(image, source).then((ready) => {
               if (ready) setStatus('ready');
             });

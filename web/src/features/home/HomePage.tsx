@@ -8,7 +8,7 @@ import { Brand } from '../../components/common/Brand';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageTransition } from '../../components/motion/LoveMotion';
-import { decodeImageElement, isIOSWebKitImageEnvironment, preloadImage } from '../../services/imageLoading';
+import { decodeImageElement, isIOSWebKitImageEnvironment, markImageReady, preloadImage } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import { formatEventDate } from '../../utils/date';
 import { memoryFeedImageVariant, memoryFramingStyle, postMediaItems } from '../../utils/memoryDisplay';
@@ -122,7 +122,13 @@ export function HomePage() {
                     loading={iosWebKit || memoriesAreFirst ? 'eager' : 'lazy'}
                     fetchPriority={iosWebKit ? (index === 0 ? 'high' : 'auto') : memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
                     decoding="async"
-                    onLoad={(event) => void decodeImageElement(event.currentTarget, source)}
+                    onLoad={(event) => {
+                      if (iosWebKit && event.currentTarget.complete && event.currentTarget.naturalWidth > 0) {
+                        markImageReady(source);
+                      } else {
+                        void decodeImageElement(event.currentTarget, source);
+                      }
+                    }}
                     style={memoryFramingStyle(post)}
                   />
                 </button>
@@ -225,7 +231,14 @@ export function HomePage() {
                 loading={iosWebKit ? 'eager' : 'lazy'}
                 fetchPriority={iosWebKit ? 'auto' : 'low'}
                 decoding="async"
-                onLoad={(event) => void decodeImageElement(event.currentTarget)}
+                onLoad={(event) => {
+                  if (iosWebKit && event.currentTarget.complete && event.currentTarget.naturalWidth > 0) {
+                    // Safe because we check data.monthlyGoal.completion_photos[0] right above
+                    markImageReady(getCloudinaryImageUrl(data.monthlyGoal!.completion_photos[0]!.media_url, 'home-card'));
+                  } else {
+                    void decodeImageElement(event.currentTarget);
+                  }
+                }}
               />
             ) : <MonthlyGoalVisual text={data.monthlyGoal.chosen_option} />}
             <span className="monthly-goal-preview__decor" aria-hidden="true"><Heart fill="currentColor" /><Star /><Trophy /><Sparkles /><Heart fill="currentColor" /><Heart fill="currentColor" /><Star /><Sparkles /></span>

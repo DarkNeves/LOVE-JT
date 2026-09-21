@@ -2,7 +2,7 @@ import { Bookmark, Heart, ImageOff, MoreHorizontal, Send } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { Avatar } from '../../components/common/Avatar';
-import { decodeImageElement, isImageReady } from '../../services/imageLoading';
+import { decodeImageElement, isIOSWebKitImageEnvironment, isImageReady, markImageReady } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { CouplePost } from '../../types/domain';
 import { formatDateOnly } from '../../utils/date';
@@ -138,6 +138,13 @@ export function MemoryCardVisual({
                   const image = event.currentTarget;
                   if (staticVisual && image.naturalWidth && image.naturalHeight) {
                     setLegacyImageAspect(image.naturalWidth / image.naturalHeight);
+                  }
+                  if (isIOSWebKitImageEnvironment()) {
+                    if (image.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
+                      markImageReady(legacySource);
+                      setImageReady(true);
+                    }
+                    return;
                   }
                   void decodeImageElement(image, legacySource).then((ready) => {
                     if (ready) setImageReady(true);

@@ -31,7 +31,7 @@ export function Avatar({ src, name, size = 'md', crossOrigin, exportFallback = f
           data-export-fallback={exportFallback ? initials || '♡' : undefined}
           alt={name ? `Foto de ${name}` : 'Foto de perfil'}
           loading={iosWebKit ? 'eager' : undefined}
-          fetchPriority={iosWebKit ? 'high' : undefined}
+          fetchPriority={iosWebKit ? 'auto' : undefined}
           decoding={iosWebKit ? 'async' : undefined}
         />
       ) : null}
