@@ -1,7 +1,12 @@
 import { ImageOff } from 'lucide-react';
-import { memo, useEffect, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 
-import { decodeImageElement, isIOSWebKitImageEnvironment, isImageReady, markImageReady } from '../../services/imageLoading';
+import {
+  decodeImageElement,
+  imageElementMatchesSource,
+  isImageElementRenderable,
+  markImageReady
+} from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { MemoryAspectRatio, MemoryLayout } from '../../types/domain';
 import {
@@ -23,17 +28,30 @@ const MemoryMediaImage = memo(function MemoryMediaImage({ item, variant, alt, st
 }) {
   const source = item.url.startsWith('blob:') ? item.url : getCloudinaryImageUrl(item.url, variant);
   const exportSource = item.url.startsWith('blob:') ? item.url : getCloudinaryImageUrl(item.url, 'viewer');
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => isImageReady(source) ? 'ready' : 'loading');
-
-  useEffect(() => {
-    setStatus(isImageReady(source) ? 'ready' : 'loading');
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [loadState, setLoadState] = useState<{ source: string; status: 'loading' | 'ready' | 'error' }>(
+    () => ({ source, status: 'loading' })
+  );
+  const status = loadState.source === source ? loadState.status : 'loading';
+  const confirmRenderable = useCallback((image: HTMLImageElement | null) => {
+    if (!image || !isImageElementRenderable(image, source)) return false;
+    markImageReady(source);
+    setLoadState((current) => current.source === source && current.status === 'ready'
+      ? current
+      : { source, status: 'ready' });
+    return true;
   }, [source]);
+
+  useLayoutEffect(() => {
+    confirmRenderable(imageRef.current);
+  }, [confirmRenderable]);
 
   return (
     <>
       {status === 'loading' ? <span className="memory-media__skeleton skeleton-panel" aria-hidden="true" /> : null}
       {status !== 'error' ? (
         <img
+          ref={imageRef}
           className={status === 'ready' ? 'is-ready' : ''}
           src={source}
           data-export-src={exportSource}
@@ -50,19 +68,15 @@ const MemoryMediaImage = memo(function MemoryMediaImage({ item, variant, alt, st
           }}
           onLoad={(event) => {
             const image = event.currentTarget;
-            if (image.naturalWidth && image.naturalHeight) onNaturalAspect?.(image.naturalWidth / image.naturalHeight);
-            if (isIOSWebKitImageEnvironment()) {
-              if (image.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
-                markImageReady(source);
-                setStatus('ready');
-              }
-              return;
-            }
-            void decodeImageElement(image, source).then((ready) => {
-              if (ready) setStatus('ready');
-            });
+            if (!confirmRenderable(image)) return;
+            onNaturalAspect?.(image.naturalWidth / image.naturalHeight);
+            void decodeImageElement(image, source);
           }}
-          onError={() => setStatus('error')}
+          onError={(event) => {
+            const image = event.currentTarget;
+            if (!image.complete || image.naturalWidth > 0 || !imageElementMatchesSource(image, source)) return;
+            setLoadState({ source, status: 'error' });
+          }}
         />
       ) : <span className="memory-media__error"><ImageOff size={20} /></span>}
     </>

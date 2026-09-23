@@ -16,12 +16,16 @@ import {
 import { createPortal } from 'react-dom';
 
 import {
+  cancelImagePreload,
   decodeImageElement,
   firstReadyImageSource,
+  imageElementMatchesSource,
+  isImageElementRenderable,
   isImageReady,
   markImageReady,
   preloadImage,
-  promotePreloadTask
+  promotePreloadTask,
+  retainImageSources
 } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 
@@ -43,15 +47,58 @@ function isIOSWebKit() {
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
+function viewerFallbackSource(imageUrl: string, viewerSource: string) {
+  const feedSource = getCloudinaryImageUrl(imageUrl, 'feed');
+  const feedFeatureSource = getCloudinaryImageUrl(imageUrl, 'feed-feature');
+  const feedCellSource = getCloudinaryImageUrl(imageUrl, 'feed-cell');
+  const cached = firstReadyImageSource(
+    [feedSource, feedFeatureSource, feedCellSource],
+    [viewerSource]
+  );
+  if (cached) return cached;
+  return feedCellSource !== viewerSource ? feedCellSource : null;
+}
+
 interface ViewerImageLayer {
   id: number;
+  identity: string;
+  generation: number;
   source: string;
   target: string;
   final: boolean;
   ready: boolean;
+  confirmed: boolean;
+}
+
+interface ViewerImageRequest {
+  identity: string;
+  source: string;
+  generation: number;
+}
+
+function layerMatchesRequest(layer: ViewerImageLayer, request: ViewerImageRequest) {
+  return layer.identity === request.identity
+    && layer.target === request.source
+    && layer.generation === request.generation;
+}
+
+function sameViewerLayer(left: ViewerImageLayer | null, right: ViewerImageLayer): left is ViewerImageLayer {
+  return Boolean(left
+    && left.id === right.id
+    && left.identity === right.identity
+    && left.generation === right.generation);
+}
+
+function viewerImageFailureKey(generation: number, source: string) {
+  return `${generation}:${source}`;
+}
+
+function viewerImageLayerToken(layer: ViewerImageLayer) {
+  return `${layer.generation}:${layer.id}`;
 }
 
 const ViewerImage = memo(function ViewerImage({
+  imageIdentity,
   source,
   fallbackSource,
   alt,
@@ -59,8 +106,10 @@ const ViewerImage = memo(function ViewerImage({
   imageFrameRef,
   priority = false,
   loadSource = true,
+  preloadOwner,
   onReady
 }: {
+  imageIdentity: string;
   source: string;
   fallbackSource?: string | null;
   alt: string;
@@ -68,141 +117,227 @@ const ViewerImage = memo(function ViewerImage({
   imageFrameRef?: RefObject<HTMLDivElement | null>;
   priority?: boolean;
   loadSource?: boolean;
+  preloadOwner: symbol;
   onReady?: (image: HTMLImageElement, finalSource: boolean) => void;
 }) {
+  const iosWebKit = useMemo(isIOSWebKit, []);
+  const requestRef = useRef<ViewerImageRequest>({
+    identity: imageIdentity,
+    source,
+    generation: 0
+  });
+  const initialRequest = requestRef.current;
   const initialFinalReady = isImageReady(source);
-  const initialPreviewSource = initialFinalReady ? null : firstReadyImageSource([fallbackSource]);
-  const initialSource = initialFinalReady ? source : initialPreviewSource;
+  const initialPreviewSource = firstReadyImageSource([fallbackSource]);
+  const initialSource = initialPreviewSource ?? (initialFinalReady ? source : null);
   // On iOS, if no cached source is found, still mount an <img> with the
   // best available URL (fallback or source) so Safari starts loading
   // immediately instead of showing a blank placeholder.
-  const iosWebKit = useMemo(isIOSWebKit, []);
   const iosImmediateSource = !initialSource && iosWebKit ? (fallbackSource || source) : null;
   const [visibleLayer, setVisibleLayer] = useState<ViewerImageLayer | null>(() => {
     if (initialSource) return {
       id: 0,
+      identity: initialRequest.identity,
+      generation: initialRequest.generation,
       source: initialSource,
       target: source,
-      final: initialFinalReady,
-      ready: true
+      final: initialSource === source,
+      ready: false,
+      confirmed: false
     };
     if (iosImmediateSource) return {
       id: 0,
+      identity: initialRequest.identity,
+      generation: initialRequest.generation,
       source: iosImmediateSource,
       target: source,
       final: iosImmediateSource === source,
-      ready: false
+      ready: false,
+      confirmed: false
     };
     return null;
   });
   const [incomingLayer, setIncomingLayer] = useState<ViewerImageLayer | null>(null);
   const layerIdRef = useRef(0);
   const promotionTimeoutRef = useRef(0);
+  const visibleImageRef = useRef<HTMLImageElement>(null);
   const incomingImageRef = useRef<HTMLImageElement>(null);
-  const promotingLayerRef = useRef(-1);
+  const incomingLayerRef = useRef<ViewerImageLayer | null>(incomingLayer);
+  const promotingLayerRef = useRef<string | null>(null);
   const failedSourcesRef = useRef(new Set<string>());
-  const reportedLayerRef = useRef(-1);
-  const targetSourceRef = useRef(source);
-  targetSourceRef.current = source;
+  const reportedLayerRef = useRef<string | null>(null);
+  const readyObserverRef = useRef(onReady);
+  const mountedRef = useRef(true);
 
   useLayoutEffect(() => {
-    targetSourceRef.current = source;
-    reportedLayerRef.current = -1;
-    promotingLayerRef.current = -1;
-    failedSourcesRef.current.delete(source);
+    incomingLayerRef.current = incomingLayer;
+  }, [incomingLayer]);
+
+  useLayoutEffect(() => {
+    if (readyObserverRef.current === onReady) return;
+    readyObserverRef.current = onReady;
+    reportedLayerRef.current = null;
+  }, [onReady]);
+
+  const isCurrentLayer = useCallback((layer: ViewerImageLayer) => (
+    mountedRef.current && layerMatchesRequest(layer, requestRef.current)
+  ), []);
+
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      incomingLayerRef.current = null;
+      promotingLayerRef.current = null;
+      if (promotionTimeoutRef.current) {
+        window.clearTimeout(promotionTimeoutRef.current);
+        promotionTimeoutRef.current = 0;
+      }
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const previousRequest = requestRef.current;
+    if (previousRequest.identity !== imageIdentity || previousRequest.source !== source) {
+      requestRef.current = {
+        identity: imageIdentity,
+        source,
+        generation: previousRequest.generation + 1
+      };
+    }
+    const request = requestRef.current;
+    reportedLayerRef.current = null;
+    promotingLayerRef.current = null;
+    failedSourcesRef.current.clear();
     if (promotionTimeoutRef.current) {
       window.clearTimeout(promotionTimeoutRef.current);
       promotionTimeoutRef.current = 0;
     }
+    incomingLayerRef.current = null;
     setIncomingLayer(null);
+    const readyPreview = firstReadyImageSource([fallbackSource]);
     const finalReady = isImageReady(source);
-    const readySource = finalReady ? source : firstReadyImageSource([fallbackSource]);
-    if (readySource) {
-      setVisibleLayer((current) => current?.target === source ? current : {
+    const readySource = readyPreview ?? (finalReady ? source : null);
+    const immediateSource = readySource ?? (iosWebKit ? fallbackSource || source : null);
+    setVisibleLayer((current) => {
+      if (current && layerMatchesRequest(current, request)) return current;
+      // A confirmed layer is the last known-good visual. Keep it until a
+      // replacement has loaded into the incoming layer and can be swapped.
+      if (current?.confirmed) return current;
+      if (!immediateSource) return null;
+      return {
         id: ++layerIdRef.current,
-        source: readySource,
-        target: source,
-        final: finalReady,
-        ready: true
-      });
-    } else if (iosWebKit) {
-      // No cached source available — render an <img> immediately with
-      // the best URL so Safari starts its native HTTP load.  The layer
-      // starts with ready=false; its onLoad handler will promote it.
-      const immediateUrl = fallbackSource || source;
-      setVisibleLayer((current) => {
-        if (current?.target === source && current.source === immediateUrl) return current;
-        return {
-          id: ++layerIdRef.current,
-          source: immediateUrl,
-          target: source,
-          final: immediateUrl === source,
-          ready: false
-        };
-      });
-    }
-  }, [fallbackSource, iosWebKit, source]);
+        identity: request.identity,
+        generation: request.generation,
+        source: immediateSource,
+        target: request.source,
+        final: immediateSource === request.source,
+        ready: false,
+        confirmed: false
+      };
+    });
+  }, [imageIdentity, iosWebKit, source]);
 
   useEffect(() => {
     let cancelled = false;
-    if (incomingLayer || (visibleLayer?.target === source && visibleLayer.final)) return undefined;
+    const request = { ...requestRef.current };
+    const visibleFinalFailed = Boolean(
+      visibleLayer
+      && layerMatchesRequest(visibleLayer, request)
+      && visibleLayer.final
+      && failedSourcesRef.current.has(viewerImageFailureKey(request.generation, visibleLayer.source))
+    );
+    if (
+      (incomingLayer && layerMatchesRequest(incomingLayer, request))
+      || (visibleLayer && layerMatchesRequest(visibleLayer, request) && visibleLayer.final && !visibleFinalFailed)
+    ) return undefined;
 
     const queueNextLayer = async () => {
-      // If the visible layer already shows a non-final source for the
-      // current target, we only need the high-res upgrade.
-      const needsUpgradeOnly = visibleLayer?.target === source && !visibleLayer.final;
-
-      if (iosWebKit) {
-        // On iOS the active image must never wait for the preload queue.
-        // When we need the high-res upgrade, create an incoming layer
-        // directly with the viewer source; Safari's native <img> will
-        // load it.  Promote any existing preload task for this source.
-        if (needsUpgradeOnly || priority) {
-          if (failedSourcesRef.current.has(source)) return;
-          promotePreloadTask(source);
-          setIncomingLayer((current) => current ?? {
-            id: ++layerIdRef.current,
-            source,
-            target: source,
-            final: true,
-            ready: false
-          });
-          return;
-        }
-        // Changing photo — try to show fallback first, then final.
-        const nextSource = fallbackSource ?? source;
-        const final = nextSource === source;
-        if (failedSourcesRef.current.has(nextSource)) return;
-        setIncomingLayer((current) => current ?? {
-          id: ++layerIdRef.current,
-          source: nextSource,
-          target: source,
-          final,
-          ready: false
-        });
-        return;
-      }
-
-      // Non-iOS path (unchanged).
-      const changingPhoto = visibleLayer?.target !== source;
+      const failed = (candidate: string) => failedSourcesRef.current.has(
+        viewerImageFailureKey(request.generation, candidate)
+      );
+      const changingPhoto = !visibleLayer || !layerMatchesRequest(visibleLayer, request);
       const readyPreview = changingPhoto
         ? firstReadyImageSource([fallbackSource])
         : null;
-      const nextSource = readyPreview ?? source;
+      let nextSource = source;
+      if (readyPreview && !failed(readyPreview)) nextSource = readyPreview;
+
+      if (
+        changingPhoto
+        && !readyPreview
+        && fallbackSource
+        && fallbackSource !== source
+        && !failed(fallbackSource)
+        && (iosWebKit || failed(source))
+      ) {
+        nextSource = fallbackSource;
+      }
+      if (failed(nextSource)) {
+        if (nextSource !== source && !failed(source)) nextSource = source;
+        else if (fallbackSource && fallbackSource !== source && !failed(fallbackSource)) nextSource = fallbackSource;
+        else return;
+      }
+
       const final = nextSource === source;
-      if (failedSourcesRef.current.has(nextSource)) return;
+      if (
+        visibleLayer
+        && layerMatchesRequest(visibleLayer, request)
+        && visibleLayer.source === nextSource
+      ) return;
+      // Offscreen slides may keep/load their lightweight fallback, but only
+      // the current slide or an explicitly preloaded neighbor mounts viewer HQ.
       if (final && !priority && !loadSource && !isImageReady(nextSource)) return;
 
+      // The foreground image must own a real DOM request immediately. It must
+      // never wait behind detached neighbor preloads, even when they have the
+      // same queue priority. Offscreen non-iOS slides remain queue-gated.
+      if (iosWebKit || priority) {
+        if (priority && final) promotePreloadTask(nextSource, preloadOwner);
+        if (
+          cancelled
+          || !mountedRef.current
+          || requestRef.current.identity !== request.identity
+          || requestRef.current.source !== request.source
+          || requestRef.current.generation !== request.generation
+        ) return;
+        const nextLayer: ViewerImageLayer = {
+          id: ++layerIdRef.current,
+          identity: request.identity,
+          generation: request.generation,
+          source: nextSource,
+          target: request.source,
+          final,
+          ready: false,
+          confirmed: false
+        };
+        incomingLayerRef.current = nextLayer;
+        setIncomingLayer((current) => current && layerMatchesRequest(current, request) ? current : nextLayer);
+        return;
+      }
+
       const loaded = isImageReady(nextSource)
-        || await preloadImage(nextSource, priority ? 'high' : final ? 'normal' : 'low');
-      if (!loaded || cancelled || targetSourceRef.current !== source) return;
-      setIncomingLayer((current) => current ?? {
+        || await preloadImage(nextSource, priority ? 'high' : final ? 'normal' : 'low', preloadOwner);
+      if (
+        !loaded
+        || cancelled
+        || !mountedRef.current
+        || requestRef.current.identity !== request.identity
+        || requestRef.current.source !== request.source
+        || requestRef.current.generation !== request.generation
+      ) return;
+      const nextLayer: ViewerImageLayer = {
         id: ++layerIdRef.current,
+        identity: request.identity,
+        generation: request.generation,
         source: nextSource,
-        target: source,
+        target: request.source,
         final,
-        ready: false
-      });
+        ready: false,
+        confirmed: false
+      };
+      incomingLayerRef.current = nextLayer;
+      setIncomingLayer((current) => current && layerMatchesRequest(current, request) ? current : nextLayer);
     };
 
     void queueNextLayer();
@@ -210,98 +345,122 @@ const ViewerImage = memo(function ViewerImage({
     return () => {
       cancelled = true;
     };
-  }, [fallbackSource, incomingLayer, iosWebKit, loadSource, priority, source, visibleLayer]);
+  }, [fallbackSource, imageIdentity, incomingLayer, iosWebKit, loadSource, preloadOwner, priority, source, visibleLayer]);
 
-  useLayoutEffect(() => {
+  const reportVisibleImageReady = useCallback((layer: ViewerImageLayer, image: HTMLImageElement) => {
     if (
-      !visibleLayer
-      || visibleLayer.target !== source
-      || reportedLayerRef.current === visibleLayer.id
+      !mountedRef.current
+      || !imageElementMatchesSource(image, layer.source)
+      || !isImageElementRenderable(image, layer.source)
     ) return;
-    const image = imageRef?.current;
-    if (!image?.complete || image.naturalWidth <= 0) return;
-    reportedLayerRef.current = visibleLayer.id;
-    onReady?.(image, visibleLayer.final);
-  }, [imageRef, onReady, source, visibleLayer]);
 
-  useEffect(() => () => {
-    if (promotionTimeoutRef.current) window.clearTimeout(promotionTimeoutRef.current);
-  }, []);
+    markImageReady(layer.source);
+    setVisibleLayer((current) => sameViewerLayer(current, layer) && (!current.ready || !current.confirmed)
+      ? { ...current, ready: true, confirmed: true }
+      : current);
 
-  const reportVisibleImageReady = (layer: ViewerImageLayer, image: HTMLImageElement) => {
-    if (iosWebKit) {
-      // iOS: if the image has valid dimensions, it is renderable.
-      // Mark it ready synchronously so we never gate visibility on
-      // an asynchronous decode promise.
-      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-        markImageReady(layer.source);
-        // If this layer was mounted with ready=false (direct URL mount),
-        // promote it to ready so the skeleton/loading state disappears.
-        if (!layer.ready) {
-          setVisibleLayer((current) => current?.id === layer.id && !current.ready
-            ? { ...current, ready: true }
-            : current);
-        }
-        if (targetSourceRef.current === layer.target && reportedLayerRef.current !== layer.id) {
-          reportedLayerRef.current = layer.id;
-          onReady?.(image, layer.final);
-        }
-      }
-      return;
-    }
-    void decodeImageElement(image, layer.source).then((loaded) => {
-      if (
-        !loaded
-        || targetSourceRef.current !== layer.target
-        || reportedLayerRef.current === layer.id
-      ) return;
-      reportedLayerRef.current = layer.id;
-      onReady?.(image, layer.final);
-    });
-  };
+    if (!isCurrentLayer(layer) || !onReady) return;
+    const reportToken = viewerImageLayerToken(layer);
+    if (reportedLayerRef.current === reportToken) return;
+    reportedLayerRef.current = reportToken;
+    onReady(image, layer.final);
+  }, [isCurrentLayer, onReady]);
 
   const promoteIncomingLayer = useCallback((layer: ViewerImageLayer, image: HTMLImageElement) => {
-    if (promotingLayerRef.current === layer.id) return;
-    promotingLayerRef.current = layer.id;
+    const layerToken = viewerImageLayerToken(layer);
+    if (
+      promotingLayerRef.current === layerToken
+      || !sameViewerLayer(incomingLayerRef.current, layer)
+      || !isCurrentLayer(layer)
+      || !imageElementMatchesSource(image, layer.source)
+      || !isImageElementRenderable(image, layer.source)
+    ) return;
+    promotingLayerRef.current = layerToken;
+
     const promote = () => {
-      if (targetSourceRef.current !== layer.target) {
-        if (promotingLayerRef.current === layer.id) promotingLayerRef.current = -1;
+      if (
+        promotingLayerRef.current !== layerToken
+        || !sameViewerLayer(incomingLayerRef.current, layer)
+        || !isCurrentLayer(layer)
+        || !imageElementMatchesSource(image, layer.source)
+        || !isImageElementRenderable(image, layer.source)
+      ) {
+        if (promotingLayerRef.current === layerToken) promotingLayerRef.current = null;
         return;
       }
-      setIncomingLayer((current) => current?.id === layer.id ? { ...current, ready: true } : current);
+      markImageReady(layer.source);
+      const confirmedLayer = { ...layer, ready: true, confirmed: true };
+      incomingLayerRef.current = confirmedLayer;
+      setIncomingLayer((current) => sameViewerLayer(current, layer) ? confirmedLayer : current);
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       promotionTimeoutRef.current = window.setTimeout(() => {
         promotionTimeoutRef.current = 0;
-        if (targetSourceRef.current !== layer.target) return;
-        setVisibleLayer({ ...layer, ready: true });
-        setIncomingLayer((current) => current?.id === layer.id ? null : current);
+        if (
+          promotingLayerRef.current !== layerToken
+          || !sameViewerLayer(incomingLayerRef.current, layer)
+          || !isCurrentLayer(layer)
+        ) return;
+        promotingLayerRef.current = null;
+        incomingLayerRef.current = null;
+        setVisibleLayer(confirmedLayer);
+        setIncomingLayer((current) => sameViewerLayer(current, layer) ? null : current);
       }, reducedMotion ? 0 : IMAGE_CROSSFADE_MS);
     };
 
-    if (iosWebKit) {
-      if (!image.complete || image.naturalWidth <= 0) {
-        promotingLayerRef.current = -1;
-        return;
-      }
-      void decodeImageElement(image, layer.source);
-      promote();
-      return;
-    }
-
-    void decodeImageElement(image, layer.source).then((loaded) => {
-      if (!loaded) {
-        if (promotingLayerRef.current === layer.id) promotingLayerRef.current = -1;
-        return;
-      }
-      promote();
-    });
-  }, [iosWebKit]);
+    // Valid load dimensions are the display gate. decode() is only a
+    // best-effort warm-up and must never delay or undo a usable image.
+    void decodeImageElement(image, layer.source);
+    promote();
+  }, [isCurrentLayer]);
 
   useLayoutEffect(() => {
-    if (!iosWebKit || !incomingLayer || incomingLayer.ready) return;
+    if (!visibleLayer || !layerMatchesRequest(visibleLayer, requestRef.current)) return;
+    const image = imageRef?.current ?? visibleImageRef.current;
+    if (image) reportVisibleImageReady(visibleLayer, image);
+  }, [imageRef, onReady, reportVisibleImageReady, source, visibleLayer]);
+
+  useLayoutEffect(() => {
+    if (!incomingLayer || incomingLayer.confirmed) return;
     const image = incomingImageRef.current;
-    if (image?.complete && image.naturalWidth > 0) promoteIncomingLayer(incomingLayer, image);
-  }, [incomingLayer, iosWebKit, promoteIncomingLayer]);
+    if (image) promoteIncomingLayer(incomingLayer, image);
+  }, [incomingLayer, promoteIncomingLayer]);
+
+  const handleVisibleImageError = useCallback((layer: ViewerImageLayer, image: HTMLImageElement) => {
+    if (
+      !mountedRef.current
+      || !image.complete
+      || image.naturalWidth > 0
+      || !imageElementMatchesSource(image, layer.source)
+    ) return;
+    failedSourcesRef.current.add(viewerImageFailureKey(layer.generation, layer.source));
+    // Never remove pixels that this exact DOM layer already proved it could
+    // render. Force a recovery pass while keeping that layer in place until
+    // a fallback/replacement proves that it can render.
+    setVisibleLayer((current) => {
+      if (!sameViewerLayer(current, layer)) return current;
+      return current.confirmed ? { ...current } : null;
+    });
+  }, []);
+
+  const handleIncomingImageError = useCallback((layer: ViewerImageLayer, image: HTMLImageElement) => {
+    if (
+      !mountedRef.current
+      || !image.complete
+      || image.naturalWidth > 0
+      || !imageElementMatchesSource(image, layer.source)
+    ) return;
+    failedSourcesRef.current.add(viewerImageFailureKey(layer.generation, layer.source));
+    const layerToken = viewerImageLayerToken(layer);
+    if (promotingLayerRef.current === layerToken) {
+      promotingLayerRef.current = null;
+      if (promotionTimeoutRef.current) {
+        window.clearTimeout(promotionTimeoutRef.current);
+        promotionTimeoutRef.current = 0;
+      }
+    }
+    if (sameViewerLayer(incomingLayerRef.current, layer)) incomingLayerRef.current = null;
+    setIncomingLayer((current) => sameViewerLayer(current, layer) ? null : current);
+  }, []);
 
   return (
     <div ref={imageFrameRef} className={`photo-viewer__image-frame${visibleLayer?.ready !== false ? (visibleLayer ? ' is-ready' : '') : ''}`}>
@@ -309,7 +468,7 @@ const ViewerImage = memo(function ViewerImage({
       {visibleLayer ? (
         <img
           key={visibleLayer.id}
-          ref={imageRef}
+          ref={imageRef ?? visibleImageRef}
           className="photo-viewer__image photo-viewer__image--visible"
           src={visibleLayer.source}
           alt={visibleLayer.target === source ? alt : ''}
@@ -317,8 +476,9 @@ const ViewerImage = memo(function ViewerImage({
           draggable={false}
           decoding="async"
           loading={priority || iosWebKit ? 'eager' : 'lazy'}
-          fetchPriority={priority ? 'high' : iosWebKit ? 'high' : 'low'}
+          fetchPriority={priority ? 'high' : 'low'}
           onLoad={(event) => reportVisibleImageReady(visibleLayer, event.currentTarget)}
+          onError={(event) => handleVisibleImageError(visibleLayer, event.currentTarget)}
         />
       ) : null}
       {incomingLayer ? (
@@ -334,11 +494,7 @@ const ViewerImage = memo(function ViewerImage({
           loading={priority || iosWebKit ? 'eager' : 'lazy'}
           fetchPriority={priority ? 'high' : iosWebKit ? 'auto' : 'low'}
           onLoad={(event) => promoteIncomingLayer(incomingLayer, event.currentTarget)}
-          onError={() => {
-            failedSourcesRef.current.add(incomingLayer.source);
-            if (promotingLayerRef.current === incomingLayer.id) promotingLayerRef.current = -1;
-            setIncomingLayer((current) => current?.id === incomingLayer.id ? null : current);
-          }}
+          onError={(event) => handleIncomingImageError(incomingLayer, event.currentTarget)}
         />
       ) : null}
     </div>
@@ -443,7 +599,16 @@ export function PhotoViewer({
 }: PhotoViewerProps) {
   const [, refreshNeighborReadiness] = useState(0);
   const iosWebKit = useMemo(isIOSWebKit, []);
-  const preloadSession = useMemo(() => Symbol('photo-viewer-preload'), [imageKey, imageUrl, isOpen]);
+  const preloadSession = useMemo(() => Symbol('photo-viewer-preload'), [
+    imageKey,
+    imageUrl,
+    isOpen,
+    nextImageKey,
+    nextImageUrl,
+    previousImageKey,
+    previousImageUrl
+  ]);
+  const preloadOwner = useMemo(() => Symbol('photo-viewer-owner'), []);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -456,6 +621,8 @@ export function PhotoViewer({
   const swipeFrameRef = useRef(0);
   const swipeTimeoutRef = useRef(0);
   const activePreloadSessionRef = useRef<symbol | null>(preloadSession);
+  const viewerPreloadSourcesRef = useRef(new Set<string>());
+  const viewerPreloadOwnerMountedRef = useRef(false);
   const backdropSessionStartedRef = useRef(false);
   const transformRef = useRef<ViewerTransform>({ x: 0, y: 0, scale: 1 });
   const boundsRef = useRef({
@@ -954,20 +1121,12 @@ export function PhotoViewer({
   const currentSource = useOriginalSource ? imageUrl : getCloudinaryImageUrl(imageUrl, 'viewer');
   const currentFallbackSource = useMemo(() => {
     if (useOriginalSource) return null;
-    // Try to find the EXACT feed image URL already loaded in the browser.
-    // firstReadyImageSource uses proportional Cloudinary key matching, so
-    // it will find 'feed', 'feed-feature', or 'feed-cell' variants of the
-    // same base image — whichever one was actually rendered in the feed.
-    const feedSource = getCloudinaryImageUrl(imageUrl, 'feed');
-    const feedCellSource = getCloudinaryImageUrl(imageUrl, 'feed-cell');
-    const cached = firstReadyImageSource([feedSource, feedCellSource]);
-    if (cached) return cached;
-    // On iOS, if nothing is cached, return the smallest reasonable feed
-    // variant URL. ViewerImage will mount it directly as an <img src> for
-    // Safari to load natively — much smaller than the viewer 2000×3200.
-    return iosWebKit ? feedCellSource : null;
-  }, [imageKey, imageUrl, iosWebKit, useOriginalSource]);
-  const backdropCandidate = currentFallbackSource ?? (isImageReady(currentSource) ? currentSource : null);
+    return viewerFallbackSource(imageUrl, currentSource);
+  }, [currentSource, imageKey, imageUrl, useOriginalSource]);
+  const readyBackdropFallback = currentFallbackSource && isImageReady(currentFallbackSource)
+    ? currentFallbackSource
+    : null;
+  const backdropCandidate = readyBackdropFallback ?? (isImageReady(currentSource) ? currentSource : null);
   const [backdropSource, setBackdropSource] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (!isOpen) {
@@ -982,38 +1141,91 @@ export function PhotoViewer({
   const previousSource = previousImageUrl ? getCloudinaryImageUrl(previousImageUrl, 'viewer') : null;
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
   const previousFallbackSource = previousImageUrl
-    ? (firstReadyImageSource([
-        getCloudinaryImageUrl(previousImageUrl, 'feed'),
-        getCloudinaryImageUrl(previousImageUrl, 'feed-cell')
-      ]) ?? (iosWebKit ? getCloudinaryImageUrl(previousImageUrl, 'feed-cell') : null))
+    ? viewerFallbackSource(previousImageUrl, previousSource ?? previousImageUrl)
     : null;
   const nextFallbackSource = nextImageUrl
-    ? (firstReadyImageSource([
-        getCloudinaryImageUrl(nextImageUrl, 'feed'),
-        getCloudinaryImageUrl(nextImageUrl, 'feed-cell')
-      ]) ?? (iosWebKit ? getCloudinaryImageUrl(nextImageUrl, 'feed-cell') : null))
+    ? viewerFallbackSource(nextImageUrl, nextSource ?? nextImageUrl)
     : null;
-  const handleCurrentImageReady = useCallback((_image: HTMLImageElement, finalSource: boolean) => {
-    if (activePreloadSessionRef.current !== preloadSession) return;
-    measureBounds();
-    if (!isOpen || !finalSource || iosWebKit) return;
-    const sessionIsCurrent = () => activePreloadSessionRef.current === preloadSession;
-    if (nextSource) {
-      void preloadImage(nextSource, 'normal').then((loaded) => {
-        if (!sessionIsCurrent()) return;
-        if (loaded) refreshNeighborReadiness((version) => version + 1);
-        if (previousSource) {
-          void preloadImage(previousSource, 'low').then((previousLoaded) => {
-            if (sessionIsCurrent() && previousLoaded) refreshNeighborReadiness((version) => version + 1);
-          });
-        }
-      });
-    } else if (previousSource) {
-      void preloadImage(previousSource, 'low').then((loaded) => {
-        if (sessionIsCurrent() && loaded) refreshNeighborReadiness((version) => version + 1);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    return retainImageSources([
+      currentSource,
+      currentFallbackSource,
+      previousSource,
+      previousFallbackSource,
+      nextSource,
+      nextFallbackSource
+    ]);
+  }, [
+    currentFallbackSource,
+    currentSource,
+    isOpen,
+    nextFallbackSource,
+    nextSource,
+    previousFallbackSource,
+    previousSource
+  ]);
+  useEffect(() => {
+    const activeSources = new Set<string>();
+    if (isOpen) {
+      [
+        currentSource,
+        currentFallbackSource,
+        nextSource,
+        nextFallbackSource,
+        previousSource,
+        previousFallbackSource
+      ].forEach((candidate) => {
+        if (candidate) activeSources.add(candidate);
       });
     }
-  }, [iosWebKit, isOpen, measureBounds, nextSource, preloadSession, previousSource]);
+    viewerPreloadSourcesRef.current.forEach((candidate) => {
+      if (!activeSources.has(candidate)) cancelImagePreload(candidate, preloadOwner);
+    });
+    viewerPreloadSourcesRef.current = activeSources;
+  }, [
+    currentFallbackSource,
+    currentSource,
+    isOpen,
+    nextFallbackSource,
+    nextSource,
+    preloadOwner,
+    previousFallbackSource,
+    previousSource
+  ]);
+
+  useEffect(() => {
+    viewerPreloadOwnerMountedRef.current = true;
+    return () => {
+      viewerPreloadOwnerMountedRef.current = false;
+      // React Strict Mode immediately re-runs effect setup. Deferring this
+      // check prevents the development-only probe from canceling valid work.
+      void Promise.resolve().then(() => {
+        if (viewerPreloadOwnerMountedRef.current) return;
+        viewerPreloadSourcesRef.current.forEach((candidate) => cancelImagePreload(candidate, preloadOwner));
+        viewerPreloadSourcesRef.current.clear();
+      });
+    };
+  }, [preloadOwner]);
+
+  const handleCurrentImageReady = useCallback((_image: HTMLImageElement, finalSource: boolean) => {
+    measureBounds();
+    if (!isOpen || !finalSource) return;
+    const sessionIsCurrent = () => activePreloadSessionRef.current === preloadSession;
+    const preloadPrevious = () => {
+      if (!previousSource) return;
+      void preloadImage(previousSource, 'low', preloadOwner).then((loaded) => {
+        if (sessionIsCurrent() && loaded) refreshNeighborReadiness((version) => version + 1);
+      });
+    };
+    if (nextSource) {
+      void preloadImage(nextSource, 'normal', preloadOwner).then((loaded) => {
+        if (!sessionIsCurrent()) return;
+        if (loaded) refreshNeighborReadiness((version) => version + 1);
+        preloadPrevious();
+      });
+    } else preloadPrevious();
+  }, [isOpen, measureBounds, nextSource, preloadOwner, preloadSession, previousSource]);
   const mediaClassName = (slideContext?: string | null, slideCaption?: string | null) => `photo-viewer__media${slideContext ? ' has-context' : ''}${slideCaption ? ' has-caption' : ''}`;
   const renderContext = (slideContext?: string | null) => slideContext ? (
     <div className="photo-viewer__context-anchor">
@@ -1066,17 +1278,17 @@ export function PhotoViewer({
                     <div className={mediaClassName(visiblePreviousContext, visiblePreviousCaption)}>
                       {renderContext(visiblePreviousContext)}
                       <PhotoBlock>
-                        <ViewerImage source={previousSource} fallbackSource={previousFallbackSource} alt="" loadSource={isImageReady(previousSource)} />
+                        <ViewerImage imageIdentity={previousImageKey ?? previousImageUrl} source={previousSource} fallbackSource={previousFallbackSource} alt="" loadSource={isImageReady(previousSource)} preloadOwner={preloadOwner} />
                         {renderCaption(visiblePreviousCaption)}
                       </PhotoBlock>
                     </div>
                   </div>
                 ) : null}
-                <div key="current" className="photo-viewer__slide photo-viewer__slide--current">
+                <div key={imageKey || imageUrl} className="photo-viewer__slide photo-viewer__slide--current">
                   <div className={mediaClassName(contextLabel, visibleCaption)}>
                     {renderContext(contextLabel)}
                     <PhotoBlock>
-                      <ViewerImage source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} imageFrameRef={imageFrameRef} priority onReady={handleCurrentImageReady} />
+                      <ViewerImage imageIdentity={imageKey || imageUrl} source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} imageFrameRef={imageFrameRef} priority preloadOwner={preloadOwner} onReady={handleCurrentImageReady} />
                       {renderCaption(visibleCaption)}
                     </PhotoBlock>
                   </div>
@@ -1086,7 +1298,7 @@ export function PhotoViewer({
                     <div className={mediaClassName(visibleNextContext, visibleNextCaption)}>
                       {renderContext(visibleNextContext)}
                       <PhotoBlock>
-                        <ViewerImage source={nextSource} fallbackSource={nextFallbackSource} alt="" loadSource={isImageReady(nextSource)} />
+                        <ViewerImage imageIdentity={nextImageKey ?? nextImageUrl} source={nextSource} fallbackSource={nextFallbackSource} alt="" loadSource={isImageReady(nextSource)} preloadOwner={preloadOwner} />
                         {renderCaption(visibleNextCaption)}
                       </PhotoBlock>
                     </div>

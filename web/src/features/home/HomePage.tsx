@@ -122,13 +122,7 @@ export function HomePage() {
                     loading={iosWebKit || memoriesAreFirst ? 'eager' : 'lazy'}
                     fetchPriority={iosWebKit ? (index === 0 ? 'high' : 'auto') : memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
                     decoding="async"
-                    onLoad={(event) => {
-                      if (iosWebKit && event.currentTarget.complete && event.currentTarget.naturalWidth > 0) {
-                        markImageReady(source);
-                      } else {
-                        void decodeImageElement(event.currentTarget, source);
-                      }
-                    }}
+                    onLoad={(event) => void decodeImageElement(event.currentTarget, source)}
                     style={memoryFramingStyle(post)}
                   />
                 </button>

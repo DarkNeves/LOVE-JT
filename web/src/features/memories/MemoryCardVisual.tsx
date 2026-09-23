@@ -1,8 +1,13 @@
 import { Bookmark, Heart, ImageOff, MoreHorizontal, Send } from 'lucide-react';
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Avatar } from '../../components/common/Avatar';
-import { decodeImageElement, isIOSWebKitImageEnvironment, isImageReady, markImageReady } from '../../services/imageLoading';
+import {
+  decodeImageElement,
+  imageElementMatchesSource,
+  isImageElementRenderable,
+  markImageReady
+} from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { CouplePost } from '../../types/domain';
 import { formatDateOnly } from '../../utils/date';
@@ -51,9 +56,23 @@ export function MemoryCardVisual({
   onMore
 }: MemoryCardVisualProps) {
   const legacySource = getCloudinaryImageUrl(post.media_url);
-  const [imageFailed, setImageFailed] = useState(false);
-  const [imageReady, setImageReady] = useState(() => isImageReady(legacySource));
+  const legacyImageRef = useRef<HTMLImageElement>(null);
+  const [legacyLoadState, setLegacyLoadState] = useState<{
+    source: string;
+    status: 'loading' | 'ready' | 'error';
+  }>(() => ({ source: legacySource, status: 'loading' }));
+  const legacyStatus = legacyLoadState.source === legacySource ? legacyLoadState.status : 'loading';
+  const imageFailed = legacyStatus === 'error';
+  const imageReady = legacyStatus === 'ready';
   const [legacyImageAspect, setLegacyImageAspect] = useState(4 / 3);
+  const confirmLegacyImage = useCallback((image: HTMLImageElement | null) => {
+    if (!image || !isImageElementRenderable(image, legacySource)) return false;
+    markImageReady(legacySource);
+    setLegacyLoadState((current) => current.source === legacySource && current.status === 'ready'
+      ? current
+      : { source: legacySource, status: 'ready' });
+    return true;
+  }, [legacySource]);
   const createdAt = new Date(post.created_at);
   const formattedDate = post.moment_date
     ? formatDateOnly(post.moment_date, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -83,10 +102,9 @@ export function MemoryCardVisual({
     '--memory-card-foreground': readableForegroundFor(cardColor)
   } : undefined;
 
-  useEffect(() => {
-    setImageFailed(false);
-    setImageReady(isImageReady(legacySource));
-  }, [legacySource]);
+  useLayoutEffect(() => {
+    confirmLegacyImage(legacyImageRef.current);
+  }, [confirmLegacyImage, post.display_aspect_ratio]);
 
   return (
     <article className={cardColor ? 'has-custom-color' : undefined} style={cardStyle}>
@@ -126,6 +144,7 @@ export function MemoryCardVisual({
             <>
               {!imageReady ? <span className="memory-card__photo-skeleton skeleton-panel" aria-hidden="true" /> : null}
               <img
+                ref={legacyImageRef}
                 className={imageReady ? 'is-ready' : ''}
                 src={legacySource}
                 data-export-src={getCloudinaryImageUrl(post.media_url, 'viewer')}
@@ -136,21 +155,17 @@ export function MemoryCardVisual({
                 decoding="async"
                 onLoad={(event) => {
                   const image = event.currentTarget;
+                  if (!confirmLegacyImage(image)) return;
                   if (staticVisual && image.naturalWidth && image.naturalHeight) {
                     setLegacyImageAspect(image.naturalWidth / image.naturalHeight);
                   }
-                  if (isIOSWebKitImageEnvironment()) {
-                    if (image.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
-                      markImageReady(legacySource);
-                      setImageReady(true);
-                    }
-                    return;
-                  }
-                  void decodeImageElement(image, legacySource).then((ready) => {
-                    if (ready) setImageReady(true);
-                  });
+                  void decodeImageElement(image, legacySource);
                 }}
-                onError={() => setImageFailed(true)}
+                onError={(event) => {
+                  const image = event.currentTarget;
+                  if (!image.complete || image.naturalWidth > 0 || !imageElementMatchesSource(image, legacySource)) return;
+                  setLegacyLoadState({ source: legacySource, status: 'error' });
+                }}
               />
             </>
           ) : <span className="memory-card__photo-error"><ImageOff size={28} /> Foto indisponível</span>}
