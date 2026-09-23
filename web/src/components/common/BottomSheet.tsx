@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   type CSSProperties,
   type MouseEvent,
@@ -15,12 +15,27 @@ interface BottomSheetProps extends PropsWithChildren {
   onClose: () => void;
   ariaLabel: string;
   className?: string;
+  backdropClassName?: string;
+  motionPreset?: 'default' | 'quick-create';
+  onExitComplete?: () => void;
   style?: CSSProperties;
 }
 
-export function BottomSheet({ isOpen, onClose, ariaLabel, className = '', style, children }: BottomSheetProps) {
+export function BottomSheet({
+  isOpen,
+  onClose,
+  ariaLabel,
+  className = '',
+  backdropClassName = '',
+  motionPreset = 'default',
+  onExitComplete,
+  style,
+  children
+}: BottomSheetProps) {
   const sheetRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
+  const reduceMotion = useReducedMotion();
+  const isQuickCreateMotion = motionPreset === 'quick-create';
   onCloseRef.current = onClose;
 
   useEffect(() => {
@@ -46,15 +61,25 @@ export function BottomSheet({ isOpen, onClose, ariaLabel, className = '', style,
   };
 
   return createPortal(
-    <AnimatePresence>
+    <AnimatePresence onExitComplete={onExitComplete}>
       {isOpen ? (
         <motion.div
-          className="bottom-sheet-backdrop"
+          className={`bottom-sheet-backdrop ${backdropClassName}`.trim()}
           onMouseDown={closeFromBackdrop}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          custom={Boolean(reduceMotion)}
+          variants={{
+            open: (reduced: boolean) => ({
+              opacity: 1,
+              transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.18 : 0.2, ease: 'easeOut' }
+            }),
+            closed: (reduced: boolean) => ({
+              opacity: 0,
+              transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.26 : 0.2, ease: 'easeOut' }
+            })
+          }}
+          initial={reduceMotion ? false : { opacity: 0 }}
+          animate="open"
+          exit="closed"
         >
           <motion.section
             ref={sheetRef}
@@ -63,10 +88,25 @@ export function BottomSheet({ isOpen, onClose, ariaLabel, className = '', style,
             role="dialog"
             aria-modal="true"
             aria-label={ariaLabel}
-            initial={{ y: '100%', opacity: 0.72 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: '100%', opacity: 0.72 }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            custom={Boolean(reduceMotion)}
+            variants={{
+              open: (reduced: boolean) => ({
+                y: 0,
+                opacity: 1,
+                transition: { duration: reduced ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }
+              }),
+              closed: (reduced: boolean) => ({
+                y: reduced ? 0 : isQuickCreateMotion ? 52 : '100%',
+                opacity: isQuickCreateMotion ? 0 : 0.72,
+                transition: {
+                  duration: reduced ? 0 : isQuickCreateMotion ? 0.21 : 0.24,
+                  ease: isQuickCreateMotion ? [0.4, 0, 1, 1] : [0.22, 1, 0.36, 1]
+                }
+              })
+            }}
+            initial={reduceMotion ? false : { y: isQuickCreateMotion ? 68 : '100%', opacity: 0.72 }}
+            animate="open"
+            exit="closed"
           >
             {children}
           </motion.section>

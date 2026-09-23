@@ -1,16 +1,27 @@
-import { CalendarPlus, Camera, Heart, ImagePlus, NotebookPen, Send } from 'lucide-react';
+import { CalendarPlus, Camera, Heart, ImagePlus, NotebookPen, Send, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { PageHeader } from '../../components/common/PageHeader';
+import { BottomSheet } from '../../components/common/BottomSheet';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
 import type { CalendarEvent } from '../../types/domain';
 import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { EventComposerModal } from '../agenda/EventComposerModal';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
-const cards = [
+export type QuickCreateAction = 'memory' | 'agenda' | 'note';
+
+const cards: ReadonlyArray<{
+  id: QuickCreateAction;
+  title: string;
+  description: string;
+  icon: typeof ImagePlus;
+  to?: string;
+  accent: 'featured' | 'plain' | 'blush';
+}> = [
   {
+    id: 'memory',
     title: 'Criar uma memória',
     description: 'Guarde uma foto e a história por trás dela.',
     icon: ImagePlus,
@@ -18,6 +29,7 @@ const cards = [
     accent: 'featured'
   },
   {
+    id: 'agenda',
     title: 'Planejar um momento juntos',
     description: 'Marque uma data para o próximo capítulo de vocês.',
     icon: CalendarPlus,
@@ -25,6 +37,7 @@ const cards = [
     accent: 'plain'
   },
   {
+    id: 'note',
     title: 'Atualizar nosso recado',
     description: 'Deixe uma mensagem para seu amor encontrar.',
     icon: NotebookPen,
@@ -47,6 +60,62 @@ function CreateActionsIllustration() {
   );
 }
 
+interface QuickCreateSheetProps {
+  isOpen: boolean;
+  isActionPending: boolean;
+  onClose: () => void;
+  onExitComplete: () => void;
+  onAction: (action: QuickCreateAction) => void;
+}
+
+export function QuickCreateSheet({
+  isOpen,
+  isActionPending,
+  onClose,
+  onExitComplete,
+  onAction
+}: QuickCreateSheetProps) {
+  const requestClose = () => {
+    if (!isActionPending) onClose();
+  };
+
+  return (
+    <BottomSheet
+      isOpen={isOpen}
+      onClose={requestClose}
+      onExitComplete={onExitComplete}
+      ariaLabel="Criar juntos"
+      className="quick-create-sheet"
+      backdropClassName="quick-create-backdrop"
+      motionPreset="quick-create"
+    >
+      <span className="quick-create-sheet__handle" aria-hidden="true" />
+      <header className="quick-create-sheet__header">
+        <div>
+          <span className="eyebrow">CRIAR JUNTOS</span>
+          <h2>Crie algo especial</h2>
+        </div>
+        <button type="button" disabled={isActionPending} onClick={requestClose} aria-label="Fechar ações de criação">
+          <X size={19} />
+        </button>
+      </header>
+      <section className="create-actions-block quick-create-sheet__actions" aria-label="Ações rápidas">
+        <CreateActionsIllustration />
+        <div className="create-card-list">
+          {cards.map(({ id, title, description, icon: Icon, accent }) => (
+            <TapCard key={id} className={`create-action-card create-action-card--${accent}`}>
+              <button type="button" disabled={isActionPending} onClick={() => onAction(id)}>
+                <span className="create-action-card__icon"><Icon /></span>
+                <span><strong>{title}</strong><small>{description}</small></span>
+              </button>
+            </TapCard>
+          ))}
+        </div>
+      </section>
+    </BottomSheet>
+  );
+}
+
 export function CreateTogetherPage() {
   const navigate = useNavigate();
   const { room, userId } = useSessionBootstrap();
@@ -66,8 +135,8 @@ export function CreateTogetherPage() {
         <section className="create-actions-block" aria-label="Ações rápidas">
           <CreateActionsIllustration />
           <div className="create-card-list">
-            {cards.map(({ title, description, icon: Icon, to, accent }) => (
-              <TapCard key={title} className={`create-action-card create-action-card--${accent}`}>
+            {cards.map(({ id, title, description, icon: Icon, to, accent }) => (
+              <TapCard key={id} className={`create-action-card create-action-card--${accent}`}>
                 {to ? (
                   <Link to={to}>
                     <span className="create-action-card__icon"><Icon /></span>

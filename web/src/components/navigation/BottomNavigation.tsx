@@ -3,15 +3,24 @@ import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
-const items: ReadonlyArray<{ to: string; label: string; icon: LucideIcon; primary?: boolean }> = [
+type NavigationItem =
+  | { to: string; label: string; icon: LucideIcon }
+  | { action: 'quick-create'; label: string; icon: LucideIcon };
+
+const items: readonly NavigationItem[] = [
   { to: '/app/home', label: 'Início', icon: Home },
   { to: '/app/memories', label: 'Memórias', icon: Images },
-  { to: '/app/create', label: 'Adicionar', icon: CirclePlus, primary: true },
+  { action: 'quick-create', label: 'Adicionar', icon: CirclePlus },
   { to: '/app/agenda', label: 'Agenda', icon: CalendarDays },
   { to: '/app/profile', label: 'Perfil', icon: UserRound }
 ] as const;
 
-export function BottomNavigation() {
+interface BottomNavigationProps {
+  isQuickCreateOpen: boolean;
+  onQuickCreate: () => void;
+}
+
+export function BottomNavigation({ isQuickCreateOpen, onQuickCreate }: BottomNavigationProps) {
   const navigationRef = useRef<HTMLElement>(null);
   const location = useLocation();
 
@@ -76,21 +85,39 @@ export function BottomNavigation() {
 
   return (
     <nav ref={navigationRef} className="bottom-navigation" aria-label="Navegação principal">
-      {items.map(({ to, label, icon: Icon, primary }) => (
-        <NavLink
-          key={to}
-          to={to}
-          className={({ isActive }) =>
-            `bottom-navigation__item${isActive ? ' is-active' : ''}${primary ? ' is-primary' : ''}`
-          }
-          aria-label={label}
-        >
-          <span className="bottom-navigation__icon" aria-hidden="true">
-            <Icon size={primary ? 24 : 21} strokeWidth={primary ? 2.2 : 1.8} />
-          </span>
-          {primary ? null : <span>{label}</span>}
-        </NavLink>
-      ))}
+      {items.map((item) => {
+        const Icon = item.icon;
+        if ('action' in item) {
+          return (
+            <button
+              key={item.action}
+              type="button"
+              className="bottom-navigation__item is-primary"
+              aria-label={item.label}
+              aria-haspopup="dialog"
+              aria-expanded={isQuickCreateOpen}
+              onClick={onQuickCreate}
+            >
+              <span className="bottom-navigation__icon" aria-hidden="true">
+                <Icon size={24} strokeWidth={2.2} />
+              </span>
+            </button>
+          );
+        }
+        return (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            className={({ isActive }) => `bottom-navigation__item${isActive ? ' is-active' : ''}`}
+            aria-label={item.label}
+          >
+            <span className="bottom-navigation__icon" aria-hidden="true">
+              <Icon size={21} strokeWidth={1.8} />
+            </span>
+            <span>{item.label}</span>
+          </NavLink>
+        );
+      })}
     </nav>
   );
 }

@@ -1,6 +1,6 @@
 import { BellOff, BellRing, CalendarDays, ChevronRight, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
@@ -56,6 +56,10 @@ function EventCard({ event, highlighted = false, onOpen }: { event: CalendarEven
 
 export function AgendaPage() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const openComposerFromNavigation = Boolean(
+    (location.state as { openComposer?: boolean } | null)?.openComposer
+  );
   const { calendar } = useAppServices();
   const { room, userId } = useSessionBootstrap();
   const cacheKey = `agenda:${room?.room_id ?? ''}:${userId ?? ''}`;
@@ -64,7 +68,7 @@ export function AgendaPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => cached.hit ? 'ready' : 'loading');
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [isComposerOpen, setIsComposerOpen] = useState(openComposerFromNavigation);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedDateEvents, setSelectedDateEvents] = useState<CalendarEvent[]>([]);
@@ -78,6 +82,12 @@ export function AgendaPage() {
   const selectedDateRequestRef = useRef(0);
   const reminders = useAgendaReminders();
   const requestedEventId = new URLSearchParams(location.search).get('event');
+
+  useEffect(() => {
+    if (!openComposerFromNavigation) return;
+    setIsComposerOpen(true);
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+  }, [location.pathname, location.search, navigate, openComposerFromNavigation]);
 
   const load = useCallback(async (refreshing = false, silent = false) => {
     if (!room?.room_id || !userId) return;
@@ -311,7 +321,7 @@ export function AgendaPage() {
         ) : null}
 
         <EventComposerModal
-          isOpen={isComposerOpen}
+          isOpen={isComposerOpen || openComposerFromNavigation}
           onClose={() => setIsComposerOpen(false)}
           onCreated={(created) => {
             setEvents((current) => {

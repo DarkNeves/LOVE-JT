@@ -10,6 +10,10 @@ import {
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { BottomNavigation } from '../components/navigation/BottomNavigation';
+import {
+  QuickCreateSheet,
+  type QuickCreateAction
+} from '../features/create/CreateTogetherPage';
 
 interface MainTab {
   path: string;
@@ -86,10 +90,42 @@ export function AppShell() {
   const handoffFrameRef = useRef(0);
   const revealFrameRef = useRef(0);
   const pendingDestinationRef = useRef<MainTab | null>(null);
+  const pendingQuickCreateActionRef = useRef<QuickCreateAction | null>(null);
   const [handoff, setHandoff] = useState<SwipeHandoff | null>(null);
+  const [isQuickCreateActionPending, setIsQuickCreateActionPending] = useState(false);
   const tabIndex = MAIN_TABS.findIndex((tab) => tab.path === location.pathname);
   const previousTab = tabIndex > 0 ? MAIN_TABS[tabIndex - 1] : null;
   const nextTab = tabIndex >= 0 && tabIndex < MAIN_TABS.length - 1 ? MAIN_TABS[tabIndex + 1] : null;
+  const isQuickCreateOpen = new URLSearchParams(location.search).get('quick-create') === '1';
+
+  const openQuickCreate = useCallback(() => {
+    if (isQuickCreateOpen) return;
+    const searchParams = new URLSearchParams(location.search);
+    searchParams.set('quick-create', '1');
+    navigate({
+      pathname: location.pathname,
+      search: `?${searchParams.toString()}`,
+      hash: location.hash
+    }, { state: location.state });
+  }, [isQuickCreateOpen, location.hash, location.pathname, location.search, location.state, navigate]);
+
+  const closeQuickCreate = useCallback(() => {
+    if (isQuickCreateOpen) navigate(-1);
+  }, [isQuickCreateOpen, navigate]);
+
+  const selectQuickCreateAction = useCallback((action: QuickCreateAction) => {
+    if (pendingQuickCreateActionRef.current) return;
+    pendingQuickCreateActionRef.current = action;
+    setIsQuickCreateActionPending(true);
+    if (action === 'memory') navigate('/app/memories/new', { replace: true });
+    else if (action === 'agenda') navigate('/app/agenda', { replace: true, state: { openComposer: true } });
+    else navigate('/app/note', { replace: true });
+  }, [navigate]);
+
+  const finishQuickCreateExit = useCallback(() => {
+    pendingQuickCreateActionRef.current = null;
+    setIsQuickCreateActionPending(false);
+  }, []);
 
   const setStageOffset = useCallback((offset: number, shouldSettle = false) => {
     const stage = stageRef.current;
@@ -274,7 +310,14 @@ export function AppShell() {
           </div>
         ) : null}
       </main>
-      <BottomNavigation />
+      <BottomNavigation isQuickCreateOpen={isQuickCreateOpen} onQuickCreate={openQuickCreate} />
+      <QuickCreateSheet
+        isOpen={isQuickCreateOpen}
+        isActionPending={isQuickCreateActionPending}
+        onClose={closeQuickCreate}
+        onExitComplete={finishQuickCreateExit}
+        onAction={selectQuickCreateAction}
+      />
     </div>
   );
 }

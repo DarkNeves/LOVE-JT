@@ -46,13 +46,15 @@ export const CoupleSummaryCard = memo(function CoupleSummaryCard({
           {partnerAge !== null ? <span>{partnerAge} {partnerAge === 1 ? 'ano' : 'anos'}</span> : null}
         </div>
       </div>
-      <h2 id={titleId}>{user?.username ?? 'Você'} &amp; {partner?.username ?? 'seu amor'}</h2>
-      {relationship ? (
-        <div className="couple-summary-card__relationship">
-          <strong>{relationship.isFuture ? `Começa em ${relationship.duration}` : `Juntos há ${relationship.duration}`}</strong>
-          <span>{relationship.isFuture ? 'A partir de' : 'Desde'} {relationship.formattedDate}</span>
-        </div>
-      ) : <p>A história de vocês, reunida em um só lugar.</p>}
+      <div className="couple-summary-card__details">
+        <h2 id={titleId}>{user?.username ?? 'Você'} &amp; {partner?.username ?? 'seu amor'}</h2>
+        {relationship ? (
+          <div className="couple-summary-card__relationship">
+            <strong>{relationship.isFuture ? `Começa em ${relationship.duration}` : `Juntos há ${relationship.duration}`}</strong>
+            <span>{relationship.isFuture ? 'A partir de' : 'Desde'} {relationship.formattedDate}</span>
+          </div>
+        ) : <p>A história de vocês, reunida em um só lugar.</p>}
+      </div>
     </section>
   );
 });
