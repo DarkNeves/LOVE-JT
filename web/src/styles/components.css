@@ -680,9 +680,12 @@
 }
 .server-wake-screen.is-exiting { opacity: 0; transform: translate3d(0, -5px, 0); animation: none; pointer-events: none; }
 .server-wake-screen > .brand { position: absolute; z-index: 2; top: max(28px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); }
-.server-wake-screen__animation { position: relative; z-index: 2; width: clamp(220px, 60vw, 300px); aspect-ratio: 1; background: transparent; }
-.server-wake-screen__animation-canvas { display: block; width: 100%; height: 100%; background: transparent; }
-.server-wake-screen__copy { position: relative; z-index: 2; max-width: 370px; margin-top: 22px; }
+.server-wake-screen__heart-stage { position: relative; z-index: 2; display: grid; width: clamp(188px, 52vw, 244px); aspect-ratio: 1.1; place-items: center; }
+.server-wake-screen__heart-halo { position: absolute; width: 78%; aspect-ratio: 1; background: radial-gradient(circle, color-mix(in srgb, var(--color-primary) 18%, transparent) 0%, color-mix(in srgb, var(--color-primary) 8%, transparent) 42%, transparent 72%); border-radius: 50%; filter: blur(9px); opacity: 0.72; animation: wake-heart-halo 2.55s cubic-bezier(0.22, 0.68, 0.32, 1) infinite; will-change: transform, opacity; }
+.server-wake-screen__heart { position: relative; display: block; width: 74%; overflow: visible; color: var(--color-primary); filter: drop-shadow(0 14px 20px color-mix(in srgb, var(--color-primary) 18%, transparent)) drop-shadow(0 4px 8px color-mix(in srgb, var(--color-primary) 15%, transparent)); transform-origin: 50% 56%; animation: wake-heartbeat 2.55s cubic-bezier(0.22, 0.68, 0.32, 1) infinite; will-change: transform; }
+.server-wake-screen__heart-shape { fill: currentColor; stroke: color-mix(in srgb, var(--color-on-primary) 13%, transparent); stroke-width: 1; }
+.server-wake-screen__heart-highlight { fill: none; stroke: color-mix(in srgb, var(--color-on-primary) 44%, transparent); stroke-linecap: round; stroke-width: 4.5; opacity: 0.58; }
+.server-wake-screen__copy { position: relative; z-index: 2; max-width: 370px; margin-top: 13px; }
 .server-wake-screen__copy h1 { color: var(--text-strong); font-size: clamp(1.45rem, 6vw, 2rem); letter-spacing: -0.045em; line-height: 1.2; }
 .server-wake-screen__copy p { margin-top: 11px; color: var(--text-muted); font-size: 0.78rem; animation: wake-copy 2.8s ease-in-out infinite; }
 .server-wake-screen__decorations { position: absolute; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; }
@@ -710,7 +713,9 @@
 .server-wake-screen__sparkle--two { bottom: 29%; left: 10%; font-size: 0.7rem; animation-delay: -2.7s; }
 .server-wake-screen__sparkle--three { right: 10%; bottom: 10%; font-size: 0.62rem; animation-delay: -1.4s; }
 
-@keyframes wake-screen-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wake-screen-in { from { opacity: 0; transform: scale(0.992); } to { opacity: 1; transform: scale(1); } }
+@keyframes wake-heartbeat { 0%, 27%, 100% { transform: scale(1); } 7% { transform: scale(1.078); } 12% { transform: scale(1.018); } 17% { transform: scale(1.046); } }
+@keyframes wake-heart-halo { 0%, 27%, 100% { opacity: 0.55; transform: scale(0.88); } 8% { opacity: 0.86; transform: scale(1.04); } 17% { opacity: 0.68; transform: scale(0.96); } }
 @keyframes wake-copy { 0%, 100% { opacity: 0.68; transform: translateY(2px); } 50% { opacity: 1; transform: translateY(0); } }
 @keyframes wake-floating-heart { 0% { opacity: 0; transform: translate3d(-3px, 0, 0) rotate(-8deg) scale(0.78); } 16%, 72% { opacity: 0.44; } 100% { opacity: 0; transform: translate3d(10px, -92vh, 0) rotate(10deg) scale(1); } }
 @keyframes wake-plane-right { 0%, 18% { opacity: 0; transform: translate3d(0, 15px, 0) rotate(-8deg); } 24%, 72% { opacity: 0.3; } 84%, 100% { opacity: 0; transform: translate3d(calc(100vw + 68px), -36px, 0) rotate(3deg); } }
@@ -873,6 +878,8 @@
   .photo-viewer__caption,
   .photo-viewer__context-anchor { transition: none !important; }
   .server-wake-screen,
+  .server-wake-screen__heart,
+  .server-wake-screen__heart-halo,
   .server-wake-screen__copy p,
   .server-wake-screen__floating-hearts svg,
   .server-wake-screen__plane,
@@ -882,6 +889,8 @@
   .server-wake-screen__dot,
   .server-wake-screen__sparkle { opacity: 0.16; transform: none; }
   .server-wake-screen__plane { display: none; }
+  .server-wake-screen__heart { transform: none; }
+  .server-wake-screen__heart-halo { opacity: 0.62; transform: scale(0.92); }
   .memory-publishing__floating-heart,
   .memory-publishing__sparkle,
   .memory-publishing__floating-dot,

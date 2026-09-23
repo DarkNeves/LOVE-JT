@@ -1,24 +1,15 @@
-import { DotLottieReact, type DotLottie } from '@lottiefiles/dotlottie-react';
 import { Heart, Send } from 'lucide-react';
-import { useCallback, useRef } from 'react';
 
 import { Brand } from '../../components/common/Brand';
 import { Button } from '../../components/common/Button';
 import { AppPageSkeleton } from '../../components/common/ContentSkeleton';
 import { ErrorState, LoadingState } from '../../components/common/PageStatus';
-import loadingAnimationUrl from '../../img/loading.lottie?url';
 import { useSessionBootstrap } from './SessionBootstrapProvider';
 import { useSupabaseAuth } from './SupabaseAuthProvider';
 
 const WAKE_HEARTS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 export function ServerWakeScreen({ isExiting = false }: { isExiting?: boolean }) {
-  const animationRef = useRef<DotLottie | null>(null);
-  const bindAnimation = useCallback((animation: DotLottie | null) => {
-    // Mantém a instância pronta para futura aplicação de Themes/Slots do casal.
-    animationRef.current = animation;
-  }, []);
-
   return (
     <main className={`center-screen server-wake-screen${isExiting ? ' is-exiting' : ''}`} role="status" aria-live="polite">
       <Brand />
@@ -35,14 +26,18 @@ export function ServerWakeScreen({ isExiting = false }: { isExiting?: boolean })
         <i className="server-wake-screen__sparkle server-wake-screen__sparkle--two">✧</i>
         <i className="server-wake-screen__sparkle server-wake-screen__sparkle--three">✦</i>
       </div>
-      <div className="server-wake-screen__animation" aria-hidden="true">
-        <DotLottieReact
-          className="server-wake-screen__animation-canvas"
-          src={loadingAnimationUrl}
-          autoplay
-          loop
-          dotLottieRefCallback={bindAnimation}
-        />
+      <div className="server-wake-screen__heart-stage" aria-hidden="true">
+        <span className="server-wake-screen__heart-halo" />
+        <svg className="server-wake-screen__heart" viewBox="0 0 128 116" focusable="false">
+          <path
+            className="server-wake-screen__heart-shape"
+            d="M64 106C58.5 100.8 19.7 74.8 10.7 50.9C2.9 30.1 14.5 9.6 35.3 8.2C48.1 7.3 58.3 14.1 64 25C69.7 14.1 79.9 7.3 92.7 8.2C113.5 9.6 125.1 30.1 117.3 50.9C108.3 74.8 69.5 100.8 64 106Z"
+          />
+          <path
+            className="server-wake-screen__heart-highlight"
+            d="M29.5 25.8C35.8 19.4 47.8 18.8 54.2 27.2"
+          />
+        </svg>
       </div>
       <div className="server-wake-screen__copy">
         <h1>O amor de vocês está sendo ligado…</h1>
