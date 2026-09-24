@@ -8,6 +8,7 @@ import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
 import type { CalendarEvent } from '../../types/domain';
 import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { EventComposerModal } from '../agenda/EventComposerModal';
+import { useAgendaReminders } from '../agenda/useAgendaReminders';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 export type QuickCreateAction = 'memory' | 'agenda' | 'note';
@@ -121,6 +122,7 @@ export function CreateTogetherPage() {
   const { room, userId } = useSessionBootstrap();
   const [searchParams] = useSearchParams();
   const [isComposerOpen, setIsComposerOpen] = useState(searchParams.get('event') === '1');
+  const reminders = useAgendaReminders();
 
   return (
     <PageTransition>
@@ -155,8 +157,9 @@ export function CreateTogetherPage() {
 
         <EventComposerModal
           isOpen={isComposerOpen}
+          reminders={reminders}
           onClose={() => setIsComposerOpen(false)}
-          onCreated={(created) => {
+          onSaved={(created) => {
             if (room?.room_id && userId) {
               const addEvent = (key: string, limit: number) => {
                 const cached = readSessionData<CalendarEvent[]>(key);

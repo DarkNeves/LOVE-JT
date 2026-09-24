@@ -2,7 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { useAppServices } from '../../services/AppServicesProvider';
 
-type ReminderPermissionStatus = 'checking' | 'available' | 'activating' | 'subscribed' | 'denied' | 'unsupported' | 'error';
+export type ReminderPermissionStatus = 'checking' | 'available' | 'activating' | 'subscribed' | 'denied' | 'unsupported' | 'error';
+
+export interface AgendaReminderControls {
+  status: ReminderPermissionStatus;
+  isActivating: boolean;
+  error: string | null;
+  activate: () => Promise<void>;
+}
 
 function supportsWebPush() {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -38,7 +45,7 @@ function serializeSubscription(subscription: PushSubscription) {
   };
 }
 
-export function useAgendaReminders() {
+export function useAgendaReminders(): AgendaReminderControls {
   const { notifications } = useAppServices();
   const [status, setStatus] = useState<ReminderPermissionStatus>('checking');
   const [isActivating, setIsActivating] = useState(false);

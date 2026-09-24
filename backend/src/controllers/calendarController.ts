@@ -1,7 +1,20 @@
 import * as calendarService from "../services/calendarService";
+import type { FetchUpcomingEventsInput } from "../services/calendarService";
 import type { AuthenticatedRequest } from "../middleware/auth";
 import type { Response } from "express";
 import { safeErrorMetadata } from "../utils/safeLog";
+import {
+  DEFAULT_EVENT_CATEGORY_ID,
+  DEFAULT_EVENT_SCOPE,
+  DEFAULT_EVENT_STATUS,
+  isEventScope,
+  isEventStatus,
+  isValidCategoryId,
+  isValidEventRecurrence,
+  isValidTimeZone,
+  normalizeEventRecurrence,
+} from "../domain/calendarEvent";
+import type { UpdateEventRow } from "../models/calendarModel";
 
 interface DeleteEventParams {
   eventId: string;
@@ -17,6 +30,7 @@ export async function fetchUpcomingEvents(req: any, res: any) {
       typeof req.query.roomId === "string" ? req.query.roomId.trim() : "";
     const userId = (req as AuthenticatedRequest).user?.id ?? "";
     const requestedLimit = Number(req.query.limit ?? 3);
+    const includeRecurringSources = req.query.includeRecurringSources === "true";
     const requestedFrom =
       typeof req.query.from === "string"
         ? new Date(req.query.from)
@@ -35,12 +49,14 @@ export async function fetchUpcomingEvents(req: any, res: any) {
     const limit = Number.isFinite(requestedLimit)
       ? Math.min(Math.max(Math.floor(requestedLimit), 1), 100)
       : 40;
-    const events = await calendarService.fetchUpcomingEvents({
+    const fetchInput: FetchUpcomingEventsInput = {
       room_id: roomId,
       requester_user_id: userId,
       from: requestedFrom.toISOString(),
       limit,
-    });
+      include_recurring_sources: includeRecurringSources,
+    };
+    const events = await calendarService.fetchUpcomingEvents(fetchInput);
 
     return res.status(200).json({ data: events });
   } catch (error) {
@@ -95,20 +111,35 @@ export async function createEvent(req: any, res: any) {
     const title =
       typeof req.body.title === "string" ? req.body.title.trim() : "";
     const start = new Date(req.body.start_time);
-    const end = new Date(req.body.end_time);
+    const hasEnd = req.body.end_time !== undefined && req.body.end_time !== null && req.body.end_time !== "";
+    const end = hasEnd ? new Date(req.body.end_time) : null;
+    const startTimezone = req.body.start_timezone;
+    const endTimezone = hasEnd ? (req.body.end_timezone ?? startTimezone) : null;
+    const allDay = req.body.all_day ?? false;
+    const scope = req.body.scope ?? DEFAULT_EVENT_SCOPE;
+    const categoryId = req.body.category_id ?? DEFAULT_EVENT_CATEGORY_ID;
+    const status = req.body.status ?? DEFAULT_EVENT_STATUS;
+    const recurrenceInput = req.body.recurrence ?? null;
 
     if (
       !roomId ||
       !authorUserId ||
       !title ||
+      title.length > 120 ||
       Number.isNaN(start.getTime()) ||
-      Number.isNaN(end.getTime()) ||
-      end <= start
+      (end !== null && (Number.isNaN(end.getTime()) || end.getTime() <= start.getTime())) ||
+      !isValidTimeZone(startTimezone) ||
+      (end !== null && !isValidTimeZone(endTimezone)) ||
+      typeof allDay !== "boolean" ||
+      !isEventScope(scope) ||
+      !isValidCategoryId(categoryId) ||
+      !isEventStatus(status) ||
+      (recurrenceInput !== null && !isValidEventRecurrence(recurrenceInput))
     ) {
       return res
         .status(400)
         .json({
-          error: "A valid room, author, title, start, and end are required",
+          error: "Valid room, title, time, and event metadata are required",
         });
     }
 
@@ -116,9 +147,14 @@ export async function createEvent(req: any, res: any) {
       room_id: roomId,
       author_user_id: authorUserId,
       start_time: start.toISOString(),
-      start_timezone: req.body.start_timezone,
-      end_time: end.toISOString(),
-      end_timezone: req.body.end_timezone,
+      start_timezone: startTimezone,
+      end_time: end?.toISOString() ?? null,
+      end_timezone: endTimezone,
+      all_day: allDay,
+      scope,
+      category_id: categoryId,
+      status,
+      recurrence: normalizeEventRecurrence(recurrenceInput),
       title,
     });
 
@@ -129,6 +165,134 @@ export async function createEvent(req: any, res: any) {
   } catch (error) {
     console.error("calendar_event_create_failed", safeErrorMetadata(error));
     return res.status(400).json({ error: "Unable to create event" });
+  }
+}
+
+export async function updateCalendarEvent(
+  req: AuthenticatedRequest<DeleteEventParams, unknown, Record<string, unknown>>,
+  res: Response
+): Promise<void> {
+  try {
+    const eventId = typeof req.params.eventId === "string" ? req.params.eventId.trim() : "";
+    const roomId = typeof req.body.room_id === "string" ? req.body.room_id.trim() : "";
+    const requesterUserId = req.user?.id ?? "";
+    if (!requesterUserId) {
+      res.status(401).json({ error: "Authentication is required" });
+      return;
+    }
+    if (!eventId || !roomId) {
+      res.status(400).json({ error: "A valid event and room are required" });
+      return;
+    }
+
+    const updates: UpdateEventRow = {};
+    const has = (key: string) => Object.prototype.hasOwnProperty.call(req.body, key);
+    if (has("title")) {
+      const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
+      if (!title || title.length > 120) {
+        res.status(400).json({ error: "Event title must be between 1 and 120 characters" });
+        return;
+      }
+      updates.title = title;
+    }
+    if (has("start_time")) {
+      const start = new Date(String(req.body.start_time ?? ""));
+      if (Number.isNaN(start.getTime())) {
+        res.status(400).json({ error: "Invalid event start" });
+        return;
+      }
+      updates.start_time = start.toISOString();
+    }
+    if (has("start_timezone")) {
+      if (!isValidTimeZone(req.body.start_timezone)) {
+        res.status(400).json({ error: "Invalid start timezone" });
+        return;
+      }
+      updates.start_timezone = req.body.start_timezone;
+    }
+    if (has("end_time")) {
+      if (req.body.end_time === null || req.body.end_time === "") {
+        updates.end_time = null;
+        updates.end_timezone = null;
+      } else {
+        const end = new Date(String(req.body.end_time));
+        if (Number.isNaN(end.getTime())) {
+          res.status(400).json({ error: "Invalid event end" });
+          return;
+        }
+        updates.end_time = end.toISOString();
+      }
+    }
+    if (has("end_timezone") && updates.end_time !== null) {
+      if (!isValidTimeZone(req.body.end_timezone)) {
+        res.status(400).json({ error: "Invalid end timezone" });
+        return;
+      }
+      updates.end_timezone = req.body.end_timezone;
+    }
+    if (has("all_day")) {
+      if (typeof req.body.all_day !== "boolean") {
+        res.status(400).json({ error: "Invalid all-day value" });
+        return;
+      }
+      updates.all_day = req.body.all_day;
+    }
+    if (has("scope")) {
+      if (!isEventScope(req.body.scope)) {
+        res.status(400).json({ error: "Invalid event scope" });
+        return;
+      }
+      updates.scope = req.body.scope;
+    }
+    if (has("category_id")) {
+      if (!isValidCategoryId(req.body.category_id)) {
+        res.status(400).json({ error: "Invalid event category" });
+        return;
+      }
+      updates.category_id = req.body.category_id;
+    }
+    if (has("status")) {
+      if (!isEventStatus(req.body.status)) {
+        res.status(400).json({ error: "Invalid event status" });
+        return;
+      }
+      updates.status = req.body.status;
+    }
+    if (has("recurrence")) {
+      if (req.body.recurrence !== null && !isValidEventRecurrence(req.body.recurrence)) {
+        res.status(400).json({ error: "Invalid event recurrence" });
+        return;
+      }
+      updates.recurrence = normalizeEventRecurrence(req.body.recurrence);
+    }
+
+    if (Object.keys(updates).length === 0) {
+      res.status(400).json({ error: "No event fields were provided for update" });
+      return;
+    }
+
+    const updated = await calendarService.updateEvent({
+      event_id: eventId,
+      room_id: roomId,
+      requester_user_id: requesterUserId,
+      updates,
+    });
+    if (!updated) {
+      res.status(404).json({ error: "Event not found" });
+      return;
+    }
+    res.status(200).json({ data: updated });
+  } catch (error) {
+    console.error("calendar_event_update_failed", safeErrorMetadata(error));
+    if (error instanceof Error && /not a member|not authorized/i.test(error.message)) {
+      res.status(403).json({ error: "User is not authorized to edit this event" });
+      return;
+    }
+    if (error instanceof Error && /event end/i.test(error.message)) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+    res.status(500).json({ error: "Unable to update event" });
   }
 }
 

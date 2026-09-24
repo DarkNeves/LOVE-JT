@@ -11,6 +11,9 @@ interface AgendaEvent {
   room_id: string;
   user_1: string | null;
   user_2: string | null;
+  scope?: "personal" | "couple" | null;
+  owner_user_id?: string | null;
+  status?: "pending" | "scheduled" | "confirmed" | "completed" | "cancelled" | null;
   title: string;
   start_time: string;
   start_timezone: string;
@@ -200,7 +203,9 @@ Deno.serve(async (request) => {
     stage = "query-events";
     const queryDueEvents = () => supabase
       .from("events")
-      .select("id, room_id, user_1, user_2, title, start_time, start_timezone")
+      // Selecting the row keeps this worker compatible before and after the
+      // additive Stage 1 event columns are applied.
+      .select("*")
       .or(dueEventWindows)
       .order("start_time", { ascending: true });
     const eventData = await readWithTransientRetry("events", queryDueEvents);
@@ -209,6 +214,7 @@ Deno.serve(async (request) => {
     console.log("[agenda-reminders] events-query-ok", { count: events.length });
     stage = "process-event";
     const eligibleEvents = events
+      .filter((event) => event.status !== "completed" && event.status !== "cancelled")
       .map((event) => ({ event, minutesBefore: dueReminderOffset(event, now) }))
       .filter((item): item is { event: AgendaEvent; minutesBefore: ReminderOffset } => item.minutesBefore !== null);
     for (const { event, minutesBefore } of eligibleEvents) {
@@ -226,6 +232,9 @@ Deno.serve(async (request) => {
       .in("room_id", roomIds));
     const roomById = new Map(((roomData ?? []) as RoomRow[]).map((room) => [room.room_id, room]));
     const recipientsForEvent = (event: AgendaEvent) => {
+      if (event.scope === "personal") {
+        return event.owner_user_id ? [event.owner_user_id] : [];
+      }
       const room = roomById.get(event.room_id);
       return room
         ? Array.from(new Set([room.user_1, room.user_2].filter((userId): userId is string => Boolean(userId))))

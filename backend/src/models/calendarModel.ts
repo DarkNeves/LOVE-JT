@@ -1,4 +1,14 @@
 import supabase, { getServiceRoleSupabaseClient } from "../../utils/supabase";
+import {
+  CalendarEvent,
+  DEFAULT_EVENT_CATEGORY_ID,
+  DEFAULT_EVENT_SCOPE,
+  DEFAULT_EVENT_STATUS,
+  EventRecurrence,
+  EventScope,
+  EventStatus,
+  normalizeCalendarEventRow,
+} from "../domain/calendarEvent";
 
 export async function checkRefreshToken(attrs: { user_id: string }) {
   const { data, error } = await getServiceRoleSupabaseClient()
@@ -51,63 +61,153 @@ export async function updateToken(attrs: {
   return data;
 }
 
-export async function createEvent(attrs: {
+interface CreateEventRow {
   room_id: string;
-  user_1: string;
-  user_2: string;
-  start: { dateTime: string; timeZone: string };
-  end: { dateTime: string; timeZone: string };
-  title: string;
-}) {
-  const { data, error } = await supabase
-    .from("events")
-    .insert({
-      room_id: attrs.room_id,
-      user_1: attrs.user_1,
-      user_2: attrs.user_2,
-      start_timezone: attrs.start.timeZone,
-      end_timezone: attrs.end.timeZone,
-      start_time: attrs.start.dateTime,
-      end_time: attrs.end.dateTime,
-      title: attrs.title,
-    })
-    .select(
-      "id, room_id, user_1, user_2, title, start_time, start_timezone, end_time, end_timezone"
-    )
-    .single();
-  if (error) throw error;
-  return data;
-}
-
-export interface UpcomingEvent {
-  id: string;
-  room_id: string;
-  user_1: string;
-  user_2: string;
+  user_1: string | null;
+  user_2: string | null;
+  owner_user_id: string | null;
+  scope: EventScope;
   title: string;
   start_time: string;
   start_timezone: string;
-  end_time: string;
-  end_timezone: string;
+  end_time: string | null;
+  end_timezone: string | null;
+  all_day: boolean;
+  category_id: string;
+  status: EventStatus;
+  recurrence: EventRecurrence | null;
+}
+
+export type UpdateEventRow = Partial<Omit<CreateEventRow, "room_id" | "user_1" | "user_2">>;
+
+function isMissingEventDomainSchema(error: unknown) {
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as { code?: unknown; message?: unknown; details?: unknown };
+  const code = typeof candidate.code === "string" ? candidate.code : "";
+  const text = [candidate.message, candidate.details]
+    .filter((value): value is string => typeof value === "string")
+    .join(" ");
+  return code === "42703" || code === "PGRST204" || /schema cache|column .* does not exist/i.test(text);
+}
+
+function canCreateAgainstLegacySchema(attrs: CreateEventRow) {
+  return attrs.scope === DEFAULT_EVENT_SCOPE
+    && attrs.owner_user_id === null
+    && attrs.all_day === false
+    && attrs.category_id === DEFAULT_EVENT_CATEGORY_ID
+    && attrs.status === DEFAULT_EVENT_STATUS
+    && attrs.recurrence === null
+    && attrs.end_time !== null
+    && attrs.end_timezone !== null;
+}
+
+export async function createEvent(attrs: CreateEventRow): Promise<CalendarEvent> {
+  let result = await supabase.from("events").insert(attrs).select("*").single();
+
+  // The legacy couple-event payload remains usable while the additive migration
+  // is awaiting manual application. New domain features never silently degrade.
+  if (result.error && isMissingEventDomainSchema(result.error) && canCreateAgainstLegacySchema(attrs)) {
+    result = await supabase
+      .from("events")
+      .insert({
+        room_id: attrs.room_id,
+        user_1: attrs.user_1,
+        user_2: attrs.user_2,
+        start_timezone: attrs.start_timezone,
+        end_timezone: attrs.end_timezone,
+        start_time: attrs.start_time,
+        end_time: attrs.end_time,
+        title: attrs.title,
+      })
+      .select("*")
+      .single();
+  }
+
+  if (result.error) throw result.error;
+  return normalizeCalendarEventRow(result.data);
+}
+
+export async function getEvent(eventId: string, roomId: string): Promise<CalendarEvent | null> {
+  const { data, error } = await supabase
+    .from("events")
+    .select("*")
+    .eq("id", eventId)
+    .eq("room_id", roomId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? normalizeCalendarEventRow(data) : null;
 }
 
 export async function getUpcomingEvents(
-  room_id: string,
+  roomId: string,
   from: string,
-  limit: number
+  limit: number,
+  includeRecurringSources = false
 ) {
-  const { data, error } = await supabase
+  const upcomingQuery = supabase
     .from("events")
-    .select(
-      "id, room_id, user_1, user_2, title, start_time, start_timezone, end_time, end_timezone"
-    )
-    .eq("room_id", room_id)
+    .select("*")
+    .eq("room_id", roomId)
     .gte("start_time", from)
     .order("start_time", { ascending: true })
     .limit(limit);
 
-  if (error) throw error;
-  return (data ?? []) as UpcomingEvent[];
+  if (!includeRecurringSources) {
+    const { data, error } = await upcomingQuery;
+    if (error) throw error;
+    return (data ?? []).map(normalizeCalendarEventRow);
+  }
+
+  const recurringQuery = supabase
+    .from("events")
+    .select("*")
+    .eq("room_id", roomId)
+    .not("recurrence", "is", null)
+    .lt("start_time", from)
+    .order("start_time", { ascending: false })
+    .limit(limit);
+  const [upcomingResult, recurringResult] = await Promise.all([upcomingQuery, recurringQuery]);
+  if (upcomingResult.error) throw upcomingResult.error;
+  if (recurringResult.error && isMissingEventDomainSchema(recurringResult.error)) {
+    return (upcomingResult.data ?? []).map(normalizeCalendarEventRow);
+  }
+  if (recurringResult.error) throw recurringResult.error;
+
+  const uniqueRows = new Map<string, unknown>();
+  for (const row of [...(upcomingResult.data ?? []), ...(recurringResult.data ?? [])]) {
+    const candidate = row as { id?: unknown };
+    uniqueRows.set(String(candidate.id ?? ""), row);
+  }
+  return [...uniqueRows.values()]
+    .map(normalizeCalendarEventRow)
+    .sort((left, right) => new Date(left.start_time).getTime() - new Date(right.start_time).getTime());
+}
+
+export async function updateEvent(eventId: string, roomId: string, updates: UpdateEventRow) {
+  let result = await supabase
+    .from("events")
+    .update(updates)
+    .eq("id", eventId)
+    .eq("room_id", roomId)
+    .select("*")
+    .maybeSingle();
+
+  if (result.error && isMissingEventDomainSchema(result.error)) {
+    const legacyKeys = new Set(["title", "start_time", "start_timezone", "end_time", "end_timezone"]);
+    const requestedKeys = Object.keys(updates);
+    if (requestedKeys.every((key) => legacyKeys.has(key)) && updates.end_time !== null && updates.end_timezone !== null) {
+      result = await supabase
+        .from("events")
+        .update(updates)
+        .eq("id", eventId)
+        .eq("room_id", roomId)
+        .select("*")
+        .maybeSingle();
+    }
+  }
+
+  if (result.error) throw result.error;
+  return result.data ? normalizeCalendarEventRow(result.data) : null;
 }
 
 export async function deleteEvent(eventId: string, roomId: string) {

@@ -16,6 +16,12 @@ export function writeSessionData<T>(key: string, value: T) {
   cache.set(key, { ...entry, value, hasValue: true });
 }
 
+export function clearSessionDataByPrefix(prefix: string) {
+  for (const key of cache.keys()) {
+    if (key.startsWith(prefix)) cache.delete(key);
+  }
+}
+
 export function loadSessionData<T>(key: string, loader: () => Promise<T>, force = false) {
   const entry = cache.get(key) as CacheEntry<T> | undefined;
   if (entry?.request) return entry.request;
@@ -23,7 +29,10 @@ export function loadSessionData<T>(key: string, loader: () => Promise<T>, force 
 
   const request = loader()
     .then((value) => {
-      writeSessionData(key, value);
+      const current = cache.get(key) as CacheEntry<T> | undefined;
+      if (current?.request === request) {
+        cache.set(key, { ...current, value, hasValue: true });
+      }
       return value;
     })
     .finally(() => {

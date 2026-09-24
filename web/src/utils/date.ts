@@ -142,6 +142,76 @@ export function combineLocalDateTime(dateValue: string, timeValue: string) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+export function dateTimeInputValuesInTimeZone(value: string, timezone?: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      ...(timezone ? { timeZone: timezone } : {})
+    }).formatToParts(date);
+    const part = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((item) => item.type === type)?.value ?? '';
+    const inputDate = `${part('year')}-${part('month')}-${part('day')}`;
+    const inputTime = `${part('hour')}:${part('minute')}`;
+    return parseDateOnly(inputDate) && /^\d{2}:\d{2}$/.test(inputTime)
+      ? { date: inputDate, time: inputTime }
+      : null;
+  } catch {
+    return { date: localDateInputValue(date), time: localTimeInputValue(date) };
+  }
+}
+
+function timeZoneOffset(value: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+    timeZone: timezone
+  }).formatToParts(value);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((item) => item.type === type)?.value ?? 0);
+  const represented = Date.UTC(
+    part('year'),
+    part('month') - 1,
+    part('day'),
+    part('hour'),
+    part('minute'),
+    part('second')
+  );
+  return represented - value.getTime();
+}
+
+/** Converts a wall-clock value in an IANA timezone into its canonical instant. */
+export function dateTimeInTimeZone(dateValue: string, timeValue: string, timezone: string) {
+  const date = parseDateOnly(dateValue);
+  const timeMatch = timeValue.match(/^(\d{2}):(\d{2})$/);
+  if (!date || !timeMatch) return null;
+  const hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+  if (hour > 23 || minute > 59) return null;
+
+  try {
+    const wallClock = Date.UTC(date.year, date.month - 1, date.day, hour, minute, 0);
+    let instant = new Date(wallClock);
+    instant = new Date(wallClock - timeZoneOffset(instant, timezone));
+    instant = new Date(wallClock - timeZoneOffset(instant, timezone));
+    const roundTrip = dateTimeInputValuesInTimeZone(instant.toISOString(), timezone);
+    return roundTrip?.date === dateValue && roundTrip.time === timeValue ? instant : null;
+  } catch {
+    return null;
+  }
+}
+
 export function dateKeyInTimeZone(value: string, timezone?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';

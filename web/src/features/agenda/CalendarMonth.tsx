@@ -13,11 +13,19 @@ interface CalendarMonthProps {
   month: Date;
   events: CalendarEvent[];
   selectedDate: string | null;
+  showHeader?: boolean;
   onMonthChange: (month: Date) => void;
   onSelectDate: (date: string) => void;
 }
 
-export function CalendarMonth({ month, events, selectedDate, onMonthChange, onSelectDate }: CalendarMonthProps) {
+export function CalendarMonth({
+  month,
+  events,
+  selectedDate,
+  showHeader = true,
+  onMonthChange,
+  onSelectDate
+}: CalendarMonthProps) {
   const year = month.getFullYear();
   const monthIndex = month.getMonth();
   const firstWeekday = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
@@ -31,7 +39,7 @@ export function CalendarMonth({ month, events, selectedDate, onMonthChange, onSe
 
   return (
     <section className="calendar-month" aria-label={`${MONTHS[monthIndex]} de ${year}`}>
-      <header>
+      {showHeader ? <header>
         <button
           type="button"
           onClick={() => onMonthChange(new Date(year, monthIndex - 1, 1))}
@@ -43,7 +51,7 @@ export function CalendarMonth({ month, events, selectedDate, onMonthChange, onSe
         <button type="button" onClick={() => onMonthChange(new Date(year, monthIndex + 1, 1))} aria-label="Próximo mês">
           <ChevronRight />
         </button>
-      </header>
+      </header> : null}
       <div className="calendar-month__weekdays" aria-hidden="true">
         {WEEKDAYS.map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
       </div>
