@@ -25,6 +25,7 @@ export interface CalendarEventOccurrence extends CalendarEvent {
 
 interface ExpansionOptions {
   maxOccurrences?: number;
+  maxOccurrencesPerEvent?: number;
 }
 
 interface WeeklyPattern {
@@ -271,7 +272,9 @@ export function expandCalendarEventOccurrences(
     Math.max(Math.floor(options.maxOccurrences ?? DEFAULT_MAX_OCCURRENCES), 1),
     5000
   );
-  const perEventLimit = Math.min(400, Math.max(64, Math.ceil(maxOccurrences / Math.max(events.length, 1)) * 2));
+  const perEventLimit = options.maxOccurrencesPerEvent === undefined
+    ? Math.min(400, Math.max(64, Math.ceil(maxOccurrences / Math.max(events.length, 1)) * 2))
+    : Math.min(400, Math.max(1, Math.floor(options.maxOccurrencesPerEvent)));
   const occurrences = events.flatMap((event) => expandSourceEvent(event, rangeStart, rangeEnd, perEventLimit));
   const unique = new Map(occurrences.map((occurrence) => [occurrence.occurrence_id, occurrence]));
   return [...unique.values()]

@@ -61,8 +61,9 @@ interface EventComposerModalProps {
   onSaved?: (event: CalendarEvent) => void;
 }
 
-type PickerTarget = 'start-date' | 'start-time' | 'end-date' | 'end-time';
+type PickerTarget = 'start-date' | 'start-time' | 'end-date' | 'end-time' | 'recurrence-until-date';
 type RecurrenceSelection = 'none' | EventRecurrenceFrequency;
+type RecurrenceEndMode = 'never' | 'until' | 'count';
 
 const RECURRENCE_OPTIONS: ReadonlyArray<{ id: RecurrenceSelection; label: string }> = [
   { id: 'none', label: 'Não repetir' },
@@ -263,9 +264,16 @@ function buildRecurrence(
   frequency: RecurrenceSelection,
   startDate: string,
   customInterval: number,
-  customWeekdays: number[]
+  customWeekdays: number[],
+  existingRecurrence: EventRecurrence | null,
+  preserveExistingPattern: boolean,
+  until: string | null,
+  count: number | null
 ): EventRecurrence | null {
   if (frequency === 'none') return null;
+  if (preserveExistingPattern && existingRecurrence?.frequency === frequency) {
+    return { ...existingRecurrence, until, count };
+  }
   const startWeekday = isoWeekday(startDate);
   const weekdays = frequency === 'weekdays'
     ? [1, 2, 3, 4, 5]
@@ -281,7 +289,7 @@ function buildRecurrence(
         .filter(Boolean)
         .join(',')}`
     : null;
-  return { frequency, interval, weekdays, until: null, count: null, rule };
+  return { frequency, interval, weekdays, until, count, rule };
 }
 
 function reminderCopy(status: AgendaReminderControls['status']) {
@@ -312,9 +320,12 @@ export function EventComposerModal({
   const [categoryId, setCategoryId] = useState(DEFAULT_EVENT_CATEGORY_ID);
   const [status, setStatus] = useState<EventStatus>(DEFAULT_EVENT_STATUS);
   const [recurrenceFrequency, setRecurrenceFrequency] = useState<RecurrenceSelection>('none');
-  const [recurrenceTouched, setRecurrenceTouched] = useState(false);
+  const [recurrencePatternTouched, setRecurrencePatternTouched] = useState(false);
   const [customInterval, setCustomInterval] = useState(1);
   const [customWeekdays, setCustomWeekdays] = useState<number[]>([]);
+  const [recurrenceEndMode, setRecurrenceEndMode] = useState<RecurrenceEndMode>('never');
+  const [recurrenceUntilDate, setRecurrenceUntilDate] = useState('');
+  const [recurrenceCount, setRecurrenceCount] = useState(5);
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
   const [picker, setPicker] = useState<PickerTarget | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -359,6 +370,9 @@ export function EventComposerModal({
         )
       : null;
     const existingRecurrence = event?.recurrence ?? null;
+    const existingUntil = existingRecurrence?.until
+      ? dateTimeInputValuesInTimeZone(existingRecurrence.until, event?.start_timezone || timezone)
+      : null;
 
     setTitle(event?.title ?? '');
     setStartDate(initialStartDate);
@@ -371,19 +385,37 @@ export function EventComposerModal({
     setCategoryId(event?.category_id ?? DEFAULT_EVENT_CATEGORY_ID);
     setStatus(event?.status ?? DEFAULT_EVENT_STATUS);
     setRecurrenceFrequency(existingRecurrence?.frequency ?? 'none');
-    setRecurrenceTouched(false);
+    setRecurrencePatternTouched(false);
     setCustomInterval(existingRecurrence?.interval ?? 1);
     setCustomWeekdays(existingRecurrence?.weekdays.length
       ? existingRecurrence.weekdays
       : [isoWeekday(initialStartDate)]);
+    setRecurrenceEndMode(existingRecurrence?.count !== null && existingRecurrence?.count !== undefined
+      ? 'count'
+      : existingRecurrence?.until ? 'until' : 'never');
+    setRecurrenceUntilDate(existingUntil?.date ?? addDays(initialStartDate, 7));
+    setRecurrenceCount(existingRecurrence?.count ?? 5);
     setIsAdvancedOpen(Boolean(existingRecurrence) || Boolean(event && event.status !== DEFAULT_EVENT_STATUS));
     setPicker(null);
     setError(null);
   }, [event, isOpen]);
 
   const selectRecurrence = (frequency: RecurrenceSelection) => {
+    const wasDisabled = recurrenceFrequency === 'none';
+    const patternChanged = recurrenceFrequency !== frequency;
     setRecurrenceFrequency(frequency);
-    setRecurrenceTouched(true);
+    if (patternChanged) setRecurrencePatternTouched(true);
+    if (frequency === 'none') {
+      setRecurrenceEndMode('never');
+      setRecurrenceUntilDate('');
+      setRecurrenceCount(5);
+      return;
+    }
+    if (wasDisabled) {
+      setRecurrenceEndMode('never');
+      setRecurrenceUntilDate(addDays(startDate, 7));
+      setRecurrenceCount(5);
+    }
     if (frequency === 'custom' && customWeekdays.length === 0) {
       setCustomWeekdays([isoWeekday(startDate)]);
     }
@@ -436,9 +468,41 @@ export function EventComposerModal({
       return;
     }
 
-    const recurrence = recurrenceTouched
-      ? buildRecurrence(recurrenceFrequency, startDate, customInterval, customWeekdays)
-      : event?.recurrence ?? null;
+    let recurrenceUntil: string | null = null;
+    let recurrenceOccurrenceCount: number | null = null;
+    if (recurrenceFrequency !== 'none' && recurrenceEndMode === 'until') {
+      if (!parseDateOnly(recurrenceUntilDate) || recurrenceUntilDate < startDate) {
+        setError('Escolha uma data final igual ou posterior ao início.');
+        return;
+      }
+      const untilInstant = dateTimeInTimeZone(
+        recurrenceUntilDate,
+        allDay ? '00:00' : startTime,
+        timezone
+      );
+      if (!untilInstant) {
+        setError('Escolha uma data final válida para a repetição.');
+        return;
+      }
+      recurrenceUntil = untilInstant.toISOString();
+    } else if (recurrenceFrequency !== 'none' && recurrenceEndMode === 'count') {
+      if (!Number.isInteger(recurrenceCount) || recurrenceCount < 1 || recurrenceCount > 1000) {
+        setError('Escolha entre 1 e 1000 ocorrências.');
+        return;
+      }
+      recurrenceOccurrenceCount = recurrenceCount;
+    }
+
+    const recurrence = buildRecurrence(
+      recurrenceFrequency,
+      startDate,
+      customInterval,
+      customWeekdays,
+      event?.recurrence ?? null,
+      !recurrencePatternTouched,
+      recurrenceUntil,
+      recurrenceOccurrenceCount
+    );
     setIsSaving(true);
     setError(null);
     try {
@@ -467,9 +531,10 @@ export function EventComposerModal({
     }
   };
 
+  const isRecurrenceEndPicker = picker === 'recurrence-until-date';
   const isEndPicker = picker === 'end-date' || picker === 'end-time';
-  const isDatePicker = picker === 'start-date' || picker === 'end-date';
-  const pickerDate = isEndPicker ? endDate : startDate;
+  const isDatePicker = picker === 'start-date' || picker === 'end-date' || isRecurrenceEndPicker;
+  const pickerDate = isRecurrenceEndPicker ? recurrenceUntilDate : isEndPicker ? endDate : startDate;
   const pickerTime = isEndPicker ? endTime : startTime;
   const pickerTitle = picker === 'start-date'
     ? 'Escolha a data de início'
@@ -477,13 +542,16 @@ export function EventComposerModal({
       ? 'Escolha a hora de início'
       : picker === 'end-date'
         ? 'Escolha a data de término'
-        : 'Escolha a hora de término';
+        : picker === 'recurrence-until-date'
+          ? 'Escolha até quando repetir'
+          : 'Escolha a hora de término';
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={isSaving ? () => undefined : onClose}
-      backdropVariant="strong-blur"
+      backdropVariant="light-blur"
+      motionPreset="fast"
       size="lg"
       className="event-composer-modal"
       resetScrollOnOpen
@@ -495,11 +563,18 @@ export function EventComposerModal({
           date={pickerDate}
           time={pickerTime}
           title={pickerTitle}
-          minDate={picker === 'start-date' ? (isEditing ? null : localDateInputValue(new Date())) : picker === 'end-date' ? startDate : undefined}
-          onDateChange={isEndPicker ? setEndDate : (value) => {
-            setStartDate(value);
-            if (hasEnd && endDate < value) setEndDate(allDay ? addDays(value, 1) : value);
-          }}
+          minDate={picker === 'start-date'
+            ? (isEditing ? null : localDateInputValue(new Date()))
+            : picker === 'end-date' || isRecurrenceEndPicker ? startDate : undefined}
+          onDateChange={isRecurrenceEndPicker
+            ? setRecurrenceUntilDate
+            : isEndPicker ? setEndDate : (value) => {
+              setStartDate(value);
+              if (hasEnd && endDate < value) setEndDate(allDay ? addDays(value, 1) : value);
+              if (recurrenceEndMode === 'until' && recurrenceUntilDate < value) {
+                setRecurrenceUntilDate(addDays(value, 7));
+              }
+            }}
           onTimeChange={isEndPicker ? setEndTime : setStartTime}
           onClose={() => setPicker(null)}
         />
@@ -680,7 +755,7 @@ export function EventComposerModal({
                             value={customInterval}
                             onChange={(inputEvent) => {
                               setCustomInterval(Number(inputEvent.target.value));
-                              setRecurrenceTouched(true);
+                              setRecurrencePatternTouched(true);
                             }}
                           />
                           <small>semanas</small>
@@ -699,13 +774,69 @@ export function EventComposerModal({
                                 setCustomWeekdays((current) => current.includes(weekday.id)
                                   ? current.filter((day) => day !== weekday.id)
                                   : [...current, weekday.id]);
-                                setRecurrenceTouched(true);
+                                setRecurrencePatternTouched(true);
                               }}
                             >{weekday.label}</button>
                           ))}
                         </div>
                       </fieldset>
                     </div>
+                  ) : null}
+
+                  {recurrenceFrequency !== 'none' ? (
+                    <fieldset className="event-recurrence-end">
+                      <legend>Término da repetição</legend>
+                      <div className="event-recurrence-end__modes" role="group" aria-label="Quando a repetição termina">
+                        <button
+                          type="button"
+                          className={recurrenceEndMode === 'never' ? 'is-selected' : ''}
+                          aria-pressed={recurrenceEndMode === 'never'}
+                          onClick={() => setRecurrenceEndMode('never')}
+                        >Nunca termina</button>
+                        <button
+                          type="button"
+                          className={recurrenceEndMode === 'until' ? 'is-selected' : ''}
+                          aria-pressed={recurrenceEndMode === 'until'}
+                          onClick={() => {
+                            setRecurrenceEndMode('until');
+                            if (!recurrenceUntilDate || recurrenceUntilDate < startDate) {
+                              setRecurrenceUntilDate(addDays(startDate, 7));
+                            }
+                          }}
+                        >Até uma data</button>
+                        <button
+                          type="button"
+                          className={recurrenceEndMode === 'count' ? 'is-selected' : ''}
+                          aria-pressed={recurrenceEndMode === 'count'}
+                          onClick={() => setRecurrenceEndMode('count')}
+                        >Após X ocorrências</button>
+                      </div>
+
+                      {recurrenceEndMode === 'until' ? (
+                        <div className="field event-recurrence-end__value">
+                          <span>Repetir até</span>
+                          <button
+                            className="event-picker-trigger"
+                            type="button"
+                            onClick={() => setPicker('recurrence-until-date')}
+                          >
+                            <CalendarDays size={17} /> {formatDate(recurrenceUntilDate)}
+                          </button>
+                        </div>
+                      ) : recurrenceEndMode === 'count' ? (
+                        <label className="field event-recurrence-end__value">
+                          <span>Total de ocorrências</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={1000}
+                            value={recurrenceCount}
+                            onChange={(inputEvent) => setRecurrenceCount(Number(inputEvent.target.value))}
+                          />
+                          <small>Inclui o primeiro evento da série.</small>
+                        </label>
+                      ) : null}
+                    </fieldset>
                   ) : null}
 
                   {event?.recurrence ? (

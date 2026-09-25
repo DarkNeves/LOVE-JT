@@ -9,6 +9,8 @@ import type {
 export const DEFAULT_EVENT_CATEGORY_ID = 'general';
 export const DEFAULT_EVENT_STATUS: EventStatus = 'scheduled';
 export const DEFAULT_EVENT_SCOPE: EventScope = 'couple';
+/** Shared fallback for timed events whose canonical row has no end timestamp. */
+export const DEFAULT_EVENT_WITHOUT_END_DURATION_MINUTES = 45;
 
 export interface EventCategoryDefinition {
   id: string;
@@ -99,7 +101,7 @@ export function normalizeEventRecurrence(value: unknown): EventRecurrence | null
   if (frequency === 'custom' && !rule) return null;
   const count = until ? null : countCandidate;
 
-  return { frequency, interval, weekdays, until, count, rule };
+  return { ...source, frequency, interval, weekdays, until, count, rule };
 }
 
 export function normalizeCalendarEvent(value: unknown): CalendarEvent {

@@ -105,6 +105,7 @@ export interface FetchUpcomingEventsInput {
   room_id: string;
   requester_user_id: string;
   from: string;
+  to?: string;
   limit: number;
   include_recurring_sources?: boolean;
 }
@@ -114,6 +115,7 @@ export async function fetchUpcomingEvents(input: FetchUpcomingEventsInput) {
   return calendarModel.getUpcomingEvents(
     input.room_id,
     input.from,
+    input.to,
     input.limit,
     input.include_recurring_sources
   );

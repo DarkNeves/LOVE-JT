@@ -7,7 +7,7 @@ import {
   useRef
 } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { X } from 'lucide-react';
 
 interface ModalProps extends PropsWithChildren {
@@ -19,6 +19,7 @@ interface ModalProps extends PropsWithChildren {
   overlay?: ReactNode;
   size?: 'sm' | 'md' | 'lg';
   backdropVariant?: 'default' | 'light-blur' | 'strong-blur';
+  motionPreset?: 'default' | 'fast';
   resetScrollOnOpen?: boolean;
   className?: string;
   backdropClassName?: string;
@@ -36,11 +37,14 @@ export function Modal({
   overlay,
   size = 'md',
   backdropVariant = 'default',
+  motionPreset = 'default',
   resetScrollOnOpen = false,
   className,
   backdropClassName,
   children
 }: ModalProps) {
+  const reduceMotion = useReducedMotion();
+  const fastMotion = motionPreset === 'fast';
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -100,10 +104,10 @@ export function Modal({
         <motion.div
           className={`modal-backdrop${backdropVariant === 'light-blur' ? ' modal-backdrop--light-blur' : ''}${backdropVariant === 'strong-blur' ? ' modal-backdrop--strong-blur' : ''}${backdropClassName ? ` ${backdropClassName}` : ''}`}
           onMouseDown={closeFromBackdrop}
-          initial={{ opacity: 0 }}
+          initial={reduceMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          transition={{ duration: reduceMotion ? 0 : fastMotion ? 0.1 : 0.2 }}
         >
           <motion.div
             ref={panelRef}
@@ -112,10 +116,14 @@ export function Modal({
             aria-modal="true"
             aria-labelledby="modal-title"
             aria-describedby={description ? 'modal-description' : undefined}
-            initial={{ opacity: 0, scale: 0.97 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
+            initial={reduceMotion ? false : fastMotion
+              ? { opacity: 0, scale: 0.99, y: 3 }
+              : { opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={reduceMotion
+              ? { opacity: 0 }
+              : fastMotion ? { opacity: 0, scale: 0.995, y: 2 } : { opacity: 0, scale: 0.98 }}
+            transition={{ duration: reduceMotion ? 0 : fastMotion ? 0.13 : 0.2, ease: 'easeOut' }}
           >
             <header className="modal-card__header">
               <div>

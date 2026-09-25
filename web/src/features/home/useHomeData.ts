@@ -12,6 +12,11 @@ import {
   subscribeToHomeActivity
 } from '../../utils/homeActivity';
 import { loadSessionData, readSessionData } from '../../utils/sessionDataCache';
+import {
+  agendaEventCacheKey,
+  createAgendaPrimaryDataWindow,
+  loadAgendaEventDataset
+} from '../agenda/agendaData';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 interface HomeState {
@@ -64,9 +69,10 @@ function timestamp(value?: string | null) {
 export function useHomeData() {
   const { posts, calendar, notes, monthlyGoals } = useAppServices();
   const { userId, room, refresh: refreshSession } = useSessionBootstrap();
+  const [eventsWindow] = useState(createAgendaPrimaryDataWindow);
   const cachePrefix = `${room?.room_id ?? ''}:${userId ?? ''}`;
   const postsKey = `home-posts:${cachePrefix}`;
-  const eventsKey = `home-events:${cachePrefix}`;
+  const eventsKey = agendaEventCacheKey(room?.room_id ?? '', userId ?? '');
   const noteKey = `note:${cachePrefix}`;
   const monthlyGoalKey = `monthly-goal:${cachePrefix}`;
   const [state, setState] = useState<HomeState>(() => {
@@ -77,11 +83,11 @@ export function useHomeData() {
     return {
       ...initialState,
       posts: cachedPosts.hit ? cachedPosts.value : [],
-      events: cachedEvents.hit ? cachedEvents.value : [],
+      events: cachedEvents.hit && Array.isArray(cachedEvents.value) ? cachedEvents.value : [],
       note: cachedNote.hit ? cachedNote.value : null,
       monthlyGoal: cachedMonthlyGoal.hit ? cachedMonthlyGoal.value : null,
       postsStatus: cachedPosts.hit ? 'ready' : 'loading',
-      eventsStatus: cachedEvents.hit ? 'ready' : 'loading',
+      eventsStatus: cachedEvents.hit && Array.isArray(cachedEvents.value) ? 'ready' : 'loading',
       noteStatus: cachedNote.hit ? 'ready' : 'loading',
       monthlyGoalStatus: cachedMonthlyGoal.hit ? 'ready' : 'loading'
     };
@@ -130,15 +136,22 @@ export function useHomeData() {
       setState((current) => ({ ...current, eventsStatus: 'loading' }));
     }
     try {
-      const data = await loadSessionData(eventsKey, () => calendar.listUpcoming(room.room_id, userId, {
-          from: new Date().toISOString(),
-          limit: 3
-        }), force);
-      setState((current) => ({ ...current, events: data, eventsStatus: 'ready' }));
+      const data = await loadAgendaEventDataset(
+        calendar,
+        room.room_id,
+        userId,
+        eventsWindow,
+        force
+      );
+      setState((current) => ({
+        ...current,
+        events: Array.isArray(data) ? data : [],
+        eventsStatus: 'ready'
+      }));
     } catch {
       setState((current) => ({ ...current, eventsStatus: 'error' }));
     }
-  }, [calendar, eventsKey, room?.room_id, userId]);
+  }, [calendar, eventsKey, eventsWindow, room?.room_id, userId]);
 
   const loadNote = useCallback(async (force = false) => {
     if (!room?.room_id || !userId) return;
@@ -240,5 +253,10 @@ export function useHomeData() {
     return () => window.removeEventListener('focus', refreshOnFocus);
   }, [refresh]);
 
-  return { ...state, refresh, sectionOrder };
+  return {
+    ...state,
+    refresh,
+    sectionOrder,
+    eventsWindowEnd: eventsWindow.end.toISOString()
+  };
 }

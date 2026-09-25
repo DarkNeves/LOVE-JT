@@ -7,7 +7,7 @@ export function createCalendarService(api: ApiClient) {
     async listUpcoming(
       roomId: string,
       userId: string,
-      options?: { from?: string; limit?: number; includeRecurringSources?: boolean }
+      options?: { from?: string; to?: string; limit?: number; includeRecurringSources?: boolean }
     ) {
       const query = new URLSearchParams({
         roomId,
@@ -15,6 +15,7 @@ export function createCalendarService(api: ApiClient) {
         from: options?.from ?? new Date().toISOString(),
         limit: String(options?.limit ?? 40)
       });
+      if (options?.to) query.set('to', options.to);
       if (options?.includeRecurringSources) query.set('includeRecurringSources', 'true');
       const result = await api.get<ApiEnvelope<unknown>>(`/calendar/events?${query}`);
       return normalizeCalendarEvents(result.data);

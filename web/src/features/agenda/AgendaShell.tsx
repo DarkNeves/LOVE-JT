@@ -1,9 +1,6 @@
 import {
-  CalendarRange,
   ChevronLeft,
   ChevronRight,
-  Clock3,
-  List as ListIcon,
   Plus,
   SlidersHorizontal,
   Sparkles
@@ -21,23 +18,30 @@ const MODES: ReadonlyArray<{ id: AgendaViewMode; label: string }> = [
   { id: 'list', label: 'Lista' }
 ];
 
-const FILTERS = [
+export const AGENDA_FILTERS = [
   { id: 'all', label: 'Todos' },
   { id: 'mine', label: 'Meus' },
   { id: 'couple', label: 'Do casal' },
-  { id: 'important', label: 'Importantes' },
+  { id: 'important', label: 'Importantes', disabled: true },
   { id: 'routines', label: 'Rotinas' },
   { id: 'special', label: 'Datas especiais' },
-  { id: 'goals', label: 'Metas' },
+  { id: 'goals', label: 'Metas', disabled: true },
   { id: 'completed', label: 'Concluídos' }
 ] as const;
+
+export type AgendaFilterId = (typeof AGENDA_FILTERS)[number]['id'];
 
 interface AgendaShellProps {
   mode: AgendaViewMode;
   periodLabel: string;
+  activeFilter: AgendaFilterId;
+  isPeriodNavigationDisabled?: boolean;
+  showTodayAction?: boolean;
   onModeChange: (mode: AgendaViewMode) => void;
+  onFilterChange: (filter: AgendaFilterId) => void;
   onPrevious: () => void;
   onNext: () => void;
+  onToday?: () => void;
   onCreate: () => void;
   children: ReactNode;
 }
@@ -45,15 +49,19 @@ interface AgendaShellProps {
 export function AgendaShell({
   mode,
   periodLabel,
+  activeFilter,
+  isPeriodNavigationDisabled = false,
+  showTodayAction = false,
   onModeChange,
+  onFilterChange,
   onPrevious,
   onNext,
+  onToday,
   onCreate,
   children
 }: AgendaShellProps) {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<(typeof FILTERS)[number]['id']>('all');
-  const activeFilterLabel = FILTERS.find((filter) => filter.id === activeFilter)?.label ?? 'Todos';
+  const activeFilterLabel = AGENDA_FILTERS.find((filter) => filter.id === activeFilter)?.label ?? 'Todos';
   const activeModeLabel = MODES.find((item) => item.id === mode)?.label ?? 'Mês';
 
   return (
@@ -69,16 +77,19 @@ export function AgendaShell({
       </header>
 
       <div className="agenda-period-navigation" aria-label="Navegação do período da Agenda">
-        <button type="button" onClick={onPrevious} aria-label={`Período anterior em ${activeModeLabel}`}>
+        <button type="button" onClick={onPrevious} disabled={isPeriodNavigationDisabled} aria-label={`Período anterior em ${activeModeLabel}`}>
           <ChevronLeft size={19} aria-hidden="true" />
         </button>
         <div className="agenda-period-navigation__label" aria-live="polite" aria-atomic="true">
           <span className="agenda-period-navigation__meta">
             <span>{activeModeLabel}</span>
+            {showTodayAction ? (
+              <button type="button" onClick={onToday}>Hoje</button>
+            ) : null}
           </span>
           <strong>{periodLabel}</strong>
         </div>
-        <button type="button" onClick={onNext} aria-label={`Próximo período em ${activeModeLabel}`}>
+        <button type="button" onClick={onNext} disabled={isPeriodNavigationDisabled} aria-label={`Próximo período em ${activeModeLabel}`}>
           <ChevronRight size={19} aria-hidden="true" />
         </button>
       </div>
@@ -115,13 +126,15 @@ export function AgendaShell({
         {isFilterOpen ? (
           <section id="agenda-filter-panel" className="agenda-filter__panel" aria-label="Filtros da Agenda">
             <div>
-              {FILTERS.map((filter) => (
+              {AGENDA_FILTERS.map((filter) => (
                 <button
                   key={filter.id}
                   type="button"
                   aria-pressed={activeFilter === filter.id}
+                  disabled={'disabled' in filter && filter.disabled}
+                  title={'disabled' in filter && filter.disabled ? 'Disponível em uma etapa futura' : undefined}
                   onClick={() => {
-                    setActiveFilter(filter.id);
+                    onFilterChange(filter.id);
                     setIsFilterOpen(false);
                   }}
                 >
@@ -129,7 +142,7 @@ export function AgendaShell({
                 </button>
               ))}
             </div>
-            <p>Estrutura preparada; a aplicação dos filtros chega com as próximas visualizações.</p>
+            <p>Importantes e Metas aguardam uma fonte canônica da Agenda.</p>
           </section>
         ) : null}
       </div>
@@ -153,38 +166,6 @@ export function AgendaShell({
       >
         <div className="agenda-workspace__transition" key={mode}>{children}</div>
       </section>
-    </div>
-  );
-}
-
-export function AgendaModePlaceholder({ mode }: { mode: Exclude<AgendaViewMode, 'month'> }) {
-  const content = {
-    week: {
-      icon: CalendarRange,
-      title: 'Visão semanal preparada',
-      description: 'A distribuição dos próximos sete dias será construída neste espaço.'
-    },
-    day: {
-      icon: Clock3,
-      title: 'Visão diária preparada',
-      description: 'A linha do tempo do dia será construída neste espaço.'
-    },
-    list: {
-      icon: ListIcon,
-      title: 'Visão em lista preparada',
-      description: 'A organização cronológica completa será construída neste espaço.'
-    }
-  }[mode];
-  const Icon = content.icon;
-
-  return (
-    <div className="agenda-mode-placeholder">
-      <span aria-hidden="true"><Icon size={24} /></span>
-      <div>
-        <h2>{content.title}</h2>
-        <p>{content.description}</p>
-      </div>
-      <div className="agenda-mode-placeholder__lines" aria-hidden="true"><i /><i /><i /></div>
     </div>
   );
 }

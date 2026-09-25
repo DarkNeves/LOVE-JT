@@ -35,6 +35,10 @@ export async function fetchUpcomingEvents(req: any, res: any) {
       typeof req.query.from === "string"
         ? new Date(req.query.from)
         : new Date();
+    const requestedTo =
+      typeof req.query.to === "string"
+        ? new Date(req.query.to)
+        : null;
 
     if (!roomId || !userId) {
       return res
@@ -42,17 +46,25 @@ export async function fetchUpcomingEvents(req: any, res: any) {
         .json({ error: "Missing required roomId or userId parameter" });
     }
 
-    if (Number.isNaN(requestedFrom.getTime())) {
-      return res.status(400).json({ error: "Invalid from parameter" });
+    if (
+      Number.isNaN(requestedFrom.getTime())
+      || (requestedTo !== null && (
+        Number.isNaN(requestedTo.getTime())
+        || requestedTo.getTime() <= requestedFrom.getTime()
+      ))
+    ) {
+      return res.status(400).json({ error: "Invalid event period" });
     }
 
+    const maxLimit = requestedTo === null ? 100 : 500;
     const limit = Number.isFinite(requestedLimit)
-      ? Math.min(Math.max(Math.floor(requestedLimit), 1), 100)
+      ? Math.min(Math.max(Math.floor(requestedLimit), 1), maxLimit)
       : 40;
     const fetchInput: FetchUpcomingEventsInput = {
       room_id: roomId,
       requester_user_id: userId,
       from: requestedFrom.toISOString(),
+      to: requestedTo?.toISOString(),
       limit,
       include_recurring_sources: includeRecurringSources,
     };

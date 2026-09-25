@@ -141,14 +141,16 @@ export async function getEvent(eventId: string, roomId: string): Promise<Calenda
 export async function getUpcomingEvents(
   roomId: string,
   from: string,
+  to: string | undefined,
   limit: number,
   includeRecurringSources = false
 ) {
-  const upcomingQuery = supabase
+  const rangeQuery = supabase
     .from("events")
     .select("*")
     .eq("room_id", roomId)
-    .gte("start_time", from)
+    .gte("start_time", from);
+  const upcomingQuery = (to ? rangeQuery.lt("start_time", to) : rangeQuery)
     .order("start_time", { ascending: true })
     .limit(limit);
 

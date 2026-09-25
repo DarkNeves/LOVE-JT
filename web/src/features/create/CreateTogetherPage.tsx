@@ -7,6 +7,7 @@ import { BottomSheet } from '../../components/common/BottomSheet';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
 import type { CalendarEvent } from '../../types/domain';
 import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
+import { AGENDA_EVENT_QUERY_LIMIT, agendaEventCacheKey } from '../agenda/agendaData';
 import { EventComposerModal } from '../agenda/EventComposerModal';
 import { useAgendaReminders } from '../agenda/useAgendaReminders';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
@@ -169,8 +170,10 @@ export function CreateTogetherPage() {
                   .slice(0, limit);
                 writeSessionData(key, next);
               };
-              addEvent(`agenda:${room.room_id}:${userId}`, 100);
-              addEvent(`home-events:${room.room_id}:${userId}`, 3);
+              addEvent(
+                agendaEventCacheKey(room.room_id, userId),
+                AGENDA_EVENT_QUERY_LIMIT
+              );
             }
             navigate('/app/agenda');
           }}

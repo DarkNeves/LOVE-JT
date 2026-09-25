@@ -10,9 +10,9 @@ import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { decodeImageElement, isIOSWebKitImageEnvironment, markImageReady, preloadImage } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
-import { formatEventDate } from '../../utils/date';
 import { memoryFeedImageVariant, memoryFramingStyle, postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { HomeAgendaSmartCards } from './HomeAgendaSmartCards';
 import { HomeSection } from './HomeSection';
 import { RelationshipCardsCarousel } from './RelationshipCardsCarousel';
 import { useHomeData } from './useHomeData';
@@ -147,26 +147,14 @@ export function HomePage() {
       >
         {data.eventsStatus === 'loading' ? (
           <ContentSkeleton variant="home-agenda" label="Carregando planos…" />
-        ) : data.events.length > 0 ? (
-          <div className="event-preview-list">
-            {data.events.slice(0, 3).map((event) => {
-              const formatted = formatEventDate(event.start_time, event.start_timezone);
-              return (
-                <Link key={event.id} to="/app/agenda" className="event-preview">
-                  <span><CalendarDays size={15} /></span>
-                  <span>
-                    <strong>{event.title}</strong>
-                    <small>{formatted.dateLabel} · {formatted.timeLabel}</small>
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
+        ) : data.eventsStatus === 'ready' ? (
+          <HomeAgendaSmartCards
+            events={data.events}
+            eventsWindowEnd={data.eventsWindowEnd}
+          />
         ) : data.eventsStatus === 'error' ? (
           <ErrorState compact title="Agenda indisponível" message="Não foi possível carregar a agenda agora." />
-        ) : (
-          <EmptyState compact icon={CalendarDays} title="Sua agenda está livre" description="Datas e planos a dois aparecerão aqui." />
-        )}
+        ) : null}
       </HomeSection>
     ),
     note: (

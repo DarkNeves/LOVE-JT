@@ -135,6 +135,7 @@ export function normalizeEventRecurrence(value: unknown): EventRecurrence | null
     ? Array.from(new Set(value.weekdays as number[])).sort((left, right) => left - right)
     : defaultWeekdays;
   return {
+    ...value,
     frequency,
     interval: typeof value.interval === "number" && Number.isInteger(value.interval)
       ? value.interval
