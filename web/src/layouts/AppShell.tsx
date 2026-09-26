@@ -36,6 +36,18 @@ interface SwipeHandoff {
   isRevealing: boolean;
 }
 
+interface ElasticPullGesture {
+  touchIdentifier: number;
+  startX: number;
+  startY: number;
+  isActive: boolean;
+}
+
+const ELASTIC_PULL_INTENT_THRESHOLD = 8;
+const ELASTIC_PULL_MAX_OFFSET = 96;
+const ELASTIC_PULL_SETTLE_MS = 220;
+const ROOT_SCROLL_TOP_TOLERANCE = 1;
+
 const MAIN_TABS: readonly MainTab[] = [
   { path: '/app/home', label: 'Início', icon: Heart },
   { path: '/app/memories', label: 'Memórias', icon: Images },
@@ -58,6 +70,52 @@ function shouldIgnoreSwipe(target: EventTarget | null, root: HTMLElement | null)
     current = current.parentElement;
   }
   return false;
+}
+
+function isAndroidTouchDevice() {
+  return /Android/i.test(navigator.userAgent)
+    && navigator.maxTouchPoints > 0
+    && window.matchMedia('(any-pointer: coarse)').matches;
+}
+
+function isRootScrollAtTop() {
+  return (document.scrollingElement?.scrollTop ?? window.scrollY) <= ROOT_SCROLL_TOP_TOLERANCE;
+}
+
+function isScrollableOverflow(value: string) {
+  return value === 'auto' || value === 'scroll' || value === 'overlay';
+}
+
+function shouldIgnoreElasticPull(target: EventTarget | null, root: HTMLElement) {
+  if (!(target instanceof Element) || !root.contains(target)) return true;
+  if (target.closest('button, a, label, input, textarea, select, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], [data-tab-swipe-ignore]')) {
+    return true;
+  }
+
+  let current: Element | null = target;
+  while (current && current !== root) {
+    const style = window.getComputedStyle(current);
+    const ownsHorizontalScroll = isScrollableOverflow(style.overflowX)
+      && current.scrollWidth > current.clientWidth + 1;
+    const ownsVerticalScroll = isScrollableOverflow(style.overflowY)
+      && current.scrollHeight > current.clientHeight + 1;
+    if (ownsHorizontalScroll || ownsVerticalScroll || style.touchAction === 'none') return true;
+    current = current.parentElement;
+  }
+
+  return false;
+}
+
+function findTouch(touches: TouchList, identifier: number) {
+  for (let index = 0; index < touches.length; index += 1) {
+    const touch = touches.item(index);
+    if (touch?.identifier === identifier) return touch;
+  }
+  return null;
+}
+
+function getElasticPullOffset(distance: number) {
+  return ELASTIC_PULL_MAX_OFFSET * (1 - Math.exp(-distance / ELASTIC_PULL_MAX_OFFSET));
 }
 
 function TabDestination({ tab }: { tab: MainTab }) {
@@ -89,10 +147,14 @@ export function AppShell() {
   const animationFrameRef = useRef(0);
   const handoffFrameRef = useRef(0);
   const revealFrameRef = useRef(0);
+  const elasticGestureRef = useRef<ElasticPullGesture | null>(null);
+  const elasticSettleTimerRef = useRef(0);
+  const handoffActiveRef = useRef(false);
   const pendingDestinationRef = useRef<MainTab | null>(null);
   const pendingQuickCreateActionRef = useRef<QuickCreateAction | null>(null);
   const [handoff, setHandoff] = useState<SwipeHandoff | null>(null);
   const [isQuickCreateActionPending, setIsQuickCreateActionPending] = useState(false);
+  handoffActiveRef.current = Boolean(handoff);
   const tabIndex = MAIN_TABS.findIndex((tab) => tab.path === location.pathname);
   const previousTab = tabIndex > 0 ? MAIN_TABS[tabIndex - 1] : null;
   const nextTab = tabIndex >= 0 && tabIndex < MAIN_TABS.length - 1 ? MAIN_TABS[tabIndex + 1] : null;
@@ -127,6 +189,38 @@ export function AppShell() {
     setIsQuickCreateActionPending(false);
   }, []);
 
+  const clearElasticPullStyles = useCallback(() => {
+    if (elasticSettleTimerRef.current) {
+      window.clearTimeout(elasticSettleTimerRef.current);
+      elasticSettleTimerRef.current = 0;
+    }
+    const pageSurface = currentPageRef.current;
+    if (!pageSurface) return;
+    pageSurface.classList.remove('is-elastic-pulling', 'is-elastic-settling');
+    pageSurface.style.removeProperty('transform');
+  }, []);
+
+  const resetElasticPull = useCallback(() => {
+    elasticGestureRef.current = null;
+    clearElasticPullStyles();
+  }, [clearElasticPullStyles]);
+
+  const settleElasticPull = useCallback(() => {
+    const gesture = elasticGestureRef.current;
+    elasticGestureRef.current = null;
+    if (!gesture?.isActive) return;
+
+    const pageSurface = currentPageRef.current;
+    if (!pageSurface) return;
+    pageSurface.classList.remove('is-elastic-pulling');
+    pageSurface.classList.add('is-elastic-settling');
+    pageSurface.style.transform = 'translate3d(0, 0, 0)';
+    elasticSettleTimerRef.current = window.setTimeout(
+      clearElasticPullStyles,
+      ELASTIC_PULL_SETTLE_MS + 60
+    );
+  }, [clearElasticPullStyles]);
+
   const setStageOffset = useCallback((offset: number, shouldSettle = false) => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -152,6 +246,7 @@ export function AppShell() {
   }, [navigate]);
 
   useLayoutEffect(() => {
+    resetElasticPull();
     if (animationFrameRef.current) {
       window.cancelAnimationFrame(animationFrameRef.current);
       animationFrameRef.current = 0;
@@ -162,7 +257,125 @@ export function AppShell() {
       stage.classList.remove('is-dragging', 'is-settling');
       stage.style.transform = 'translate3d(0, 0, 0)';
     }
-  }, [location.pathname]);
+  }, [location.pathname, resetElasticPull]);
+
+  useEffect(() => {
+    const touchSurface = contentRef.current;
+    if (!touchSurface || !isAndroidTouchDevice()) return;
+
+    const rootElement = document.documentElement;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    rootElement.classList.add('has-android-elastic-pull');
+
+    function removeTrackedTouchListeners() {
+      touchSurface.removeEventListener('touchmove', handleTouchMove);
+      touchSurface.removeEventListener('touchend', handleTouchEnd);
+      touchSurface.removeEventListener('touchcancel', handleTouchCancel);
+    }
+
+    function abandonElasticPull() {
+      elasticGestureRef.current = null;
+      removeTrackedTouchListeners();
+    }
+
+    function handleTouchMove(event: TouchEvent) {
+      const gesture = elasticGestureRef.current;
+      if (!gesture) return;
+      if (event.touches.length !== 1) {
+        settleElasticPull();
+        removeTrackedTouchListeners();
+        return;
+      }
+
+      const touch = findTouch(event.touches, gesture.touchIdentifier);
+      if (!touch) {
+        abandonElasticPull();
+        return;
+      }
+      const deltaX = touch.clientX - gesture.startX;
+      const deltaY = touch.clientY - gesture.startY;
+
+      if (!gesture.isActive) {
+        if (!isRootScrollAtTop()) {
+          abandonElasticPull();
+          return;
+        }
+        if (Math.hypot(deltaX, deltaY) < ELASTIC_PULL_INTENT_THRESHOLD) return;
+        if (deltaY <= 0 || Math.abs(deltaX) > Math.abs(deltaY) * 1.15) {
+          abandonElasticPull();
+          return;
+        }
+        if (Math.abs(deltaY) < Math.abs(deltaX) * 1.15) return;
+
+        gesture.isActive = true;
+        gestureRef.current = null;
+        currentPageRef.current?.classList.add('is-elastic-pulling');
+      }
+
+      if (event.cancelable) event.preventDefault();
+      const offset = getElasticPullOffset(Math.max(0, deltaY));
+      if (currentPageRef.current) {
+        currentPageRef.current.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
+      }
+    }
+
+    function handleTouchEnd(event: TouchEvent) {
+      const gesture = elasticGestureRef.current;
+      if (!gesture || !findTouch(event.changedTouches, gesture.touchIdentifier)) return;
+      settleElasticPull();
+      removeTrackedTouchListeners();
+    }
+
+    function handleTouchCancel() {
+      settleElasticPull();
+      removeTrackedTouchListeners();
+    }
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (
+        reducedMotion.matches
+        || event.touches.length !== 1
+        || elasticGestureRef.current
+        || currentPageRef.current?.classList.contains('is-elastic-settling')
+        || pendingDestinationRef.current
+        || handoffActiveRef.current
+        || !isRootScrollAtTop()
+        || document.querySelector('[role="dialog"][aria-modal="true"]')
+        || shouldIgnoreElasticPull(event.target, touchSurface)
+      ) {
+        return;
+      }
+
+      const touch = event.touches.item(0);
+      if (!touch) return;
+      elasticGestureRef.current = {
+        touchIdentifier: touch.identifier,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        isActive: false
+      };
+      touchSurface.addEventListener('touchmove', handleTouchMove, { passive: false });
+      touchSurface.addEventListener('touchend', handleTouchEnd, { passive: true });
+      touchSurface.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+    };
+
+    const handleReducedMotionChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) return;
+      resetElasticPull();
+      removeTrackedTouchListeners();
+    };
+
+    touchSurface.addEventListener('touchstart', handleTouchStart, { passive: true });
+    reducedMotion.addEventListener('change', handleReducedMotionChange);
+
+    return () => {
+      touchSurface.removeEventListener('touchstart', handleTouchStart);
+      removeTrackedTouchListeners();
+      reducedMotion.removeEventListener('change', handleReducedMotionChange);
+      rootElement.classList.remove('has-android-elastic-pull');
+      resetElasticPull();
+    };
+  }, [location.pathname, resetElasticPull, settleElasticPull]);
 
   useEffect(() => {
     if (!handoff || handoff.tab.path !== location.pathname || handoff.isRevealing) return;
