@@ -487,12 +487,17 @@
 .bottom-sheet-backdrop { position: fixed; z-index: 1400; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-top: max(40px, env(safe-area-inset-top)); background: var(--backdrop); backdrop-filter: blur(var(--overlay-backdrop-blur)); -webkit-backdrop-filter: blur(var(--overlay-backdrop-blur)); }
 .bottom-sheet { position: relative; width: min(100%, 560px); max-height: calc(100dvh - 40px); overflow-y: auto; border-radius: 28px 28px 0 0; box-shadow: var(--shadow-modal); }
 
+html.has-android-elastic-pull,
+html.has-android-elastic-pull body { overscroll-behavior-y: none; }
+
 .app-shell { --app-swipe-surface: var(--app-background-color); position: relative; z-index: 1; width: 100%; max-width: 100%; min-height: 100vh; min-height: 100dvh; color: var(--app-background-foreground); }
 .app-shell__content { position: relative; isolation: isolate; width: min(100%, var(--page-max)); max-width: 100%; min-height: 100vh; min-height: 100dvh; overflow-x: clip; margin: 0 auto; padding: max(26px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) calc(126px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); background: var(--app-swipe-surface); touch-action: pan-y; }
 .app-tab-swipe__stage { position: relative; width: 100%; min-width: 0; min-height: calc(100vh - 152px); min-height: calc(100dvh - 152px); }
 .app-tab-swipe__stage.is-dragging { user-select: none; will-change: transform; }
 .app-tab-swipe__stage.is-settling { transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 .app-tab-swipe__current { position: relative; z-index: 1; width: 100%; min-width: 0; background: var(--app-swipe-surface); }
+.app-tab-swipe__current.is-elastic-pulling { user-select: none; will-change: transform; }
+.app-tab-swipe__current.is-elastic-settling { will-change: transform; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 .app-tab-swipe__preview { position: absolute; z-index: 0; inset: 0; display: grid; width: 100%; max-width: 100%; min-height: calc(100vh - 152px); min-height: calc(100dvh - 152px); color: var(--color-primary); background: var(--app-swipe-surface); pointer-events: none; place-items: start center; }
 .app-tab-swipe__preview--previous { transform: translate3d(-100%, 0, 0); }
 .app-tab-swipe__preview--next { transform: translate3d(100%, 0, 0); }
@@ -874,6 +879,7 @@
   .love-color-picker__panel-shell,
   .love-color-picker__options button { transition: none; }
   .app-tab-swipe__stage.is-settling { transition: none; }
+  .app-tab-swipe__current.is-elastic-settling { transition: none; }
   .app-tab-swipe__handoff { transition: none; }
   .photo-viewer__stage.is-settling { transition: none; }
   .photo-viewer__caption,
