@@ -260,8 +260,9 @@ export function AppShell() {
   }, [location.pathname, resetElasticPull]);
 
   useEffect(() => {
-    const touchSurface = contentRef.current;
-    if (!touchSurface || !isAndroidTouchDevice()) return;
+    const touchSurfaceCandidate = contentRef.current;
+    if (!touchSurfaceCandidate || !isAndroidTouchDevice()) return;
+    const touchSurface = touchSurfaceCandidate;
 
     const rootElement = document.documentElement;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
