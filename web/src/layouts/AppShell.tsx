@@ -40,12 +40,16 @@ interface ElasticPullGesture {
   touchIdentifier: number;
   startX: number;
   startY: number;
+  lastY: number;
+  axis: 'x' | 'y' | null;
+  elasticStartY: number | null;
+  verticalScrollOwners: Element[];
   isActive: boolean;
 }
 
-const ELASTIC_PULL_INTENT_THRESHOLD = 8;
+const ELASTIC_PULL_INTENT_THRESHOLD = 4;
 const ELASTIC_PULL_MAX_OFFSET = 96;
-const ELASTIC_PULL_SETTLE_MS = 220;
+const ELASTIC_PULL_SETTLE_MS = 320;
 const ROOT_SCROLL_TOP_TOLERANCE = 1;
 
 const MAIN_TABS: readonly MainTab[] = [
@@ -86,24 +90,31 @@ function isScrollableOverflow(value: string) {
   return value === 'auto' || value === 'scroll' || value === 'overlay';
 }
 
-function shouldIgnoreElasticPull(target: EventTarget | null, root: HTMLElement) {
-  if (!(target instanceof Element) || !root.contains(target)) return true;
-  if (target.closest('button, a, label, input, textarea, select, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], [data-tab-swipe-ignore]')) {
-    return true;
+function getNestedVerticalScrollOwners(target: EventTarget | null, root: HTMLElement) {
+  const targetElement = target instanceof Element
+    ? target
+    : target instanceof Node ? target.parentElement : null;
+  if (!targetElement || !root.contains(targetElement)) return null;
+  if (targetElement.closest('button, a, label, input, textarea, select, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], [data-elastic-pull-ignore]')) {
+    return null;
   }
 
-  let current: Element | null = target;
+  const verticalScrollOwners: Element[] = [];
+  let current: Element | null = targetElement;
   while (current && current !== root) {
     const style = window.getComputedStyle(current);
-    const ownsHorizontalScroll = isScrollableOverflow(style.overflowX)
-      && current.scrollWidth > current.clientWidth + 1;
     const ownsVerticalScroll = isScrollableOverflow(style.overflowY)
       && current.scrollHeight > current.clientHeight + 1;
-    if (ownsHorizontalScroll || ownsVerticalScroll || style.touchAction === 'none') return true;
+    if (style.touchAction === 'none') return null;
+    if (ownsVerticalScroll) verticalScrollOwners.push(current);
     current = current.parentElement;
   }
 
-  return false;
+  return verticalScrollOwners;
+}
+
+function canNestedScrollConsumePull(scrollOwners: Element[]) {
+  return scrollOwners.some((owner) => owner.isConnected && owner.scrollTop > ROOT_SCROLL_TOP_TOLERANCE);
 }
 
 function findTouch(touches: TouchList, identifier: number) {
@@ -116,6 +127,22 @@ function findTouch(touches: TouchList, identifier: number) {
 
 function getElasticPullOffset(distance: number) {
   return ELASTIC_PULL_MAX_OFFSET * (1 - Math.exp(-distance / ELASTIC_PULL_MAX_OFFSET));
+}
+
+function getElasticPullDistance(offset: number) {
+  const boundedOffset = Math.min(Math.max(0, offset), ELASTIC_PULL_MAX_OFFSET - 0.01);
+  return -ELASTIC_PULL_MAX_OFFSET * Math.log(1 - boundedOffset / ELASTIC_PULL_MAX_OFFSET);
+}
+
+function getRenderedTranslateY(element: HTMLElement) {
+  const transform = window.getComputedStyle(element).transform;
+  if (!transform || transform === 'none') return 0;
+  try {
+    const translateY = new DOMMatrixReadOnly(transform).m42;
+    return Number.isFinite(translateY) ? Math.max(0, translateY) : 0;
+  } catch {
+    return 0;
+  }
 }
 
 function TabDestination({ tab }: { tab: MainTab }) {
@@ -217,7 +244,7 @@ export function AppShell() {
     pageSurface.style.transform = 'translate3d(0, 0, 0)';
     elasticSettleTimerRef.current = window.setTimeout(
       clearElasticPullStyles,
-      ELASTIC_PULL_SETTLE_MS + 60
+      ELASTIC_PULL_SETTLE_MS + 80
     );
   }, [clearElasticPullStyles]);
 
@@ -279,6 +306,37 @@ export function AppShell() {
       removeTrackedTouchListeners();
     }
 
+    function activateElasticPull(
+      gesture: ElasticPullGesture,
+      touch: Touch,
+      movementY: number
+    ) {
+      const pageSurface = currentPageRef.current;
+      if (!pageSurface) {
+        abandonElasticPull();
+        return false;
+      }
+
+      let carriedOffset = 0;
+      if (pageSurface.classList.contains('is-elastic-settling')) {
+        carriedOffset = getRenderedTranslateY(pageSurface);
+        if (elasticSettleTimerRef.current) {
+          window.clearTimeout(elasticSettleTimerRef.current);
+          elasticSettleTimerRef.current = 0;
+        }
+        pageSurface.style.transform = `translate3d(0, ${carriedOffset.toFixed(2)}px, 0)`;
+        pageSurface.classList.remove('is-elastic-settling');
+      }
+
+      const carriedDistance = getElasticPullDistance(carriedOffset);
+      const elasticStartY = gesture.elasticStartY ?? touch.clientY - Math.max(0, movementY);
+      gesture.elasticStartY = elasticStartY - carriedDistance;
+      gesture.isActive = true;
+      gestureRef.current = null;
+      pageSurface.classList.add('is-elastic-pulling');
+      return true;
+    }
+
     function handleTouchMove(event: TouchEvent) {
       const gesture = elasticGestureRef.current;
       if (!gesture) return;
@@ -295,26 +353,35 @@ export function AppShell() {
       }
       const deltaX = touch.clientX - gesture.startX;
       const deltaY = touch.clientY - gesture.startY;
+      const movementY = touch.clientY - gesture.lastY;
+      gesture.lastY = touch.clientY;
 
-      if (!gesture.isActive) {
-        if (!isRootScrollAtTop()) {
-          abandonElasticPull();
-          return;
-        }
+      if (!gesture.axis) {
         if (Math.hypot(deltaX, deltaY) < ELASTIC_PULL_INTENT_THRESHOLD) return;
-        if (deltaY <= 0 || Math.abs(deltaX) > Math.abs(deltaY) * 1.15) {
+        if (Math.abs(deltaX) > Math.abs(deltaY) * 1.15) {
           abandonElasticPull();
           return;
         }
         if (Math.abs(deltaY) < Math.abs(deltaX) * 1.15) return;
-
-        gesture.isActive = true;
+        gesture.axis = 'y';
         gestureRef.current = null;
-        currentPageRef.current?.classList.add('is-elastic-pulling');
+      }
+
+      if (!gesture.isActive) {
+        const nestedScrollCanConsume = canNestedScrollConsumePull(gesture.verticalScrollOwners);
+        if (!isRootScrollAtTop() || nestedScrollCanConsume || movementY <= 0) {
+          gesture.elasticStartY = null;
+          return;
+        }
+        if (gesture.elasticStartY === null) {
+          gesture.elasticStartY = touch.clientY - movementY;
+        }
+        if (!activateElasticPull(gesture, touch, movementY)) return;
       }
 
       if (event.cancelable) event.preventDefault();
-      const offset = getElasticPullOffset(Math.max(0, deltaY));
+      const pullDistance = Math.max(0, touch.clientY - (gesture.elasticStartY ?? touch.clientY));
+      const offset = getElasticPullOffset(pullDistance);
       if (currentPageRef.current) {
         currentPageRef.current.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
       }
@@ -337,22 +404,26 @@ export function AppShell() {
         reducedMotion.matches
         || event.touches.length !== 1
         || elasticGestureRef.current
-        || currentPageRef.current?.classList.contains('is-elastic-settling')
         || pendingDestinationRef.current
         || handoffActiveRef.current
-        || !isRootScrollAtTop()
         || document.querySelector('[role="dialog"][aria-modal="true"]')
-        || shouldIgnoreElasticPull(event.target, touchSurface)
       ) {
         return;
       }
 
+      const verticalScrollOwners = getNestedVerticalScrollOwners(event.target, touchSurface);
+      if (!verticalScrollOwners) return;
       const touch = event.touches.item(0);
       if (!touch) return;
+      const canNestedScroll = canNestedScrollConsumePull(verticalScrollOwners);
       elasticGestureRef.current = {
         touchIdentifier: touch.identifier,
         startX: touch.clientX,
         startY: touch.clientY,
+        lastY: touch.clientY,
+        axis: null,
+        elasticStartY: isRootScrollAtTop() && !canNestedScroll ? touch.clientY : null,
+        verticalScrollOwners,
         isActive: false
       };
       touchSurface.addEventListener('touchmove', handleTouchMove, { passive: false });
@@ -366,13 +437,20 @@ export function AppShell() {
       removeTrackedTouchListeners();
     };
 
+    const handleOrientationChange = () => {
+      resetElasticPull();
+      removeTrackedTouchListeners();
+    };
+
     touchSurface.addEventListener('touchstart', handleTouchStart, { passive: true });
     reducedMotion.addEventListener('change', handleReducedMotionChange);
+    window.addEventListener('orientationchange', handleOrientationChange);
 
     return () => {
       touchSurface.removeEventListener('touchstart', handleTouchStart);
       removeTrackedTouchListeners();
       reducedMotion.removeEventListener('change', handleReducedMotionChange);
+      window.removeEventListener('orientationchange', handleOrientationChange);
       rootElement.classList.remove('has-android-elastic-pull');
       resetElasticPull();
     };
@@ -504,7 +582,19 @@ export function AppShell() {
           }}
         >
           {previousTab ? <TabPreview tab={previousTab} side="previous" /> : null}
-          <div ref={currentPageRef} className="app-tab-swipe__current">
+          <div
+            ref={currentPageRef}
+            className="app-tab-swipe__current"
+            onTransitionEnd={(event) => {
+              if (
+                event.target === event.currentTarget
+                && event.propertyName === 'transform'
+                && event.currentTarget.classList.contains('is-elastic-settling')
+              ) {
+                clearElasticPullStyles();
+              }
+            }}
+          >
             <Outlet />
           </div>
           {nextTab ? <TabPreview tab={nextTab} side="next" /> : null}
