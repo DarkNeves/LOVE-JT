@@ -12,9 +12,9 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
+import { BottomSheet } from '../../components/common/BottomSheet';
 import { LOVE_COLOR_PRESETS, LoveColorPicker, type LoveColorOption } from '../../components/common/LoveColorPicker';
 import { LoveDatePicker } from '../../components/common/LoveDatePicker';
-import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
@@ -588,13 +588,17 @@ export function MemoryComposerPage() {
     setPhotoSelectionTargetId(photo.id);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     photoSelectionTimeoutRef.current = window.setTimeout(() => {
+      photoSelectionTimeoutRef.current = 0;
       setPhotoEditSelectionState('closing');
-      photoSelectionTimeoutRef.current = window.setTimeout(() => {
-        photoSelectionTimeoutRef.current = 0;
-        setPhotoSelectionTargetId(null);
-        openPhotoEditor(photo);
-      }, reducedMotion ? 0 : 180);
     }, reducedMotion ? 0 : 60);
+  };
+
+  const finishPhotoSelection = () => {
+    if (photoEditSelectionState !== 'closing' || !photoSelectionTargetId) return;
+    const photo = photos.find((item) => item.id === photoSelectionTargetId);
+    setPhotoSelectionTargetId(null);
+    if (photo) openPhotoEditor(photo);
+    else setPhotoEditSelectionState('idle');
   };
 
   const savePhotoFraming = () => {
@@ -729,9 +733,6 @@ export function MemoryComposerPage() {
               />
               <div className="memory-photo-edit-actions">
                 <span>Foto 1 selecionada</span>
-                <Button variant="secondary" type="button" icon={<Pencil size={16} />} onClick={beginPhotoEditing} disabled={isPublishing}>
-                  Editar imagem
-                </Button>
               </div>
             </div>
           ) : photos.length > 1 && selectedPhoto ? (
@@ -818,9 +819,6 @@ export function MemoryComposerPage() {
 
               <div className="memory-photo-edit-actions">
                 <span>Foto {selectedPhoto.order + 1} selecionada</span>
-                <Button variant="secondary" type="button" icon={<Pencil size={16} />} onClick={beginPhotoEditing} disabled={isPublishing || isSelectingPhotoToEdit}>
-                  Editar imagem
-                </Button>
               </div>
             </div>
           ) : (
@@ -839,56 +837,61 @@ export function MemoryComposerPage() {
           )}
 
           <div className="photo-actions">
-            <label className="button button--secondary">
-              <ImagePlus size={17} /> <span>{photos.length ? 'Adicionar fotos' : 'Galeria'}</span>
+            <label className="button button--secondary photo-actions__icon" aria-label="Adicionar fotos" title="Adicionar fotos">
+              <ImagePlus size={17} aria-hidden="true" />
               <input ref={galleryInputRef} type="file" accept="image/*" multiple onChange={chooseFiles} disabled={isPublishing || photos.length >= 10} />
             </label>
-            <label className="button button--secondary">
-              <Camera size={17} /> <span>Câmera</span>
+            <label className="button button--secondary photo-actions__icon" aria-label="Abrir câmera" title="Câmera">
+              <Camera size={17} aria-hidden="true" />
               <input type="file" accept="image/*" capture="environment" onChange={chooseFiles} disabled={isPublishing || photos.length >= 10} />
             </label>
-          </div>
-
-          <div className="field date-picker-field">
-            <span>Data do momento</span>
-            <button
-              className="event-picker-trigger"
-              type="button"
-              disabled={isPublishing}
-              onClick={() => setIsDatePickerOpen((current) => !current)}
-              aria-expanded={isDatePickerOpen}
-            >
-              <CalendarDays size={17} />
-              {formatDateOnly(momentDate) ?? 'Escolha a data'}
-            </button>
-            {isDatePickerOpen ? (
-              <div className="date-picker-field__panel">
-                <LoveDatePicker
-                  value={momentDate}
-                  max={today}
-                  quickNavigation
-                  title="Data do momento"
-                  onChange={(value) => {
-                    setMomentDate(value);
-                    setIsDatePickerOpen(false);
-                  }}
-                  onClose={() => setIsDatePickerOpen(false)}
-                />
-              </div>
+            {photos.length ? (
+              <Button
+                className="photo-actions__edit"
+                variant="secondary"
+                type="button"
+                icon={<Pencil size={16} />}
+                onClick={beginPhotoEditing}
+                disabled={isPublishing || isSelectingPhotoToEdit}
+              >
+                Editar imagem
+              </Button>
             ) : null}
           </div>
 
-          <LoveColorPicker
-            label="Cor do cartão (opcional)"
-            value={cardColor}
-            previewColor={cardColor ?? 'var(--surface-strong)'}
-            options={MEMORY_CARD_COLOR_OPTIONS}
-            customColor={cardColor ?? '#7A3148'}
-            customSelected={hasCustomCardColor}
-            onSelect={setCardColor}
-            onCustomColorChange={setCardColor}
-            disabled={isPublishing}
-          />
+          <div className="memory-metadata-row">
+            <div className="field date-picker-field">
+              <span>Data do momento</span>
+              <button
+                className="event-picker-trigger"
+                type="button"
+                disabled={isPublishing}
+                onClick={() => setIsDatePickerOpen(true)}
+                aria-expanded={isDatePickerOpen}
+                aria-haspopup="dialog"
+              >
+                <CalendarDays size={17} />
+                {formatDateOnly(momentDate) ?? 'Escolha a data'}
+              </button>
+            </div>
+
+            <div className="field memory-card-color-field">
+              <span>Cor do cartão</span>
+              <LoveColorPicker
+                compact
+                panelPresentation="bottom-sheet"
+                label="Cor do cartão (opcional)"
+                value={cardColor}
+                previewColor={cardColor ?? 'var(--surface-strong)'}
+                options={MEMORY_CARD_COLOR_OPTIONS}
+                customColor={cardColor ?? '#7A3148'}
+                customSelected={hasCustomCardColor}
+                onSelect={setCardColor}
+                onCustomColorChange={setCardColor}
+                disabled={isPublishing}
+              />
+            </div>
+          </div>
 
           <label className="field">
             <span>Legenda</span>
@@ -920,42 +923,106 @@ export function MemoryComposerPage() {
           </Button>
         </form>
 
-        <Modal
+        <BottomSheet
+          isOpen={isDatePickerOpen}
+          onClose={() => setIsDatePickerOpen(false)}
+          ariaLabel="Data do momento"
+          className="memory-options-sheet memory-date-sheet"
+        >
+          <span className="memory-options-sheet__handle" aria-hidden="true" />
+          <header>
+            <span className="eyebrow">DATA DO MOMENTO</span>
+            <h2>Escolha a data</h2>
+            <p>Escolha quando esse momento aconteceu.</p>
+          </header>
+          <div className="memory-date-sheet__body">
+            <LoveDatePicker
+              value={momentDate}
+              max={today}
+              quickNavigation
+              title="Data do momento"
+              onChange={(value) => {
+                setMomentDate(value);
+                setIsDatePickerOpen(false);
+              }}
+              onClose={() => setIsDatePickerOpen(false)}
+            />
+          </div>
+          <footer className="memory-date-sheet__footer">
+            <Button type="button" variant="ghost" onClick={() => setIsDatePickerOpen(false)}>Fechar</Button>
+          </footer>
+        </BottomSheet>
+
+        <BottomSheet
           isOpen={photoEditSelectionState === 'selecting'}
           onClose={cancelPhotoSelection}
-          backdropVariant="light-blur"
-          title="Qual imagem você quer editar?"
-          description="Selecione uma foto abaixo."
-          size="lg"
-          className="memory-photo-selection-modal"
-          footer={<Button variant="ghost" onClick={cancelPhotoSelection}>Cancelar</Button>}
+          onExitComplete={finishPhotoSelection}
+          ariaLabel="Qual imagem você quer editar?"
+          className="memory-options-sheet memory-photo-sheet memory-photo-selection-sheet"
         >
-          <div className="memory-photo-selection-grid" aria-label="Fotos disponíveis para edição">
-            {photos.map((photo, index) => (
-              <button
-                key={photo.id}
-                type="button"
-                className={photoSelectionTargetId === photo.id ? 'is-selected' : ''}
-                onClick={() => selectPhotoForEditing(photo)}
-                aria-label={`Editar foto ${index + 1}`}
-              >
-                <img src={photo.previewUrl} alt="" draggable={false} loading={index === 0 ? 'eager' : 'lazy'} fetchPriority={index === 0 ? 'high' : 'low'} decoding="async" />
-                <span>{index + 1}</span>
-              </button>
-            ))}
+          <span className="memory-options-sheet__handle" aria-hidden="true" />
+          <header>
+            <span className="eyebrow">EDITAR IMAGEM</span>
+            <h2>Qual imagem você quer editar?</h2>
+            <p>Selecione uma foto abaixo.</p>
+          </header>
+          <div className="memory-photo-sheet__body">
+            <div className="memory-photo-selection-grid" aria-label="Fotos disponíveis para edição">
+              {photos.map((photo, index) => (
+                <button
+                  key={photo.id}
+                  type="button"
+                  className={photoSelectionTargetId === photo.id ? 'is-selected' : ''}
+                  onClick={() => selectPhotoForEditing(photo)}
+                  aria-label={`Editar foto ${index + 1}`}
+                >
+                  <img src={photo.previewUrl} alt="" draggable={false} loading={index === 0 ? 'eager' : 'lazy'} fetchPriority={index === 0 ? 'high' : 'low'} decoding="async" />
+                  <span>{index + 1}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        </Modal>
+          <footer className="memory-photo-sheet__footer">
+            <Button variant="ghost" onClick={cancelPhotoSelection}>Cancelar</Button>
+          </footer>
+        </BottomSheet>
 
-        <Modal
+        <BottomSheet
           isOpen={Boolean(editingPhoto && editingFraming)}
           onClose={closePhotoEditor}
-          backdropVariant="strong-blur"
-          title={editingPhoto ? `Editar foto ${editingPhoto.order + 1} de ${photos.length}` : 'Editar foto'}
-          description="Ajuste o enquadramento apenas desta imagem."
-          size="lg"
-          className="memory-photo-editor-modal"
-          footer={(
-            <>
+          ariaLabel={editingPhoto ? `Editar foto ${editingPhoto.order + 1} de ${photos.length}` : 'Editar foto'}
+          className="memory-options-sheet memory-photo-sheet memory-photo-editor-sheet"
+        >
+          <span className="memory-options-sheet__handle" aria-hidden="true" />
+          <header>
+            <span className="eyebrow">AJUSTE DA FOTO</span>
+            <h2>{editingPhoto ? `Editar foto ${editingPhoto.order + 1} de ${photos.length}` : 'Editar foto'}</h2>
+            <p>Ajuste o enquadramento apenas desta imagem.</p>
+          </header>
+          <div className="memory-photo-sheet__body">
+            {editingPhoto && editingFraming ? (
+              <div className="memory-photo-editor">
+                <div className="memory-photo-editor__identity">
+                  <span>{editingPhoto.order + 1}</span>
+                  <div>
+                    <strong>Foto {editingPhoto.order + 1} selecionada</strong>
+                    <small>As outras imagens não serão alteradas.</small>
+                  </div>
+                </div>
+                <FramingPreview
+                  key={editingPhoto.id}
+                  previewUrl={editingPhoto.previewUrl}
+                  format={format}
+                  frameAspectRatio={memoryMediaCellAspectRatio(resolvedLayout, photos.length, editingPhoto.order, format)}
+                  framing={editingFraming}
+                  disabled={false}
+                  onChange={setEditingFraming}
+                  onNaturalAspect={() => undefined}
+                />
+              </div>
+            ) : null}
+          </div>
+          <footer className="memory-photo-sheet__footer">
               {editingPhoto ? (
                 <Button
                   variant="danger"
@@ -969,31 +1036,8 @@ export function MemoryComposerPage() {
               ) : null}
               <Button variant="ghost" onClick={closePhotoEditor}>Cancelar</Button>
               <Button onClick={savePhotoFraming}>Salvar</Button>
-            </>
-          )}
-        >
-          {editingPhoto && editingFraming ? (
-            <div className="memory-photo-editor">
-              <div className="memory-photo-editor__identity">
-                <span>{editingPhoto.order + 1}</span>
-                <div>
-                  <strong>Foto {editingPhoto.order + 1} selecionada</strong>
-                  <small>As outras imagens não serão alteradas.</small>
-                </div>
-              </div>
-              <FramingPreview
-                key={editingPhoto.id}
-                previewUrl={editingPhoto.previewUrl}
-                format={format}
-                frameAspectRatio={memoryMediaCellAspectRatio(resolvedLayout, photos.length, editingPhoto.order, format)}
-                framing={editingFraming}
-                disabled={false}
-                onChange={setEditingFraming}
-                onNaturalAspect={() => undefined}
-              />
-            </div>
-          ) : null}
-        </Modal>
+          </footer>
+        </BottomSheet>
         {publishingStage !== 'idle' ? (
           <PublishingOverlay
             stage={publishingStage}

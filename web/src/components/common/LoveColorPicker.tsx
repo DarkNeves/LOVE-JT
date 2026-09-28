@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Palette } from 'lucide-react';
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useState } from 'react';
 
+import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { Modal } from './Modal';
 
@@ -31,6 +32,7 @@ interface LoveColorPickerProps<T extends string> {
   disabled?: boolean;
   compact?: boolean;
   allowCustom?: boolean;
+  panelPresentation?: 'inline' | 'bottom-sheet';
 }
 
 interface RgbColor {
@@ -145,7 +147,8 @@ export function LoveColorPicker<T extends string>({
   onCustomColorChange,
   disabled = false,
   compact = false,
-  allowCustom = true
+  allowCustom = true,
+  panelPresentation = 'inline'
 }: LoveColorPickerProps<T>) {
   const initialHex = normalizeHex(customColor) ?? '#7A3148';
   const [isOpen, setIsOpen] = useState(false);
@@ -210,6 +213,124 @@ export function LoveColorPicker<T extends string>({
     setIsEditorOpen(true);
   };
 
+  const closeOverlay = () => {
+    setIsOpen(false);
+    setIsEditorOpen(false);
+  };
+
+  const pickerPanel = (
+    <div className="love-color-picker__panel">
+      <div className={`love-color-picker__options${allowCustom ? '' : ' is-complete'}`} role="radiogroup" aria-label={label}>
+        {options.map((option) => {
+          const selected = !customSelected && sameValue(option.value, value);
+          return (
+            <button
+              key={option.value ?? 'default'}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              className={selected ? 'is-selected' : ''}
+              onClick={() => {
+                onSelect(option.value);
+                setIsOpen(false);
+              }}
+            >
+              <span style={optionStyle(option.color)}>{selected ? <Check size={13} /> : null}</span>
+              <small>{option.label}</small>
+            </button>
+          );
+        })}
+      </div>
+
+      {allowCustom ? (
+        <button className={`love-color-picker__custom${customSelected ? ' is-selected' : ''}`} type="button" onClick={openEditor}>
+          <span className="love-color-picker__custom-preview" style={optionStyle(customColor)} aria-hidden="true"><Palette size={15} /></span>
+          <span><strong>Personalizada</strong><small>{customColor.toUpperCase()}</small></span>
+          <span className="love-color-picker__custom-action">Editar</span>
+        </button>
+      ) : null}
+    </div>
+  );
+
+  const editorPanel = (
+    <div className="love-color-editor" style={editorStyle(editorColor, hsv)}>
+      <div
+        className="love-color-editor__saturation"
+        role="application"
+        aria-label="Saturação e brilho"
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          updateSaturationValue(event);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) updateSaturationValue(event);
+        }}
+        onPointerUp={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+        }}
+      >
+        <span aria-hidden="true" />
+      </div>
+
+      <div
+        className="love-color-editor__hue"
+        role="slider"
+        tabIndex={0}
+        aria-label="Matiz"
+        aria-valuemin={0}
+        aria-valuemax={359}
+        aria-valuenow={Math.round(hsv.hue)}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          updateHue(event);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) updateHue(event);
+        }}
+        onPointerUp={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') event.preventDefault();
+          if (event.key === 'ArrowLeft') applyHsv({ ...hsv, hue: hsv.hue - 1 });
+          if (event.key === 'ArrowRight') applyHsv({ ...hsv, hue: hsv.hue + 1 });
+        }}
+      ><span aria-hidden="true" /></div>
+
+      <div className="love-color-editor__values">
+        <span className="love-color-editor__selected" aria-label={`Prévia ${editorColor}`} />
+        {([
+          ['R', 'red'],
+          ['G', 'green'],
+          ['B', 'blue']
+        ] as const).map(([labelText, channel]) => (
+          <label key={channel}><span>{labelText}</span><input type="number" min="0" max="255" value={rgb[channel]} onChange={(event) => applyRgb({ ...rgb, [channel]: Number(event.target.value) })} /></label>
+        ))}
+      </div>
+
+      <label className="love-color-editor__hex">
+        <span>HEX</span>
+        <input
+          type="text"
+          inputMode="text"
+          maxLength={7}
+          value={hexInput}
+          onChange={(event) => {
+            const nextInput = event.target.value.toUpperCase();
+            setHexInput(nextInput);
+            const normalized = normalizeHex(nextInput);
+            if (normalized) {
+              setHsv(rgbToHsv(hexToRgb(normalized)));
+              onCustomColorChange(normalized);
+            }
+          }}
+          onBlur={() => setHexInput(editorColor)}
+          aria-label="Valor hexadecimal"
+        />
+      </label>
+    </div>
+  );
+
   return (
     <>
       <div className={`love-color-picker${isOpen ? ' is-open' : ''}${compact ? ' is-compact' : ''}`}>
@@ -217,6 +338,8 @@ export function LoveColorPicker<T extends string>({
           className="love-color-picker__trigger"
           type="button"
           aria-expanded={isOpen}
+          aria-haspopup={panelPresentation === 'bottom-sheet' ? 'dialog' : undefined}
+          aria-label={`${label}: ${selectedLabel}`}
           disabled={disabled}
           onClick={() => setIsOpen((current) => !current)}
           onKeyDown={(event) => {
@@ -228,44 +351,47 @@ export function LoveColorPicker<T extends string>({
           <ChevronDown size={17} aria-hidden="true" />
         </button>
 
-        <div className="love-color-picker__panel-shell" aria-hidden={!isOpen} inert={!isOpen}>
-          <div className="love-color-picker__panel">
-            <div className={`love-color-picker__options${allowCustom ? '' : ' is-complete'}`} role="radiogroup" aria-label={label}>
-              {options.map((option) => {
-                const selected = !customSelected && sameValue(option.value, value);
-                return (
-                  <button
-                    key={option.value ?? 'default'}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    className={selected ? 'is-selected' : ''}
-                    onClick={() => {
-                      onSelect(option.value);
-                      setIsOpen(false);
-                    }}
-                  >
-                    <span style={optionStyle(option.color)}>{selected ? <Check size={13} /> : null}</span>
-                    <small>{option.label}</small>
-                  </button>
-                );
-              })}
-            </div>
-
-            {allowCustom ? (
-              <button className={`love-color-picker__custom${customSelected ? ' is-selected' : ''}`} type="button" onClick={openEditor}>
-                <span className="love-color-picker__custom-preview" style={optionStyle(customColor)} aria-hidden="true"><Palette size={15} /></span>
-                <span><strong>Personalizada</strong><small>{customColor.toUpperCase()}</small></span>
-                <span className="love-color-picker__custom-action">Editar</span>
-              </button>
-            ) : null}
+        {panelPresentation === 'inline' ? (
+          <div className="love-color-picker__panel-shell" aria-hidden={!isOpen} inert={!isOpen}>
+            {pickerPanel}
           </div>
-        </div>
+        ) : null}
       </div>
 
+      <BottomSheet
+        isOpen={panelPresentation === 'bottom-sheet' && (isOpen || isEditorOpen)}
+        onClose={closeOverlay}
+        ariaLabel={isEditorOpen ? 'Escolher cor' : label}
+        className="memory-options-sheet love-color-sheet"
+      >
+        <span className="memory-options-sheet__handle" aria-hidden="true" />
+        <header>
+          <span className="eyebrow">PERSONALIZAÇÃO</span>
+          <h2>{isEditorOpen ? 'Escolher cor' : label}</h2>
+          <p>{isEditorOpen
+            ? `Personalize ${label.toLocaleLowerCase('pt-BR')} com precisão.`
+            : 'Selecione uma das opções disponíveis.'}</p>
+        </header>
+        <div className="love-color-sheet__body">
+          {isEditorOpen ? editorPanel : pickerPanel}
+        </div>
+        <footer className="love-color-sheet__footer">
+          <Button
+            type="button"
+            variant={isEditorOpen ? 'primary' : 'ghost'}
+            onClick={() => {
+              if (isEditorOpen) setIsEditorOpen(false);
+              else setIsOpen(false);
+            }}
+          >
+            {isEditorOpen ? 'Concluir' : 'Fechar'}
+          </Button>
+        </footer>
+      </BottomSheet>
+
       <Modal
-        isOpen={isEditorOpen}
-        onClose={() => setIsEditorOpen(false)}
+        isOpen={panelPresentation === 'inline' && isEditorOpen}
+        onClose={closeOverlay}
         title="Escolher cor"
         description={`Personalize ${label.toLocaleLowerCase('pt-BR')} com precisão.`}
         size="sm"
@@ -274,82 +400,7 @@ export function LoveColorPicker<T extends string>({
         className="love-color-editor-modal"
         footer={<Button type="button" onClick={() => setIsEditorOpen(false)}>Concluir</Button>}
       >
-        <div className="love-color-editor" style={editorStyle(editorColor, hsv)}>
-          <div
-            className="love-color-editor__saturation"
-            role="application"
-            aria-label="Saturação e brilho"
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture(event.pointerId);
-              updateSaturationValue(event);
-            }}
-            onPointerMove={(event) => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) updateSaturationValue(event);
-            }}
-            onPointerUp={(event) => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-            }}
-          >
-            <span aria-hidden="true" />
-          </div>
-
-          <div
-            className="love-color-editor__hue"
-            role="slider"
-            tabIndex={0}
-            aria-label="Matiz"
-            aria-valuemin={0}
-            aria-valuemax={359}
-            aria-valuenow={Math.round(hsv.hue)}
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture(event.pointerId);
-              updateHue(event);
-            }}
-            onPointerMove={(event) => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) updateHue(event);
-            }}
-            onPointerUp={(event) => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') event.preventDefault();
-              if (event.key === 'ArrowLeft') applyHsv({ ...hsv, hue: hsv.hue - 1 });
-              if (event.key === 'ArrowRight') applyHsv({ ...hsv, hue: hsv.hue + 1 });
-            }}
-          ><span aria-hidden="true" /></div>
-
-          <div className="love-color-editor__values">
-            <span className="love-color-editor__selected" aria-label={`Prévia ${editorColor}`} />
-            {([
-              ['R', 'red'],
-              ['G', 'green'],
-              ['B', 'blue']
-            ] as const).map(([labelText, channel]) => (
-              <label key={channel}><span>{labelText}</span><input type="number" min="0" max="255" value={rgb[channel]} onChange={(event) => applyRgb({ ...rgb, [channel]: Number(event.target.value) })} /></label>
-            ))}
-          </div>
-
-          <label className="love-color-editor__hex">
-            <span>HEX</span>
-            <input
-              type="text"
-              inputMode="text"
-              maxLength={7}
-              value={hexInput}
-              onChange={(event) => {
-                const nextInput = event.target.value.toUpperCase();
-                setHexInput(nextInput);
-                const normalized = normalizeHex(nextInput);
-                if (normalized) {
-                  setHsv(rgbToHsv(hexToRgb(normalized)));
-                  onCustomColorChange(normalized);
-                }
-              }}
-              onBlur={() => setHexInput(editorColor)}
-              aria-label="Valor hexadecimal"
-            />
-          </label>
-        </div>
+        {editorPanel}
       </Modal>
     </>
   );

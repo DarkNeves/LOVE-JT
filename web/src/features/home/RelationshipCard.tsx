@@ -80,7 +80,13 @@ export const RelationshipCard = memo(function RelationshipCard({ relationshipSta
         <header>
           <div>
             <p className="eyebrow">NOSSA HISTÓRIA</p>
-            <h2 id="relationship-title">{relationship?.isFuture ? 'Nossa história começa em' : 'Juntos há'}</h2>
+            <h2 id="relationship-title">
+              {celebration
+                ? 'Hoje celebramos mais um mês'
+                : relationship?.isFuture
+                  ? 'Nossa história começa em'
+                  : 'Juntos há'}
+            </h2>
           </div>
           <span className="relationship-card__heart" aria-hidden="true">
             <Heart size={18} fill="currentColor" />
@@ -88,10 +94,9 @@ export const RelationshipCard = memo(function RelationshipCard({ relationshipSta
         </header>
         {celebration ? (
           <div className="relationship-card__celebration">
-            <p>Hoje celebramos</p>
             <div
               className="relationship-card__celebration-messages"
-              aria-label={`Hoje celebramos ${celebration.durationLabel} juntos.`}
+              aria-label={`Hoje celebramos mais um mês. ${celebration.durationLabel} juntos.`}
             >
               {celebrationMessages.map((message, index) => (
                 <strong key={message} className={`celebration-message celebration-message--${index + 1}`} aria-hidden="true">

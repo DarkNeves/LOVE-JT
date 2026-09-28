@@ -162,6 +162,7 @@ export function SharedNotePage() {
             <section className="note-appearance-controls" aria-labelledby="note-appearance-title">
               <h3 id="note-appearance-title" className="note-appearance-controls__title">Aparência do cartão</h3>
               <LoveColorPicker
+                panelPresentation="bottom-sheet"
                 label="Cor de fundo"
                 value={backgroundColor}
                 previewColor={backgroundColor ?? DEFAULT_NOTE_BACKGROUND}
@@ -172,6 +173,7 @@ export function SharedNotePage() {
                 onCustomColorChange={setBackgroundColor}
               />
               <LoveColorPicker
+                panelPresentation="bottom-sheet"
                 label="Cor do texto"
                 value={textColor}
                 previewColor={textColor === 'white' ? '#FFFFFF' : textColor === 'black' ? '#111111' : 'var(--text-strong)'}
