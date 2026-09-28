@@ -4,6 +4,10 @@ export interface AppUser {
   username?: string | null;
   birthdate?: string | null;
   photo_url?: string | null;
+  avatar_media_asset_id?: string | null;
+  cover_media_asset_id?: string | null;
+  avatar_url?: string | null;
+  cover_url?: string | null;
   timezone?: string | null;
   location_latitude?: number | null;
   location_longitude?: number | null;
@@ -22,6 +26,25 @@ export interface AppUser {
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean | null;
   created_at: string;
+  updated_at?: string;
+}
+
+export interface ProfileMedia {
+  id: string;
+  user_id: string;
+  media_asset_id: string;
+  media_url: string;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface UserProfileBundle {
+  user: AppUser;
+  gallery: ProfileMedia[];
+  stats: {
+    memories: number;
+    photos: number;
+  };
 }
 
 export type ProfileCardStyle = 'minimal' | 'romantic' | 'colorful';

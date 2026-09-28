@@ -56,7 +56,7 @@ const APP_BACKGROUND_COLOR_OPTIONS: readonly LoveColorOption[] = [
 
 export function ProfilePage() {
   const { signOut } = useSupabaseAuth();
-  const { users, rooms, cloudinary } = useAppServices();
+  const { users, rooms, cloudinary, profiles } = useAppServices();
   const {
     userId,
     user,
@@ -160,11 +160,17 @@ export function ProfilePage() {
         ? `${currentBirthdate.year}-${String(currentBirthdate.month).padStart(2, '0')}-${String(currentBirthdate.day).padStart(2, '0')}`
         : '';
       if (storedBirthdate !== currentStoredBirthdate) changes.birthdate = storedBirthdate;
-      if (photo) changes.photo_url = await cloudinary.uploadImage(photo);
-      if (Object.keys(changes).length > 0) {
-        const updated = await users.update(userId, changes);
-        setResolvedUser(updated);
+      let updatedUser = user;
+      if (photo) {
+        if (!room?.room_id) throw new Error('Seu espaço compartilhado ainda não está disponível.');
+        const uploaded = await cloudinary.uploadMemoryImage(photo, room.room_id);
+        updatedUser = await profiles.setImage(userId, 'avatar', uploaded.assetId) ?? updatedUser;
       }
+      if (Object.keys(changes).length > 0) {
+        updatedUser = await users.update(userId, changes);
+      }
+      setResolvedUser(updatedUser);
+      profiles.invalidate(userId);
       setPhoto(null);
       setDatePicker(null);
       setIsEditing(false);
@@ -300,9 +306,9 @@ export function ProfilePage() {
     <PageTransition>
       <div className="app-page profile-page">
         <PageHeader
-          eyebrow="SEU ESPAÇO"
-          title="Perfil"
-          description="Suas informações, a história do casal e o jeito que o Love JT aparece para você."
+          eyebrow="SUA CONTA"
+          title="Configurações"
+          description="Seus dados, a história do casal e o jeito que o Love JT aparece para você."
           action={
             <div className="profile-update-control">
               <button className="profile-update-button" type="button" onClick={() => void checkForAppUpdate()} disabled={isCheckingUpdate} aria-label="Buscar atualização do aplicativo">F5</button>

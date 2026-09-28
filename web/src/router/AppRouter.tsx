@@ -16,6 +16,7 @@ import { MemoryComposerPage } from '../features/memories/MemoryComposerPage';
 import { MonthlyGoalPage } from '../features/monthlyGoals/MonthlyGoalPage';
 import { SharedNotePage } from '../features/notes/SharedNotePage';
 import { ProfilePage } from '../features/profile/ProfilePage';
+import { UserProfilePage } from '../features/profile/UserProfilePage';
 import { NotFoundPage } from './NotFoundPage';
 import { useSupabaseAuth } from '../features/auth/SupabaseAuthProvider';
 
@@ -102,7 +103,9 @@ export function AppRouter() {
           <Route path="agenda" element={<AgendaPage />} />
           <Route path="note" element={<SharedNotePage />} />
           <Route path="monthly-goal" element={<MonthlyGoalPage />} />
-          <Route path="profile" element={<ProfilePage />} />
+          <Route path="profile" element={<UserProfilePage mode="self" />} />
+          <Route path="profile/partner" element={<UserProfilePage mode="partner" />} />
+          <Route path="profile/settings" element={<ProfilePage />} />
         </Route>
 
         <Route path="*" element={<NotFoundPage />} />

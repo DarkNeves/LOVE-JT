@@ -9,6 +9,7 @@ import { createNoteService, type NoteService } from './notes';
 import { createMonthlyGoalService, type MonthlyGoalService } from './monthlyGoals';
 import { createNotificationService, type NotificationService } from './notifications';
 import { createPostService, type PostService } from './posts';
+import { createProfileService, type ProfileService } from './profiles';
 import { createRoomService, type RoomService } from './rooms';
 import { createUserService, type UserService } from './users';
 
@@ -16,6 +17,7 @@ export interface AppServices {
   users: UserService;
   rooms: RoomService;
   posts: PostService;
+  profiles: ProfileService;
   notes: NoteService;
   monthlyGoals: MonthlyGoalService;
   notifications: NotificationService;
@@ -33,6 +35,7 @@ export function AppServicesProvider({ children }: PropsWithChildren) {
       users: createUserService(api),
       rooms: createRoomService(api),
       posts: createPostService(api),
+      profiles: createProfileService(api),
       notes: createNoteService(api),
       monthlyGoals: createMonthlyGoalService(api),
       notifications: createNotificationService(api),
