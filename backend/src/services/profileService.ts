@@ -3,16 +3,17 @@ import * as userModel from "../models/userModel";
 import * as cloudinaryMediaService from "./cloudinaryMediaService";
 
 export async function getProfile(userId: string) {
-  const [user, gallery, memories] = await Promise.all([
+  const [user, gallery, memories, additionalPhotos] = await Promise.all([
     userModel.getUser(userId),
-    profileModel.listProfileMedia(userId),
+    profileModel.listProfileMemoryPhotos(userId),
     profileModel.countProfileMemories(userId),
+    profileModel.countAdditionalProfilePhotos(userId),
   ]);
   if (!user) return null;
   return {
     user,
     gallery,
-    stats: { memories, photos: gallery.length },
+    stats: { memories, photos: memories + additionalPhotos },
   };
 }
 
@@ -33,7 +34,7 @@ async function cleanupDetachedAsset(assetId: string | null, userId: string) {
 
 export async function setProfileImage(userId: string, kind: "avatar" | "cover", mediaAssetId: string) {
   const detachedAssetId = await profileModel.claimProfileImage(kind, mediaAssetId);
-  await cleanupDetachedAsset(detachedAssetId === mediaAssetId ? null : detachedAssetId, userId);
+  void cleanupDetachedAsset(detachedAssetId === mediaAssetId ? null : detachedAssetId, userId);
   return userModel.getUser(userId);
 }
 
@@ -41,13 +42,4 @@ export async function removeProfileImage(userId: string, kind: "avatar" | "cover
   const detachedAssetId = await profileModel.removeProfileImage(kind);
   await cleanupDetachedAsset(detachedAssetId, userId);
   return userModel.getUser(userId);
-}
-
-export async function addGalleryMedia(mediaAssetId: string) {
-  return profileModel.addGalleryMedia(mediaAssetId);
-}
-
-export async function removeGalleryMedia(userId: string, profileMediaId: string) {
-  const detachedAssetId = await profileModel.removeGalleryMedia(profileMediaId);
-  await cleanupDetachedAsset(detachedAssetId, userId);
 }

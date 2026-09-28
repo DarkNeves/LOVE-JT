@@ -26,6 +26,9 @@ export interface MemoryCardVisualProps {
   mediaHeightPercent?: number;
   priority?: boolean;
   moreExpanded?: boolean;
+  selectedMediaId?: string;
+  showShareAction?: boolean;
+  showMoreAction?: boolean;
   onOpen?: (photoIndex: number) => void;
   onOpenAuthor?: () => void;
   onInteraction?: (postId: string, liked: boolean, favorited: boolean) => void;
@@ -49,6 +52,9 @@ export function MemoryCardVisual({
   mediaHeightPercent = 100,
   priority = false,
   moreExpanded = false,
+  selectedMediaId,
+  showShareAction = true,
+  showMoreAction = true,
   onOpen,
   onOpenAuthor,
   onInteraction,
@@ -106,6 +112,36 @@ export function MemoryCardVisual({
     confirmLegacyImage(legacyImageRef.current);
   }, [confirmLegacyImage, post.display_aspect_ratio]);
 
+  const legacyMediaContent = !imageFailed ? (
+    <>
+      {!imageReady ? <span className="memory-card__photo-skeleton skeleton-panel" aria-hidden="true" /> : null}
+      <img
+        ref={legacyImageRef}
+        className={imageReady ? 'is-ready' : ''}
+        src={legacySource}
+        data-export-src={getCloudinaryImageUrl(post.media_url, 'viewer')}
+        crossOrigin={staticVisual ? 'anonymous' : undefined}
+        alt={post.caption}
+        loading={staticVisual || priority ? 'eager' : 'lazy'}
+        fetchPriority={staticVisual || priority ? 'high' : 'low'}
+        decoding="async"
+        onLoad={(event) => {
+          const image = event.currentTarget;
+          if (!confirmLegacyImage(image)) return;
+          if (staticVisual && image.naturalWidth && image.naturalHeight) {
+            setLegacyImageAspect(image.naturalWidth / image.naturalHeight);
+          }
+          void decodeImageElement(image, legacySource);
+        }}
+        onError={(event) => {
+          const image = event.currentTarget;
+          if (!image.complete || image.naturalWidth > 0 || !imageElementMatchesSource(image, legacySource)) return;
+          setLegacyLoadState({ source: legacySource, status: 'error' });
+        }}
+      />
+    </>
+  ) : <span className="memory-card__photo-error"><ImageOff size={28} /> Foto indisponível</span>;
+
   return (
     <article className={cardColor ? 'has-custom-color' : undefined} style={cardStyle}>
       <header className="memory-card__header">
@@ -125,6 +161,7 @@ export function MemoryCardVisual({
             layout={post.memory_layout ?? (mediaItems.length > 1 ? 'mosaic' : 'single')}
             aspectRatio={post.display_aspect_ratio}
             alt={post.caption}
+            selectedId={selectedMediaId}
             staticVisual={staticVisual}
             priority={priority}
             mediaHeightPercent={mediaHeightPercent}
@@ -132,44 +169,21 @@ export function MemoryCardVisual({
           />
         </div>
       ) : (
-        <button
-          className={`memory-card__photo is-legacy-aspect${staticVisual ? ' has-share-media-height' : ''}`}
-          type="button"
-          onClick={() => onOpen?.(0)}
-          aria-label={`Abrir memória: ${post.caption}`}
-          style={staticVisual ? { aspectRatio: legacyImageAspect / (mediaHeightPercent / 100) } : undefined}
-          {...passiveProps}
-        >
-          {!imageFailed ? (
-            <>
-              {!imageReady ? <span className="memory-card__photo-skeleton skeleton-panel" aria-hidden="true" /> : null}
-              <img
-                ref={legacyImageRef}
-                className={imageReady ? 'is-ready' : ''}
-                src={legacySource}
-                data-export-src={getCloudinaryImageUrl(post.media_url, 'viewer')}
-                crossOrigin={staticVisual ? 'anonymous' : undefined}
-                alt={post.caption}
-                loading={staticVisual || priority ? 'eager' : 'lazy'}
-                fetchPriority={staticVisual || priority ? 'high' : 'low'}
-                decoding="async"
-                onLoad={(event) => {
-                  const image = event.currentTarget;
-                  if (!confirmLegacyImage(image)) return;
-                  if (staticVisual && image.naturalWidth && image.naturalHeight) {
-                    setLegacyImageAspect(image.naturalWidth / image.naturalHeight);
-                  }
-                  void decodeImageElement(image, legacySource);
-                }}
-                onError={(event) => {
-                  const image = event.currentTarget;
-                  if (!image.complete || image.naturalWidth > 0 || !imageElementMatchesSource(image, legacySource)) return;
-                  setLegacyLoadState({ source: legacySource, status: 'error' });
-                }}
-              />
-            </>
-          ) : <span className="memory-card__photo-error"><ImageOff size={28} /> Foto indisponível</span>}
-        </button>
+        onOpen ? (
+          <button
+            className={`memory-card__photo is-legacy-aspect${staticVisual ? ' has-share-media-height' : ''}`}
+            type="button"
+            onClick={() => onOpen(0)}
+            aria-label={`Abrir memória: ${post.caption}`}
+            style={staticVisual ? { aspectRatio: legacyImageAspect / (mediaHeightPercent / 100) } : undefined}
+            {...passiveProps}
+          >{legacyMediaContent}</button>
+        ) : (
+          <div
+            className={`memory-card__photo is-legacy-aspect${staticVisual ? ' has-share-media-height' : ''}`}
+            style={staticVisual ? { aspectRatio: legacyImageAspect / (mediaHeightPercent / 100) } : undefined}
+          >{legacyMediaContent}</div>
+        )
       )}
       <div className="memory-card__footer">
         <p className="memory-card__caption">{post.caption}</p>
@@ -198,16 +212,18 @@ export function MemoryCardVisual({
             >
               <Bookmark size={20} fill={isFavorited ? 'currentColor' : 'none'} />
             </button>
-            <button type="button" aria-label="Criar arte para compartilhar" onClick={onShare} {...passiveProps}>
-              <Send size={20} strokeWidth={1.9} />
-            </button>
+            {showShareAction ? (
+              <button type="button" aria-label="Criar arte para compartilhar" onClick={onShare} {...passiveProps}>
+                <Send size={20} strokeWidth={1.9} />
+              </button>
+            ) : null}
           </div>
           {staticVisual ? (exportBranding ? <MemoryExportBrand /> : null) : (
-            <div className="memory-card__menu">
+            showMoreAction ? <div className="memory-card__menu">
               <button type="button" aria-label="Mais opções" aria-expanded={moreExpanded} onClick={onMore}>
                 <MoreHorizontal size={21} />
               </button>
-            </div>
+            </div> : null
           )}
         </div>
         {footerExtra}

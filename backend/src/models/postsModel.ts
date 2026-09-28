@@ -105,19 +105,16 @@ export interface CouplePostDeleteRequest {
   responded_at: string | null;
 }
 
-export async function getPosts(
-  roomId: string,
-  limit: number
-): Promise<CouplePost[]> {
-  const { data, error } = await supabase
-    .from("couple_posts")
-    .select(postFields)
-    .eq("room_id", roomId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
+export interface ProfileFeedPage {
+  items: CouplePost[];
+  offset: number;
+  total: number;
+  has_previous: boolean;
+  has_next: boolean;
+  anchor_found: boolean;
+}
 
-  if (error) throw error;
-  const posts = data ?? [];
+async function hydratePosts(posts: CreatedPostRow[]): Promise<CouplePost[]> {
   if (posts.length === 0) return [];
 
   const postIds = posts.map((post) => post.id);
@@ -160,7 +157,96 @@ export async function getPosts(
     media: mediaByPost.get(post.id) ?? [],
     delete_request: ((deleteRequestsResult.data ?? []) as CouplePostDeleteRequest[])
       .find((request) => request.post_id === post.id) ?? null,
-  })) as CouplePost[];
+  }));
+}
+
+export async function getPosts(
+  roomId: string,
+  limit: number
+): Promise<CouplePost[]> {
+  const { data, error } = await supabase
+    .from("couple_posts")
+    .select(postFields)
+    .eq("room_id", roomId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) throw error;
+  return hydratePosts((data ?? []) as CreatedPostRow[]);
+}
+
+export async function getProfileFeedPage(input: {
+  room_id: string;
+  author_user_id: string;
+  limit: number;
+  offset: number;
+  anchor_post_id?: string;
+}): Promise<ProfileFeedPage> {
+  const countQuery = await supabase
+    .from("couple_posts")
+    .select("id", { count: "exact", head: true })
+    .eq("room_id", input.room_id)
+    .eq("author_user_id", input.author_user_id);
+  if (countQuery.error) throw countQuery.error;
+  const total = countQuery.count ?? 0;
+  let anchorFound = !input.anchor_post_id;
+  let resolvedOffset = Math.max(0, input.offset);
+
+  if (input.anchor_post_id) {
+    const anchorResult = await supabase
+      .from("couple_posts")
+      .select("id, created_at")
+      .eq("id", input.anchor_post_id)
+      .eq("room_id", input.room_id)
+      .eq("author_user_id", input.author_user_id)
+      .maybeSingle();
+    if (anchorResult.error) throw anchorResult.error;
+    const anchor = anchorResult.data as { id: string; created_at: string } | null;
+    anchorFound = Boolean(anchor);
+
+    if (anchor) {
+      const [newerDates, sameDateLaterIds] = await Promise.all([
+        supabase
+          .from("couple_posts")
+          .select("id", { count: "exact", head: true })
+          .eq("room_id", input.room_id)
+          .eq("author_user_id", input.author_user_id)
+          .gt("created_at", anchor.created_at),
+        supabase
+          .from("couple_posts")
+          .select("id", { count: "exact", head: true })
+          .eq("room_id", input.room_id)
+          .eq("author_user_id", input.author_user_id)
+          .eq("created_at", anchor.created_at)
+          .gt("id", anchor.id),
+      ]);
+      if (newerDates.error) throw newerDates.error;
+      if (sameDateLaterIds.error) throw sameDateLaterIds.error;
+      const anchorIndex = (newerDates.count ?? 0) + (sameDateLaterIds.count ?? 0);
+      resolvedOffset = Math.max(0, anchorIndex - Math.floor(input.limit / 2));
+    }
+  }
+
+  resolvedOffset = Math.min(resolvedOffset, Math.max(0, total - input.limit));
+  const pageResult = await supabase
+    .from("couple_posts")
+    .select(postFields)
+    .eq("room_id", input.room_id)
+    .eq("author_user_id", input.author_user_id)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(resolvedOffset, resolvedOffset + input.limit - 1);
+  if (pageResult.error) throw pageResult.error;
+  const items = await hydratePosts((pageResult.data ?? []) as CreatedPostRow[]);
+
+  return {
+    items,
+    offset: resolvedOffset,
+    total,
+    has_previous: resolvedOffset > 0,
+    has_next: resolvedOffset + items.length < total,
+    anchor_found: anchorFound,
+  };
 }
 
 export async function insertPost(attrs: {

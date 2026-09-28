@@ -68,6 +68,52 @@ export async function fetchPosts(
   }
 }
 
+export async function fetchProfileFeed(
+  req: Request<
+    {},
+    {},
+    {},
+    { roomId?: string; authorUserId?: string; anchorPostId?: string; limit?: string; offset?: string }
+  >,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const roomId = req.query.roomId?.trim() ?? "";
+    const authorUserId = req.query.authorUserId?.trim() ?? "";
+    const anchorPostId = req.query.anchorPostId?.trim() || undefined;
+    const requesterUserId = (req as AuthenticatedRequest).user?.id ?? "";
+    const requestedLimit = Number(req.query.limit ?? 12);
+    const requestedOffset = Number(req.query.offset ?? 0);
+
+    if (!roomId || !requesterUserId || !uuidPattern.test(authorUserId)
+      || (anchorPostId && !uuidPattern.test(anchorPostId))) {
+      res.status(400).json({ error: "Invalid profile feed request" });
+      return;
+    }
+
+    const page = await postsService.fetchProfileFeed({
+      room_id: roomId,
+      requester_user_id: requesterUserId,
+      author_user_id: authorUserId,
+      anchor_post_id: anchorPostId,
+      limit: Number.isFinite(requestedLimit)
+        ? Math.min(Math.max(Math.floor(requestedLimit), 4), 20)
+        : 12,
+      offset: Number.isFinite(requestedOffset)
+        ? Math.min(Math.max(Math.floor(requestedOffset), 0), 10_000)
+        : 0,
+    });
+    res.status(200).json({ data: page });
+  } catch (error) {
+    if (error instanceof postsService.PostDeleteError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
+}
+
 export async function createPost(
   req: Request,
   res: Response,

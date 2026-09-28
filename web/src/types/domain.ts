@@ -25,22 +25,22 @@ export interface AppUser {
   primary_theme?: PrimaryThemePreference | null;
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean | null;
+  profile_gallery_layout?: ProfileGalleryLayout | null;
   created_at: string;
   updated_at?: string;
 }
 
-export interface ProfileMedia {
+export interface ProfileGalleryPhoto {
   id: string;
-  user_id: string;
-  media_asset_id: string;
+  post_id: string;
+  media_asset_id: string | null;
   media_url: string;
-  sort_order: number;
   created_at: string;
 }
 
 export interface UserProfileBundle {
   user: AppUser;
-  gallery: ProfileMedia[];
+  gallery: ProfileGalleryPhoto[];
   stats: {
     memories: number;
     photos: number;
@@ -48,6 +48,7 @@ export interface UserProfileBundle {
 }
 
 export type ProfileCardStyle = 'minimal' | 'romantic' | 'colorful';
+export type ProfileGalleryLayout = 'dynamic' | 'grid';
 export type AppearanceModePreference = 'light' | 'dark' | 'system';
 export type DarkBackgroundStylePreference = 'black' | 'dark' | 'gray';
 export type PrimaryThemePreference =
@@ -203,6 +204,7 @@ export interface UpdateProfileInput {
   primary_theme?: PrimaryThemePreference;
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;
+  profile_gallery_layout?: ProfileGalleryLayout;
 }
 
 export interface MonthlyGoalPhoto {

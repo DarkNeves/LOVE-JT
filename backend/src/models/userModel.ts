@@ -99,6 +99,7 @@ export async function updateUserProfile(attrs: {
   primary_theme?: 'wine' | 'pink' | 'purple' | 'blue' | 'green' | 'coral' | 'lavender' | 'red' | 'deep-blue' | 'custom';
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;
+  profile_gallery_layout?: 'dynamic' | 'grid';
 }) {
   const updateFields: any = {};
 
@@ -138,6 +139,7 @@ export async function updateUserProfile(attrs: {
   if (attrs.primary_theme !== undefined) updateFields.primary_theme = attrs.primary_theme;
   if (attrs.custom_primary_color !== undefined) updateFields.custom_primary_color = attrs.custom_primary_color?.toUpperCase() || null;
   if (attrs.home_relationship_card_filled !== undefined) updateFields.home_relationship_card_filled = attrs.home_relationship_card_filled;
+  if (attrs.profile_gallery_layout !== undefined) updateFields.profile_gallery_layout = attrs.profile_gallery_layout;
 
   console.log('user_profile_update_started', {
     userId: attrs.user_id,

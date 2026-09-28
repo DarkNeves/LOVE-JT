@@ -1,11 +1,13 @@
-import { CalendarDays, Heart, X } from 'lucide-react';
-import { type CSSProperties, useState } from 'react';
+import { ArrowUpRight, CalendarDays, Heart, X } from 'lucide-react';
+import { type CSSProperties, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
 import { BottomSheet } from '../../components/common/BottomSheet';
-import { PhotoViewer } from '../../components/modals/PhotoViewer';
+import { getCloudinaryImageUrl } from '../../services/posts';
 import type { AppUser } from '../../types/domain';
 import { formatDateOnly, parseDateOnly } from '../../utils/date';
+import { AvatarZoomSheet } from './AvatarZoomSheet';
 
 interface ProfileCardCss extends CSSProperties {
   '--profile-card-color': string;
@@ -22,43 +24,67 @@ export function profileAge(value?: string | null) {
 }
 
 export function PartnerProfileSheet({ user, isOpen, onClose, isOwnProfile = false }: { user?: AppUser | null; isOpen: boolean; onClose: () => void; isOwnProfile?: boolean }) {
+  const navigate = useNavigate();
   const [photoOpen, setPhotoOpen] = useState(false);
+  useEffect(() => {
+    if (!isOpen) setPhotoOpen(false);
+  }, [isOpen, user?.user_id]);
   if (!user) return null;
   const age = profileAge(user.birthdate);
   const birthdate = formatDateOnly(user.birthdate, { day: 'numeric', month: 'long', year: 'numeric' });
   const style: ProfileCardCss = { '--profile-card-color': user.profile_card_color ?? '#7A3148' };
+  const avatar = user.avatar_url ?? user.photo_url ?? null;
+  const cover = user.cover_url ?? null;
+
+  const closeSheet = () => {
+    setPhotoOpen(false);
+    onClose();
+  };
+
+  const openFullProfile = () => {
+    closeSheet();
+    navigate('/app/profile/partner');
+  };
 
   return <>
     <BottomSheet
       isOpen={isOpen}
-      onClose={photoOpen ? () => setPhotoOpen(false) : onClose}
+      onClose={photoOpen ? () => setPhotoOpen(false) : closeSheet}
       ariaLabel={`Perfil de ${user.username ?? (isOwnProfile ? 'você' : 'seu amor')}`}
       className={`partner-profile-sheet partner-profile-sheet--${user.profile_card_style ?? 'minimal'}`}
+      backdropClassName="partner-profile-backdrop"
       style={style}
     >
-            <span className="partner-profile-sheet__handle" aria-hidden="true" />
-            <button className="partner-profile-sheet__close" type="button" onClick={onClose} aria-label="Fechar perfil"><X size={19} /></button>
-            <div className="partner-profile-sheet__hero">
-              <button className="partner-profile-sheet__photo" type="button" onClick={() => setPhotoOpen(true)} disabled={!user.photo_url} aria-label={`Ampliar foto de ${user.username ?? (isOwnProfile ? 'você' : 'seu amor')}`}>
-                <Avatar src={user.photo_url} name={user.username} size="xl" />
-              </button>
-              <span className="eyebrow">{isOwnProfile ? 'SEU PERFIL' : 'PERFIL DO SEU AMOR'}</span>
-              <h2>{user.profile_tagline || user.username || 'Seu amor'}</h2>
-              {user.profile_tagline && user.username ? <p className="partner-profile-sheet__name">{user.username}</p> : null}
-              <div className="partner-profile-sheet__details">
-                {birthdate ? <span><CalendarDays size={14} />{birthdate}</span> : null}
-                {age !== null ? <span><Heart size={14} fill="currentColor" />{age} {age === 1 ? 'ano' : 'anos'}</span> : null}
-              </div>
-              {user.profile_bio ? <p className="partner-profile-sheet__bio">{user.profile_bio}</p> : null}
-            </div>
+      <span className="partner-profile-sheet__handle" aria-hidden="true" />
+      <button className="partner-profile-sheet__close" type="button" onClick={closeSheet} aria-label="Fechar perfil"><X size={19} /></button>
+      <div className="partner-profile-sheet__visual">
+        {cover ? <img src={getCloudinaryImageUrl(cover, 'home-card')} alt="" /> : <span aria-hidden="true"><Heart fill="currentColor" /></span>}
+        <i aria-hidden="true" />
+        <button className="partner-profile-sheet__photo" type="button" onClick={() => setPhotoOpen(true)} disabled={!avatar} aria-label={`Ampliar foto de ${user.username ?? (isOwnProfile ? 'você' : 'seu amor')}`}>
+          <Avatar src={avatar ? getCloudinaryImageUrl(avatar, 'thumbnail') : null} name={user.username} size="xl" />
+        </button>
+      </div>
+      <div className="partner-profile-sheet__content">
+        <span className="eyebrow">{isOwnProfile ? 'SEU PERFIL' : 'PERFIL DO SEU AMOR'}</span>
+        <h2>{user.username || (isOwnProfile ? 'Seu perfil' : 'Seu amor')}</h2>
+        {user.profile_tagline ? <p className="partner-profile-sheet__tagline">{user.profile_tagline}</p> : null}
+        <div className="partner-profile-sheet__details">
+          {birthdate ? <span><CalendarDays size={14} />{birthdate}</span> : null}
+          {age !== null ? <span><Heart size={14} fill="currentColor" />{age} {age === 1 ? 'ano' : 'anos'}</span> : null}
+        </div>
+        {user.profile_bio ? <p className="partner-profile-sheet__bio">{user.profile_bio}</p> : null}
+        {!isOwnProfile ? (
+          <button className="partner-profile-sheet__open-profile" type="button" onClick={openFullProfile}>
+            <span>Ver perfil completo</span><ArrowUpRight />
+          </button>
+        ) : null}
+      </div>
     </BottomSheet>
-    <PhotoViewer
-      isOpen={isOpen && photoOpen && Boolean(user.photo_url)}
-      imageKey={`profile:${user.user_id}`}
-      imageUrl={user.photo_url ?? ''}
-      alt={`Foto de perfil de ${user.username ?? (isOwnProfile ? 'você' : 'seu amor')}`}
+    <AvatarZoomSheet
+      isOpen={isOpen && photoOpen && Boolean(avatar)}
+      imageUrl={avatar}
+      name={user.username ?? (isOwnProfile ? 'você' : 'seu amor')}
       onClose={() => setPhotoOpen(false)}
-      useOriginalSource
     />
   </>;
 }

@@ -158,6 +158,7 @@ export async function updateProfile(
       primary_theme,
       custom_primary_color,
       home_relationship_card_filled,
+      profile_gallery_layout,
     } = req.body;
 
     if ((profile_bio != null && profile_bio.trim().length > 240)
@@ -169,7 +170,8 @@ export async function updateProfile(
       || (app_background_color !== undefined && (typeof app_background_color !== 'string' || !/^#[0-9a-f]{6}$/i.test(app_background_color)))
       || (primary_theme !== undefined && !['wine', 'pink', 'purple', 'blue', 'green', 'coral', 'lavender', 'red', 'deep-blue', 'custom'].includes(primary_theme))
       || (custom_primary_color != null && !/^#[0-9a-f]{6}$/i.test(custom_primary_color))
-      || (home_relationship_card_filled !== undefined && typeof home_relationship_card_filled !== 'boolean')) {
+      || (home_relationship_card_filled !== undefined && typeof home_relationship_card_filled !== 'boolean')
+      || (profile_gallery_layout !== undefined && !['dynamic', 'grid'].includes(profile_gallery_layout))) {
       res.status(400).json({ error: 'Invalid profile personalization' });
       return;
     }
@@ -195,6 +197,7 @@ export async function updateProfile(
       ...(primary_theme !== undefined && { primary_theme }),
       ...(custom_primary_color !== undefined && { custom_primary_color }),
       ...(home_relationship_card_filled !== undefined && { home_relationship_card_filled }),
+      ...(profile_gallery_layout !== undefined && { profile_gallery_layout }),
     });
     res.status(200).json({ data: updated });
   } catch (err) {

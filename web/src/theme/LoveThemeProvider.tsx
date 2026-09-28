@@ -9,6 +9,7 @@ import {
   useState
 } from 'react';
 
+import type { ProfileGalleryLayout } from '../types/domain';
 import { readableForegroundFor } from '../utils/colorContrast';
 
 export type AppearanceMode = 'light' | 'dark' | 'system';
@@ -67,6 +68,7 @@ const APPEARANCE_STORAGE_KEY = 'love-jt/appearance-v1';
 const DARK_BACKGROUND_STORAGE_KEY = 'love-jt/dark-background-v1';
 const APP_BACKGROUND_STORAGE_KEY = 'love-jt/app-background-v1';
 const HOME_CARD_STORAGE_KEY = 'love-jt/filled-home-card-v1';
+const PROFILE_GALLERY_LAYOUT_STORAGE_KEY = 'love-jt/profile-gallery-layout-v1';
 const DEFAULT_PRESET = LOVE_ACCENTS[0];
 const DEFAULT_CUSTOM_COLOR = '#A94262';
 const DEFAULT_APP_BACKGROUND = '#FFFFFF';
@@ -88,6 +90,7 @@ interface LoveThemeValue {
   appBackgroundForeground: string;
   customColor: string;
   isHomeCardFilled: boolean;
+  profileGalleryLayout: ProfileGalleryLayout;
   appearancePreferences: AccountAppearancePreferences;
   hydrateAccountPreferences: (userId: string, preferences: AccountAppearancePreferences) => void;
   setAppearanceMode: (mode: AppearanceMode) => void;
@@ -96,6 +99,7 @@ interface LoveThemeValue {
   setCustomColor: (color: string) => void;
   setPreset: (presetId: LoveAccentPresetId) => void;
   setHomeCardFilled: (isFilled: boolean) => void;
+  setProfileGalleryLayout: (layout: ProfileGalleryLayout) => void;
   presets: readonly LoveAccentPreset[];
 }
 
@@ -110,13 +114,15 @@ const LoveThemeContext = createContext<LoveThemeValue>({
   appBackgroundForeground: readableForegroundFor(DEFAULT_APP_BACKGROUND),
   customColor: DEFAULT_CUSTOM_COLOR,
   isHomeCardFilled: false,
+  profileGalleryLayout: 'dynamic',
   appearancePreferences: {
     appearanceMode: 'system',
     darkBackgroundStyle: 'dark',
     appBackgroundColor: DEFAULT_APP_BACKGROUND,
     presetId: DEFAULT_PRESET.id,
     customColor: DEFAULT_CUSTOM_COLOR,
-    isHomeCardFilled: false
+    isHomeCardFilled: false,
+    profileGalleryLayout: 'dynamic'
   },
   hydrateAccountPreferences: () => undefined,
   setAppearanceMode: () => undefined,
@@ -125,6 +131,7 @@ const LoveThemeContext = createContext<LoveThemeValue>({
   setCustomColor: () => undefined,
   setPreset: () => undefined,
   setHomeCardFilled: () => undefined,
+  setProfileGalleryLayout: () => undefined,
   presets: LOVE_ACCENTS
 });
 
@@ -142,6 +149,10 @@ function isAppearanceMode(value: string | null | undefined): value is Appearance
 
 function isDarkBackgroundStyle(value: string | null | undefined): value is DarkBackgroundStyle {
   return value === 'black' || value === 'dark' || value === 'gray';
+}
+
+function isProfileGalleryLayout(value: string | null | undefined): value is ProfileGalleryLayout {
+  return value === 'dynamic' || value === 'grid';
 }
 
 function normalizeHexColor(value: string | null) {
@@ -264,6 +275,15 @@ function readStoredHomeCardPreference() {
   }
 }
 
+function readStoredProfileGalleryLayout(): ProfileGalleryLayout {
+  try {
+    const stored = window.localStorage.getItem(PROFILE_GALLERY_LAYOUT_STORAGE_KEY);
+    return isProfileGalleryLayout(stored) ? stored : 'dynamic';
+  } catch {
+    return 'dynamic';
+  }
+}
+
 function readStoredDarkBackgroundStyle(): DarkBackgroundStyle {
   try {
     const stored = window.localStorage.getItem(DARK_BACKGROUND_STORAGE_KEY);
@@ -299,6 +319,7 @@ export interface AccountAppearancePreferences {
   presetId: LoveAccentSelectionId;
   customColor: string;
   isHomeCardFilled: boolean;
+  profileGalleryLayout: ProfileGalleryLayout;
 }
 
 const ACCOUNT_CACHE_KEY = 'love-jt/account-appearance-v1';
@@ -318,7 +339,10 @@ export function readAccountAppearancePreferences(userId: string): AccountAppeara
         appBackgroundColor: appBackgroundColor ?? DEFAULT_APP_BACKGROUND,
         presetId,
         customColor: customColor ?? DEFAULT_CUSTOM_COLOR,
-        isHomeCardFilled: value.isHomeCardFilled === true
+        isHomeCardFilled: value.isHomeCardFilled === true,
+        profileGalleryLayout: isProfileGalleryLayout(value.profileGalleryLayout)
+          ? value.profileGalleryLayout
+          : 'dynamic'
       };
     }
     return null;
@@ -336,6 +360,7 @@ export function cacheAccountAppearancePreferences(userId: string, preferences: A
     window.localStorage.setItem(STORAGE_KEY, preferences.presetId);
     window.localStorage.setItem(CUSTOM_COLOR_STORAGE_KEY, preferences.customColor);
     window.localStorage.setItem(HOME_CARD_STORAGE_KEY, String(preferences.isHomeCardFilled));
+    window.localStorage.setItem(PROFILE_GALLERY_LAYOUT_STORAGE_KEY, preferences.profileGalleryLayout);
   } catch {
     // The in-memory preference remains usable when storage is unavailable.
   }
@@ -349,6 +374,7 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
   const [appBackgroundColor, setAppBackgroundColorValue] = useState(readStoredAppBackgroundColor);
   const [systemAppearance, setSystemAppearance] = useState<ResolvedAppearance>(readSystemAppearance);
   const [isHomeCardFilled, setIsHomeCardFilled] = useState(readStoredHomeCardPreference);
+  const [profileGalleryLayout, setProfileGalleryLayoutValue] = useState<ProfileGalleryLayout>(readStoredProfileGalleryLayout);
   const resolvedAppearance = appearanceMode === 'system' ? systemAppearance : appearanceMode;
   const preset = LOVE_ACCENTS.find((item) => item.id === presetId) ?? DEFAULT_PRESET;
   const primarySource = presetId === 'custom' ? customColor : preset.colors.primary;
@@ -370,8 +396,9 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     appBackgroundColor,
     presetId,
     customColor,
-    isHomeCardFilled
-  }), [appearanceMode, appBackgroundColor, customColor, darkBackgroundStyle, isHomeCardFilled, presetId]);
+    isHomeCardFilled,
+    profileGalleryLayout
+  }), [appearanceMode, appBackgroundColor, customColor, darkBackgroundStyle, isHomeCardFilled, presetId, profileGalleryLayout]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
@@ -406,6 +433,7 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     setPresetId(preferences.presetId);
     setCustomColorValue(preferences.customColor);
     setIsHomeCardFilled(preferences.isHomeCardFilled);
+    setProfileGalleryLayoutValue(preferences.profileGalleryLayout);
     cacheAccountAppearancePreferences(userId, preferences);
   }, []);
 
@@ -469,6 +497,15 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
+  const setProfileGalleryLayout = useCallback((layout: ProfileGalleryLayout) => {
+    setProfileGalleryLayoutValue(layout);
+    try {
+      window.localStorage.setItem(PROFILE_GALLERY_LAYOUT_STORAGE_KEY, layout);
+    } catch {
+      // Keep the preference for this session if storage is unavailable.
+    }
+  }, []);
+
   const value = useMemo<LoveThemeValue>(
     () => ({
       presetId,
@@ -481,6 +518,7 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
       appBackgroundForeground,
       customColor,
       isHomeCardFilled,
+      profileGalleryLayout,
       appearancePreferences,
       hydrateAccountPreferences,
       setAppearanceMode,
@@ -489,6 +527,7 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
       setCustomColor,
       setPreset,
       setHomeCardFilled,
+      setProfileGalleryLayout,
       presets: LOVE_ACCENTS
     }),
     [
@@ -502,6 +541,7 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
       isHomeCardFilled,
       hydrateAccountPreferences,
       presetId,
+      profileGalleryLayout,
       resolvedAppBackgroundColor,
       resolvedAppearance,
       setAppearanceMode,
@@ -509,6 +549,7 @@ export function LoveThemeProvider({ children }: PropsWithChildren) {
       setDarkBackgroundStyle,
       setCustomColor,
       setHomeCardFilled,
+      setProfileGalleryLayout,
       setPreset
     ]
   );

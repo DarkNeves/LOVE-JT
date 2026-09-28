@@ -31,12 +31,55 @@ export function getCloudinaryImageUrl(url: string, variant: CloudinaryImageVaria
   return url.replace('/image/upload/', `/image/upload/${transform}/`);
 }
 
+export interface ProfileFeedPage {
+  items: CouplePost[];
+  offset: number;
+  total: number;
+  has_previous: boolean;
+  has_next: boolean;
+  anchor_found: boolean;
+}
+
+interface ProfileFeedOptions {
+  anchorPostId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+function profileFeedCacheKey(roomId: string, authorUserId: string, options: ProfileFeedOptions) {
+  return [roomId, authorUserId, options.anchorPostId ?? '', options.offset ?? 0, options.limit ?? 12].join(':');
+}
+
 export function createPostService(api: ApiClient) {
+  const profileFeedCache = new Map<string, ProfileFeedPage>();
+
   return {
     async list(roomId: string, userId: string, limit = 40) {
       const query = new URLSearchParams({ roomId, userId, limit: String(limit) });
       const result = await api.get<ApiEnvelope<CouplePost[]>>(`/posts?${query}`);
       return normalizePosts(result.data, limit);
+    },
+
+    peekProfileFeed(roomId: string, authorUserId: string, options: ProfileFeedOptions = {}) {
+      return profileFeedCache.get(profileFeedCacheKey(roomId, authorUserId, options)) ?? null;
+    },
+
+    async listProfileFeed(roomId: string, authorUserId: string, options: ProfileFeedOptions = {}, force = false) {
+      const key = profileFeedCacheKey(roomId, authorUserId, options);
+      if (!force) {
+        const cached = profileFeedCache.get(key);
+        if (cached) return cached;
+      }
+      const query = new URLSearchParams({
+        roomId,
+        authorUserId,
+        limit: String(options.limit ?? 12),
+        offset: String(options.offset ?? 0)
+      });
+      if (options.anchorPostId) query.set('anchorPostId', options.anchorPostId);
+      const result = await api.get<ApiEnvelope<ProfileFeedPage>>(`/posts/profile-feed?${query}`);
+      profileFeedCache.set(key, result.data);
+      return result.data;
     },
 
     async create(input: CreatePostInput) {
@@ -49,6 +92,7 @@ export function createPostService(api: ApiClient) {
         `/posts/${encodeURIComponent(postId)}/interactions`,
         { user_id: userId, liked, favorited }
       );
+      profileFeedCache.clear();
       return result.data;
     },
 
@@ -56,6 +100,7 @@ export function createPostService(api: ApiClient) {
       const result = await api.post<ApiEnvelope<CouplePostDeleteRequest>>(
         `/posts/${encodeURIComponent(postId)}/delete-requests`
       );
+      profileFeedCache.clear();
       return result.data;
     },
 
@@ -64,6 +109,7 @@ export function createPostService(api: ApiClient) {
         `/posts/delete-requests/${encodeURIComponent(requestId)}`,
         { decision }
       );
+      profileFeedCache.clear();
       return result.data;
     }
   };

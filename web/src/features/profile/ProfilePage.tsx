@@ -74,6 +74,7 @@ export function ProfilePage() {
     darkBackgroundStyle,
     customColor,
     isHomeCardFilled,
+    profileGalleryLayout,
     presetId,
     resolvedAppearance,
     setAppearanceMode,
@@ -81,6 +82,7 @@ export function ProfilePage() {
     setDarkBackgroundStyle,
     setCustomColor,
     setHomeCardFilled,
+    setProfileGalleryLayout,
     setPreset,
     presets
   } = useLoveTheme();
@@ -570,6 +572,36 @@ export function ProfilePage() {
             >
               <span aria-hidden="true" />
             </button>
+          </div>
+
+          <div className="appearance-group profile-gallery-layout-setting">
+            <div>
+              <span className="appearance-group__label">PERFIL</span>
+              <strong>Layout das fotos do perfil</strong>
+              <p>Escolha como sua galeria aparece para você e seu amor.</p>
+            </div>
+            <div className="appearance-mode-picker profile-gallery-layout-picker" role="radiogroup" aria-label="Layout das fotos do perfil">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={profileGalleryLayout === 'dynamic'}
+                className={profileGalleryLayout === 'dynamic' ? 'is-selected' : ''}
+                onClick={() => setProfileGalleryLayout('dynamic')}
+              >
+                <span className="profile-gallery-layout-icon is-dynamic" aria-hidden="true"><i /><i /><i /><i /></span>
+                <span>Dinâmico</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={profileGalleryLayout === 'grid'}
+                className={profileGalleryLayout === 'grid' ? 'is-selected' : ''}
+                onClick={() => setProfileGalleryLayout('grid')}
+              >
+                <span className="profile-gallery-layout-icon is-grid" aria-hidden="true"><i /><i /><i /><i /></span>
+                <span>Grade</span>
+              </button>
+            </div>
           </div>
 
           <form className="profile-card-settings form-stack" onSubmit={saveProfileCard}>

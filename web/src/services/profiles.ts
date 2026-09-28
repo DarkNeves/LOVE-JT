@@ -1,4 +1,4 @@
-import type { AppUser, ProfileMedia, UserProfileBundle } from '../types/domain';
+import type { AppUser, UserProfileBundle } from '../types/domain';
 import type { ApiClient, ApiEnvelope } from './http';
 
 export function createProfileService(api: ApiClient) {
@@ -36,22 +36,6 @@ export function createProfileService(api: ApiClient) {
       );
       cache.delete(userId);
       return result.data;
-    },
-
-    async addMedia(userId: string, mediaAssetId: string) {
-      const result = await api.post<ApiEnvelope<ProfileMedia>>(
-        `/users/${encodeURIComponent(userId)}/profile/media`,
-        { media_asset_id: mediaAssetId }
-      );
-      cache.delete(userId);
-      return result.data;
-    },
-
-    async removeMedia(userId: string, mediaId: string) {
-      await api.delete<void>(
-        `/users/${encodeURIComponent(userId)}/profile/media/${encodeURIComponent(mediaId)}`
-      );
-      cache.delete(userId);
     },
 
     invalidate(userId: string) {

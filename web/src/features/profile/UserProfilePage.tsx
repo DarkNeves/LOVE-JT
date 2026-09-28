@@ -4,7 +4,6 @@ import {
   Check,
   Heart,
   ImagePlus,
-  LoaderCircle,
   Pencil,
   Settings,
   Trash2,
@@ -15,6 +14,7 @@ import {
   type FormEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -24,17 +24,44 @@ import { useNavigate } from 'react-router-dom';
 import { Avatar } from '../../components/common/Avatar';
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { Button } from '../../components/common/Button';
-import { PhotoViewer } from '../../components/modals/PhotoViewer';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { getCloudinaryImageUrl } from '../../services/posts';
-import type { AppUser, ProfileMedia, UserProfileBundle } from '../../types/domain';
+import { useLoveTheme } from '../../theme/LoveThemeProvider';
+import type { AppUser, ProfileGalleryPhoto, UserProfileBundle } from '../../types/domain';
 import { getRelationshipDetails } from '../../utils/date';
-import { mapWithConcurrency } from '../../utils/limitedConcurrency';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { AvatarZoomSheet } from './AvatarZoomSheet';
+import { PartnerProfileSheet } from './PartnerProfileSheet';
 
 type ProfileMode = 'self' | 'partner';
 type ProfileImageKind = 'avatar' | 'cover';
+type CoverUploadStatus = 'idle' | 'uploading' | 'ready' | 'error';
+type SavePhase = 'idle' | 'uploading' | 'finalizing';
+type ManagedUploadResult =
+  | { ok: true; assetId: string }
+  | { ok: false; error: Error };
+
+interface PreparedCoverUpload {
+  fileKey: string;
+  promise: Promise<ManagedUploadResult>;
+}
+
+const profileReturnScroll = new Map<ProfileMode, number>();
+
+function profileFeedMediaId(photo: ProfileGalleryPhoto) {
+  return photo.id.startsWith('post-media:')
+    ? photo.id.slice('post-media:'.length)
+    : `${photo.post_id}:primary`;
+}
+
+function fileKey(file: File) {
+  return [file.name, file.size, file.lastModified, file.type].join(':');
+}
+
+function uploadError(reason: unknown) {
+  return reason instanceof Error ? reason : new Error('Não foi possível enviar a capa.');
+}
 
 function useFilePreview(file: File | null) {
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
@@ -65,6 +92,7 @@ function profileImage(user: AppUser, kind: ProfileImageKind) {
 export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   const navigate = useNavigate();
   const { cloudinary, profiles, users } = useAppServices();
+  const { profileGalleryLayout: ownProfileGalleryLayout } = useLoveTheme();
   const { userId, user, partner, room, setResolvedUser } = useSessionBootstrap();
   const targetUser = mode === 'self' ? user : partner;
   const targetUserId = targetUser?.user_id ?? null;
@@ -79,15 +107,94 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isAddingPhotos, setIsAddingPhotos] = useState(false);
+  const [savePhase, setSavePhase] = useState<SavePhase>('idle');
+  const [coverUploadStatus, setCoverUploadStatus] = useState<CoverUploadStatus>('idle');
   const [imageAction, setImageAction] = useState<ProfileImageKind | null>(null);
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<ProfileMedia | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const [partnerPreviewOpen, setPartnerPreviewOpen] = useState(false);
+  const [avatarViewerOpen, setAvatarViewerOpen] = useState(false);
+  const returnScrollRef = useRef(profileReturnScroll.get(mode));
   const submitRef = useRef(false);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const coverUploadRef = useRef<PreparedCoverUpload | null>(null);
+  const coverUploadSequenceRef = useRef(0);
   const avatarPreview = useFilePreview(avatarFile);
   const coverPreview = useFilePreview(coverFile);
+
+  const discardPreparedCoverUpload = useCallback((upload: PreparedCoverUpload | null) => {
+    if (!upload) return;
+    void upload.promise.then((result) => {
+      if (!result.ok) return;
+      return cloudinary.discardManagedUpload(result.assetId).catch(() => undefined);
+    });
+  }, [cloudinary]);
+
+  const resetPreparedCoverUpload = useCallback((discard: boolean) => {
+    const current = coverUploadRef.current;
+    coverUploadRef.current = null;
+    coverUploadSequenceRef.current += 1;
+    if (discard) discardPreparedCoverUpload(current);
+    setCoverUploadStatus('idle');
+  }, [discardPreparedCoverUpload]);
+
+  const startCoverUpload = useCallback((file: File, force = false) => {
+    const nextFileKey = fileKey(file);
+    const current = coverUploadRef.current;
+    if (!force && current?.fileKey === nextFileKey) return current;
+    if (current) discardPreparedCoverUpload(current);
+
+    const sequence = ++coverUploadSequenceRef.current;
+    if (!room?.room_id) {
+      const prepared: PreparedCoverUpload = {
+        fileKey: nextFileKey,
+        promise: Promise.resolve({ ok: false, error: new Error('Seu espaço compartilhado ainda não está disponível.') }),
+      };
+      coverUploadRef.current = prepared;
+      setCoverUploadStatus('error');
+      return prepared;
+    }
+    setCoverUploadStatus('uploading');
+    const promise: Promise<ManagedUploadResult> = cloudinary.uploadMemoryImage(file, room.room_id).then(({ assetId }) => {
+      if (coverUploadSequenceRef.current === sequence) setCoverUploadStatus('ready');
+      return { ok: true, assetId } as const;
+    }).catch((reason) => {
+      const error = uploadError(reason);
+      if (coverUploadSequenceRef.current === sequence) setCoverUploadStatus('error');
+      return { ok: false, error } as const;
+    });
+    const prepared = { fileKey: nextFileKey, promise };
+    coverUploadRef.current = prepared;
+    return prepared;
+  }, [cloudinary, discardPreparedCoverUpload, room?.room_id]);
+
+  const awaitPreparedCoverUpload = useCallback(async (file: File) => {
+    let prepared = coverUploadRef.current?.fileKey === fileKey(file)
+      ? coverUploadRef.current
+      : startCoverUpload(file);
+    let result = await prepared.promise;
+    if (!result.ok) {
+      prepared = startCoverUpload(file, true);
+      result = await prepared.promise;
+    }
+    if (!result.ok) throw result.error;
+    return { assetId: result.assetId, prepared };
+  }, [startCoverUpload]);
+
+  const closeEditor = useCallback(() => {
+    if (isSaving) return;
+    resetPreparedCoverUpload(true);
+    setAvatarFile(null);
+    setCoverFile(null);
+    setPageError(null);
+    setEditorOpen(false);
+  }, [isSaving, resetPreparedCoverUpload]);
+
+  const chooseCover = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = '';
+    if (!file) return;
+    setCoverFile(file);
+    setPageError(null);
+    startCoverUpload(file, coverUploadStatus === 'error');
+  };
 
   const loadProfile = useCallback(async (force = false) => {
     if (!targetUserId) return;
@@ -103,15 +210,44 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   }, [profiles, targetUserId]);
 
   useEffect(() => {
+    resetPreparedCoverUpload(true);
     setProfile(targetUserId ? profiles.peek(targetUserId) : null);
     setName(targetUser?.username ?? '');
     setBio(targetUser?.profile_bio ?? '');
     setAvatarFile(null);
     setCoverFile(null);
-    setViewerIndex(null);
+    setPartnerPreviewOpen(false);
+    setAvatarViewerOpen(false);
     setPageError(null);
-    if (targetUserId) void loadProfile();
-  }, [loadProfile, profiles, targetUser?.profile_bio, targetUser?.username, targetUserId]);
+    if (targetUserId) {
+      const isReturningFromFeed = returnScrollRef.current !== undefined;
+      void loadProfile(!isReturningFromFeed);
+    }
+  }, [loadProfile, profiles, resetPreparedCoverUpload, targetUser?.profile_bio, targetUser?.username, targetUserId]);
+
+  useLayoutEffect(() => {
+    if (isLoading || !profile) return;
+    const savedScroll = returnScrollRef.current;
+    if (savedScroll === undefined) return;
+    let secondFrame = 0;
+    const frame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        window.scrollTo({ top: savedScroll, behavior: 'auto' });
+        profileReturnScroll.delete(mode);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (secondFrame) window.cancelAnimationFrame(secondFrame);
+    };
+  }, [isLoading, mode, profile]);
+
+  useEffect(() => () => {
+    const current = coverUploadRef.current;
+    coverUploadRef.current = null;
+    coverUploadSequenceRef.current += 1;
+    discardPreparedCoverUpload(current);
+  }, [discardPreparedCoverUpload]);
 
   useEffect(() => {
     if (!feedback) return;
@@ -123,9 +259,11 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   const displayedAvatar = displayedUser ? profileImage(displayedUser, 'avatar') : null;
   const displayedAvatarThumbnail = displayedAvatar ? getCloudinaryImageUrl(displayedAvatar, 'thumbnail') : null;
   const gallery = profile?.gallery ?? [];
-  const viewerPhoto = viewerIndex === null ? null : gallery[viewerIndex] ?? null;
   const relationship = getRelationshipDetails(room?.relationship_start_date);
   const isOwnProfile = mode === 'self';
+  const profileGalleryLayout = isOwnProfile
+    ? ownProfileGalleryLayout
+    : displayedUser?.profile_gallery_layout === 'grid' ? 'grid' : 'dynamic';
 
   const syncOwnProfile = useCallback(async () => {
     if (!userId) return;
@@ -136,12 +274,24 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
 
   const openEditor = () => {
     if (!displayedUser || !isOwnProfile) return;
+    resetPreparedCoverUpload(true);
     setName(displayedUser.username ?? '');
     setBio(displayedUser.profile_bio ?? '');
     setAvatarFile(null);
     setCoverFile(null);
     setPageError(null);
     setEditorOpen(true);
+  };
+
+  const openProfileFeed = (photo: ProfileGalleryPhoto) => {
+    profileReturnScroll.set(mode, window.scrollY);
+    const query = new URLSearchParams({
+      post: photo.post_id,
+      media: profileFeedMediaId(photo),
+    });
+    navigate(`${mode === 'self' ? '/app/profile/feed' : '/app/profile/partner/feed'}?${query}`, {
+      state: { fromProfile: true },
+    });
   };
 
   const saveProfile = async (event: FormEvent) => {
@@ -151,20 +301,43 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
     setIsSaving(true);
     setPageError(null);
     try {
-      if (avatarFile) {
-        const uploaded = await cloudinary.uploadMemoryImage(avatarFile, room.room_id);
-        await profiles.setImage(userId, 'avatar', uploaded.assetId);
-      }
-      if (coverFile) {
-        const uploaded = await cloudinary.uploadMemoryImage(coverFile, room.room_id);
-        await profiles.setImage(userId, 'cover', uploaded.assetId);
-      }
       const changes: { username?: string; profile_bio?: string | null } = {};
       if (name.trim() !== (displayedUser.username ?? '')) changes.username = name.trim();
       if (bio.trim() !== (displayedUser.profile_bio ?? '')) changes.profile_bio = bio.trim() || null;
-      if (Object.keys(changes).length) await users.update(userId, changes);
+
+      const hasMediaUpload = Boolean(avatarFile || coverFile);
+      setSavePhase(hasMediaUpload ? 'uploading' : 'finalizing');
+      const textUpdate = Object.keys(changes).length
+        ? users.update(userId, changes)
+        : Promise.resolve(displayedUser);
+      const avatarUpload = avatarFile
+        ? cloudinary.uploadMemoryImage(avatarFile, room.room_id)
+        : Promise.resolve(null);
+      const coverUpload = coverFile
+        ? awaitPreparedCoverUpload(coverFile)
+        : Promise.resolve(null);
+      let [updatedUser, uploadedAvatar, uploadedCover] = await Promise.all([
+        textUpdate,
+        avatarUpload,
+        coverUpload,
+      ]);
+
+      setSavePhase('finalizing');
+      if (uploadedAvatar) {
+        updatedUser = await profiles.setImage(userId, 'avatar', uploadedAvatar.assetId) ?? updatedUser;
+      }
+      if (uploadedCover) {
+        updatedUser = await profiles.setImage(userId, 'cover', uploadedCover.assetId) ?? updatedUser;
+        if (coverUploadRef.current === uploadedCover.prepared) {
+          coverUploadRef.current = null;
+          coverUploadSequenceRef.current += 1;
+          setCoverUploadStatus('idle');
+        }
+      }
+
+      setResolvedUser(updatedUser);
+      setProfile((current) => current ? { ...current, user: updatedUser } : current);
       profiles.invalidate(userId);
-      await syncOwnProfile();
       setAvatarFile(null);
       setCoverFile(null);
       setEditorOpen(false);
@@ -179,6 +352,7 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
     } finally {
       submitRef.current = false;
       setIsSaving(false);
+      setSavePhase('idle');
     }
   };
 
@@ -191,7 +365,10 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
       if (updated) setResolvedUser(updated);
       await syncOwnProfile();
       if (kind === 'avatar') setAvatarFile(null);
-      else setCoverFile(null);
+      else {
+        resetPreparedCoverUpload(true);
+        setCoverFile(null);
+      }
       setFeedback(kind === 'avatar' ? 'Foto removida' : 'Capa removida');
     } catch (reason) {
       setPageError(reason instanceof Error ? reason.message : 'Não foi possível remover a imagem.');
@@ -200,53 +377,10 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
     }
   };
 
-  const addGalleryPhotos = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(event.target.files ?? [])].filter((file) => file.type.startsWith('image/'));
-    event.target.value = '';
-    if (!files.length || !userId || !room?.room_id || isAddingPhotos) return;
-    setIsAddingPhotos(true);
-    setPageError(null);
-    try {
-      const remaining = Math.max(0, 60 - gallery.length);
-      await mapWithConcurrency(files.slice(0, remaining), 2, async (file) => {
-        const uploaded = await cloudinary.uploadMemoryImage(file, room.room_id);
-        return profiles.addMedia(userId, uploaded.assetId);
-      });
-      await syncOwnProfile();
-      setFeedback(files.length === 1 ? 'Foto adicionada' : 'Fotos adicionadas');
-    } catch (reason) {
-      setPageError(reason instanceof Error ? reason.message : 'Não foi possível adicionar as fotos.');
-      try {
-        await syncOwnProfile();
-      } catch {
-        // Preserve the last rendered gallery if the follow-up request also fails.
-      }
-    } finally {
-      setIsAddingPhotos(false);
-    }
-  };
-
-  const removeGalleryPhoto = async () => {
-    if (!deleteTarget || !userId || isDeleting) return;
-    setIsDeleting(true);
-    setPageError(null);
-    try {
-      await profiles.removeMedia(userId, deleteTarget.id);
-      setViewerIndex(null);
-      setDeleteTarget(null);
-      await syncOwnProfile();
-      setFeedback('Foto removida da galeria');
-    } catch (reason) {
-      setPageError(reason instanceof Error ? reason.message : 'Não foi possível remover a foto.');
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
   if (mode === 'partner' && !targetUserId) {
     return (
-      <PageTransition>
-        <div className="app-page user-profile-page">
+      <PageTransition flushTop>
+        <div className="app-page user-profile-page user-profile-page--unavailable">
           <button className="user-profile-nav-button" type="button" onClick={() => navigate('/app/profile')} aria-label="Voltar ao meu perfil"><ArrowLeft /></button>
           <div className="user-profile-unavailable"><Heart aria-hidden="true" /><h1>Perfil do parceiro</h1><p>Quando seu amor estiver conectado a este espaço, o perfil aparecerá aqui.</p></div>
         </div>
@@ -255,7 +389,7 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   }
 
   return (
-    <PageTransition>
+    <PageTransition flushTop>
       <div className="app-page user-profile-page">
         <header className="user-profile-topbar">
           {mode === 'partner' ? (
@@ -274,13 +408,15 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
                 {profileImage(displayedUser, 'cover') ? (
                   <img src={getCloudinaryImageUrl(profileImage(displayedUser, 'cover')!, 'feed')} alt={`Capa do perfil de ${displayedUser.username ?? 'usuário'}`} />
                 ) : <span aria-hidden="true"><Heart fill="currentColor" /></span>}
-                {isOwnProfile ? <button type="button" onClick={openEditor} aria-label="Trocar capa"><Camera /></button> : null}
               </div>
 
               <div className="user-profile-avatar-row">
                 <div className="user-profile-avatar">
-                  <Avatar src={displayedAvatarThumbnail} name={displayedUser.username} size="xl" />
-                  {isOwnProfile ? <button type="button" onClick={openEditor} aria-label="Trocar foto de perfil"><Camera /></button> : null}
+                  {!isOwnProfile && displayedAvatar ? (
+                    <button className="user-profile-avatar__viewer" type="button" onClick={() => setAvatarViewerOpen(true)} aria-label={`Ampliar foto de ${displayedUser.username ?? 'seu amor'}`}>
+                      <Avatar src={displayedAvatarThumbnail} name={displayedUser.username} size="xl" />
+                    </button>
+                  ) : <Avatar src={displayedAvatarThumbnail} name={displayedUser.username} size="xl" />}
                 </div>
                 {isOwnProfile ? (
                   <Button variant="secondary" className="user-profile-edit-button" icon={<Pencil size={15} />} onClick={openEditor}>Editar perfil</Button>
@@ -299,7 +435,7 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
               </dl>
 
               {isOwnProfile && partner ? (
-                <button className="user-profile-partner-link" type="button" onClick={() => navigate('/app/profile/partner')}>
+                <button className="user-profile-partner-link" type="button" onClick={() => setPartnerPreviewOpen(true)}>
                   <Avatar src={partner.avatar_url || partner.photo_url ? getCloudinaryImageUrl((partner.avatar_url ?? partner.photo_url)!, 'thumbnail') : null} name={partner.username} size="sm" />
                   <span><small>PERFIL DO PARCEIRO</small><strong>Ver {partner.username ?? 'seu amor'}</strong></span>
                   <Heart aria-hidden="true" />
@@ -310,18 +446,11 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
             <section className="user-profile-gallery" aria-labelledby="profile-gallery-title">
               <header>
                 <div><span className="eyebrow">MOMENTOS</span><h2 id="profile-gallery-title">Galeria</h2></div>
-                {isOwnProfile ? (
-                  <button type="button" onClick={() => galleryInputRef.current?.click()} disabled={isAddingPhotos || gallery.length >= 60} aria-label="Adicionar fotos à galeria">
-                    {isAddingPhotos ? <LoaderCircle className="spin" /> : <ImagePlus />}
-                    <span>{isAddingPhotos ? 'Adicionando' : 'Adicionar'}</span>
-                  </button>
-                ) : null}
               </header>
-              <input ref={galleryInputRef} className="visually-hidden" type="file" accept="image/*" multiple onChange={addGalleryPhotos} />
               {gallery.length ? (
-                <div className="user-profile-gallery__grid">
+                <div className={`user-profile-gallery__grid user-profile-gallery__grid--${profileGalleryLayout}`}>
                   {gallery.map((photo, index) => (
-                    <button key={photo.id} type="button" onClick={() => setViewerIndex(index)} aria-label={`Abrir foto ${index + 1} de ${gallery.length}`}>
+                    <button key={photo.id} type="button" onClick={() => openProfileFeed(photo)} aria-label={`Abrir memória da foto ${index + 1} de ${gallery.length}`}>
                       <img src={getCloudinaryImageUrl(photo.media_url, 'thumbnail')} alt="" loading="lazy" decoding="async" />
                     </button>
                   ))}
@@ -330,8 +459,8 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
                 <div className="user-profile-gallery__empty">
                   <ImagePlus aria-hidden="true" />
                   <strong>{isOwnProfile ? 'Seus momentos vão aparecer aqui.' : 'Ainda não há fotos por aqui.'}</strong>
-                  <p>{isOwnProfile ? 'Monte uma galeria com as fotos que mais parecem com você.' : 'Quando novas fotos forem adicionadas, você poderá vê-las aqui.'}</p>
-                  {isOwnProfile ? <button type="button" onClick={() => galleryInputRef.current?.click()}>Adicionar primeira foto</button> : null}
+                  <p>{isOwnProfile ? 'Publique uma memória para começar sua galeria.' : 'Quando novas memórias forem publicadas, as fotos aparecerão aqui.'}</p>
+                  {isOwnProfile ? <button type="button" onClick={() => navigate('/app/profile?quick-create=1')}>Adicionar primeira foto</button> : null}
                 </div>
               )}
             </section>
@@ -342,14 +471,14 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
         {feedback ? <p className="user-profile-feedback is-success" role="status"><Check />{feedback}</p> : null}
 
         {displayedUser ? (
-          <BottomSheet isOpen={editorOpen} onClose={() => !isSaving && setEditorOpen(false)} ariaLabel="Editar perfil" className="user-profile-editor">
+          <BottomSheet isOpen={editorOpen} onClose={closeEditor} ariaLabel="Editar perfil" className="user-profile-editor">
             <span className="user-profile-editor__handle" aria-hidden="true" />
-            <header><div><span className="eyebrow">SEU PERFIL</span><h2>Editar perfil</h2></div><button type="button" onClick={() => setEditorOpen(false)} disabled={isSaving} aria-label="Fechar edição"><X /></button></header>
+            <header><div><span className="eyebrow">SEU PERFIL</span><h2>Editar perfil</h2></div><button type="button" onClick={closeEditor} disabled={isSaving} aria-label="Fechar edição"><X /></button></header>
             <form onSubmit={saveProfile}>
               <div className="user-profile-editor__media">
                 <div className="user-profile-editor__cover">
                   {coverPreview || profileImage(displayedUser, 'cover') ? <img src={coverPreview ?? getCloudinaryImageUrl(profileImage(displayedUser, 'cover')!, 'feed')} alt="Prévia da capa" /> : <span><Heart fill="currentColor" /></span>}
-                  <label><Camera /><span>Trocar capa</span><input type="file" accept="image/*" onChange={(event) => setCoverFile(event.target.files?.[0] ?? null)} disabled={isSaving} /></label>
+                  <label><Camera /><span>Trocar capa</span><input type="file" accept="image/*" onChange={chooseCover} disabled={isSaving} /></label>
                   {profileImage(displayedUser, 'cover') ? <button type="button" onClick={() => void removeImage('cover')} disabled={Boolean(imageAction) || isSaving} aria-label="Remover capa"><Trash2 /></button> : null}
                 </div>
                 <div className="user-profile-editor__avatar">
@@ -358,39 +487,44 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
                   {profileImage(displayedUser, 'avatar') ? <button type="button" onClick={() => void removeImage('avatar')} disabled={Boolean(imageAction) || isSaving}><Trash2 />Remover foto</button> : null}
                 </div>
               </div>
+              {coverFile && coverUploadStatus !== 'idle' ? (
+                <p className={`user-profile-editor__upload-status is-${coverUploadStatus}`} role="status" aria-live="polite">
+                  <span aria-hidden="true" />
+                  {coverUploadStatus === 'uploading'
+                    ? 'Enviando capa…'
+                    : coverUploadStatus === 'ready'
+                      ? 'Capa pronta para salvar'
+                      : 'Não foi possível enviar. Salve para tentar novamente.'}
+                </p>
+              ) : null}
               <label className="field"><span>Nome</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required disabled={isSaving} /></label>
               <label className="field"><span>Bio</span><textarea value={bio} onChange={(event) => setBio(event.target.value)} maxLength={240} rows={3} placeholder="Conte um pouquinho sobre você…" disabled={isSaving} /><small>{bio.length}/240</small></label>
               {pageError ? <p className="form-error" role="alert">{pageError}</p> : null}
-              <footer><Button type="button" variant="ghost" onClick={() => setEditorOpen(false)} disabled={isSaving}>Cancelar</Button><Button type="submit" isLoading={isSaving}>Salvar</Button></footer>
+              <footer>
+                <Button type="button" variant="ghost" onClick={closeEditor} disabled={isSaving}>Cancelar</Button>
+                <Button type="submit" isLoading={isSaving}>
+                  {isSaving ? savePhase === 'uploading' ? 'Enviando mídia…' : 'Finalizando…' : 'Salvar'}
+                </Button>
+              </footer>
             </form>
           </BottomSheet>
         ) : null}
 
-        {viewerPhoto ? (
-          <PhotoViewer
-            isOpen
-            imageKey={viewerPhoto.id}
-            imageUrl={viewerPhoto.media_url}
-            alt={`Foto ${viewerIndex! + 1} da galeria de ${displayedUser?.username ?? 'perfil'}`}
-            contextLabel="Galeria do perfil"
-            previousImageUrl={viewerIndex! > 0 ? gallery[viewerIndex! - 1]?.media_url : undefined}
-            nextImageUrl={viewerIndex! < gallery.length - 1 ? gallery[viewerIndex! + 1]?.media_url : undefined}
-            previousImageKey={viewerIndex! > 0 ? gallery[viewerIndex! - 1]?.id : undefined}
-            nextImageKey={viewerIndex! < gallery.length - 1 ? gallery[viewerIndex! + 1]?.id : undefined}
-            onPrevious={viewerIndex! > 0 ? () => setViewerIndex((current) => current === null ? null : current - 1) : undefined}
-            onNext={viewerIndex! < gallery.length - 1 ? () => setViewerIndex((current) => current === null ? null : current + 1) : undefined}
-            onClose={() => setViewerIndex(null)}
-            actions={isOwnProfile ? <Button variant="danger" icon={<Trash2 size={16} />} onClick={() => { setDeleteTarget(viewerPhoto); setViewerIndex(null); }}>Remover da galeria</Button> : undefined}
+        {partner ? (
+          <PartnerProfileSheet
+            user={partner}
+            isOpen={isOwnProfile && partnerPreviewOpen}
+            onClose={() => setPartnerPreviewOpen(false)}
           />
         ) : null}
 
-        <BottomSheet isOpen={Boolean(deleteTarget)} onClose={() => !isDeleting && setDeleteTarget(null)} ariaLabel="Remover foto da galeria" className="user-profile-delete-sheet">
-          <span className="user-profile-editor__handle" aria-hidden="true" />
-          <Trash2 aria-hidden="true" />
-          <h2>Remover esta foto?</h2>
-          <p>Ela será excluída da sua galeria e não poderá ser recuperada.</p>
-          <div><Button variant="ghost" onClick={() => setDeleteTarget(null)} disabled={isDeleting}>Cancelar</Button><Button variant="danger" onClick={() => void removeGalleryPhoto()} isLoading={isDeleting}>Remover</Button></div>
-        </BottomSheet>
+        <AvatarZoomSheet
+          imageUrl={!isOwnProfile ? displayedAvatar : null}
+          name={displayedUser?.username}
+          isOpen={!isOwnProfile && avatarViewerOpen && Boolean(displayedAvatar)}
+          onClose={() => setAvatarViewerOpen(false)}
+        />
+
       </div>
     </PageTransition>
   );

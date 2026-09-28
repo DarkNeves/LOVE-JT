@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import {
   createPost,
+  fetchProfileFeed,
   fetchPosts,
   requestPostDeletion,
   respondToPostDeletion,
@@ -10,6 +11,7 @@ import {
 
 const router = Router();
 
+router.get("/profile-feed", fetchProfileFeed);
 router.get("/", fetchPosts);
 router.post("/", createPost);
 router.put("/:postId/interactions", updatePostInteraction);
