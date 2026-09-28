@@ -8,7 +8,7 @@ import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PhotoViewer } from '../../components/modals/PhotoViewer';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
-import { decodeImageElement, preloadImage } from '../../services/imageLoading';
+import { decodeImageElement, isIOSWebKitImageEnvironment, preloadImage } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { AppUser, CouplePost, MonthlyGoal } from '../../types/domain';
 import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
@@ -591,6 +591,7 @@ function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onShare, onIn
 export function MemoriesPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const iosWebKit = isIOSWebKitImageEnvironment();
   const { user, partner, userId } = useSessionBootstrap();
   const memories = useMemories();
   const requestedId = (location.state as { photoId?: string } | null)?.photoId;
@@ -819,7 +820,7 @@ export function MemoriesPage() {
                             key={photo.id}
                             type="button"
                             onClick={() => {
-                              void preloadImage(getCloudinaryImageUrl(photo.imageUrl, 'viewer'), 'high');
+                              if (!iosWebKit) void preloadImage(getCloudinaryImageUrl(photo.imageUrl, 'viewer'), 'high');
                               setSelectedPhotoId(photo.id);
                             }}
                             aria-label={`Abrir ${photo.alt}`}

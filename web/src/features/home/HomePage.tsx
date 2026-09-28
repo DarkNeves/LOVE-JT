@@ -112,7 +112,7 @@ export function HomePage() {
                   key={post.id}
                   type="button"
                   onClick={() => {
-                    void preloadImage(getCloudinaryImageUrl(post.media_url, 'viewer'), 'high');
+                    if (!iosWebKit) void preloadImage(getCloudinaryImageUrl(post.media_url, 'viewer'), 'high');
                     navigate('/app/memories', { state: { photoId: post.id } });
                   }}
                 >
