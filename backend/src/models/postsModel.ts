@@ -175,6 +175,22 @@ export async function getPosts(
   return hydratePosts((data ?? []) as CreatedPostRow[]);
 }
 
+export async function getProfilePosts(
+  authorUserId: string,
+  limit: number
+): Promise<CouplePost[]> {
+  const { data, error } = await supabase
+    .from("couple_posts")
+    .select(postFields)
+    .eq("author_user_id", authorUserId)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit);
+
+  if (error) throw error;
+  return hydratePosts((data ?? []) as CreatedPostRow[]);
+}
+
 export async function getProfileFeedPage(input: {
   room_id: string;
   author_user_id: string;

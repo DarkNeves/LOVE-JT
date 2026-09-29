@@ -1,18 +1,43 @@
 import * as profileModel from "../models/profileModel";
+import * as postsModel from "../models/postsModel";
 import * as userModel from "../models/userModel";
 import * as cloudinaryMediaService from "./cloudinaryMediaService";
 
+const PROFILE_GALLERY_LIMIT = 60;
+
+function galleryFromPosts(posts: postsModel.CouplePost[]) {
+  return posts.flatMap((post) => [
+    {
+      id: `post:${post.id}:primary`,
+      post_id: post.id,
+      media_asset_id: post.media_asset_id,
+      media_url: post.media_url,
+      created_at: post.created_at,
+    },
+    ...post.media.map((media) => ({
+      id: `post-media:${media.id}`,
+      post_id: post.id,
+      media_asset_id: media.media_asset_id,
+      media_url: media.media_url,
+      created_at: media.created_at,
+    })),
+  ]).slice(0, PROFILE_GALLERY_LIMIT);
+}
+
 export async function getProfile(userId: string) {
-  const [user, gallery, memories, additionalPhotos] = await Promise.all([
+  const [user, feedPosts, memories, additionalPhotos] = await Promise.all([
     userModel.getUser(userId),
-    profileModel.listProfileMemoryPhotos(userId),
+    postsModel.getProfilePosts(userId, PROFILE_GALLERY_LIMIT),
     profileModel.countProfileMemories(userId),
     profileModel.countAdditionalProfilePhotos(userId),
   ]);
   if (!user) return null;
+  const gallery = galleryFromPosts(feedPosts);
+  const galleryPostIds = new Set(gallery.map((photo) => photo.post_id));
   return {
     user,
     gallery,
+    feed_posts: feedPosts.filter((post) => galleryPostIds.has(post.id)),
     stats: { memories, photos: memories + additionalPhotos },
   };
 }

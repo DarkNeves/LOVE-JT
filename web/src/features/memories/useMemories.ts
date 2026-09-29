@@ -7,7 +7,7 @@ import { loadSessionData, readSessionData, writeSessionData } from '../../utils/
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 export function useMemories() {
-  const { posts, monthlyGoals } = useAppServices();
+  const { posts, profiles, monthlyGoals } = useAppServices();
   const { room, userId } = useSessionBootstrap();
   const cacheKey = `memories:${room?.room_id ?? ''}:${userId ?? ''}`;
   const monthlyGoalCacheKey = `memory-monthly-goals:${room?.room_id ?? ''}:${userId ?? ''}`;
@@ -65,7 +65,9 @@ export function useMemories() {
 
   const removePost = useCallback((postId: string) => {
     setItems((current) => {
-      if (!current.some((post) => post.id === postId)) return current;
+      const removed = current.find((post) => post.id === postId);
+      if (!removed) return current;
+      profiles.invalidate(removed.author_user_id);
       const next = current.filter((post) => post.id !== postId);
       writeSessionData(cacheKey, next);
       if (room?.room_id && userId) {
@@ -75,7 +77,7 @@ export function useMemories() {
       }
       return next;
     });
-  }, [cacheKey, room?.room_id, userId]);
+  }, [cacheKey, profiles, room?.room_id, userId]);
 
   useEffect(() => {
     void load();

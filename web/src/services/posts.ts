@@ -40,6 +40,14 @@ export interface ProfileFeedPage {
   anchor_found: boolean;
 }
 
+export interface ProfileFeedNavigationSeed {
+  authorUserId: string;
+  anchorPostId: string;
+  previewMediaId?: string;
+  previewSource?: string;
+  page: ProfileFeedPage;
+}
+
 interface ProfileFeedOptions {
   anchorPostId?: string;
   limit?: number;
@@ -50,8 +58,41 @@ function profileFeedCacheKey(roomId: string, authorUserId: string, options: Prof
   return [roomId, authorUserId, options.anchorPostId ?? '', options.offset ?? 0, options.limit ?? 12].join(':');
 }
 
+const PROFILE_FEED_CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface ProfileFeedCacheEntry {
+  page: ProfileFeedPage;
+  cachedAt: number;
+}
+
 export function createPostService(api: ApiClient) {
-  const profileFeedCache = new Map<string, ProfileFeedPage>();
+  const profileFeedCache = new Map<string, ProfileFeedCacheEntry>();
+  const profileFeedRequests = new Map<string, Promise<ProfileFeedPage>>();
+  let profileFeedCacheVersion = 0;
+
+  const invalidateProfileFeedCache = () => {
+    profileFeedCacheVersion += 1;
+    profileFeedCache.clear();
+  };
+
+  const updateCachedInteraction = (postId: string, interaction: CouplePostInteraction) => {
+    for (const [key, entry] of profileFeedCache) {
+      if (!entry.page.items.some((post) => post.id === postId)) continue;
+      profileFeedCache.set(key, {
+        ...entry,
+        page: {
+          ...entry.page,
+          items: entry.page.items.map((post) => post.id === postId ? {
+            ...post,
+            interactions: [
+              ...(post.interactions ?? []).filter((item) => item.user_id !== interaction.user_id),
+              interaction,
+            ],
+          } : post),
+        },
+      });
+    }
+  };
 
   return {
     async list(roomId: string, userId: string, limit = 40) {
@@ -61,15 +102,33 @@ export function createPostService(api: ApiClient) {
     },
 
     peekProfileFeed(roomId: string, authorUserId: string, options: ProfileFeedOptions = {}) {
-      return profileFeedCache.get(profileFeedCacheKey(roomId, authorUserId, options)) ?? null;
+      return profileFeedCache.get(profileFeedCacheKey(roomId, authorUserId, options))?.page ?? null;
+    },
+
+    isProfileFeedFresh(roomId: string, authorUserId: string, options: ProfileFeedOptions = {}) {
+      const cached = profileFeedCache.get(profileFeedCacheKey(roomId, authorUserId, options));
+      return Boolean(cached && Date.now() - cached.cachedAt < PROFILE_FEED_CACHE_TTL_MS);
+    },
+
+    seedProfileFeed(roomId: string, authorUserId: string, options: ProfileFeedOptions, page: ProfileFeedPage) {
+      profileFeedCache.set(profileFeedCacheKey(roomId, authorUserId, options), {
+        page,
+        cachedAt: Date.now(),
+      });
+    },
+
+    setCachedInteraction(postId: string, interaction: CouplePostInteraction) {
+      updateCachedInteraction(postId, interaction);
     },
 
     async listProfileFeed(roomId: string, authorUserId: string, options: ProfileFeedOptions = {}, force = false) {
       const key = profileFeedCacheKey(roomId, authorUserId, options);
       if (!force) {
         const cached = profileFeedCache.get(key);
-        if (cached) return cached;
+        if (cached && Date.now() - cached.cachedAt < PROFILE_FEED_CACHE_TTL_MS) return cached.page;
       }
+      const pending = profileFeedRequests.get(key);
+      if (pending) return pending;
       const query = new URLSearchParams({
         roomId,
         authorUserId,
@@ -77,13 +136,24 @@ export function createPostService(api: ApiClient) {
         offset: String(options.offset ?? 0)
       });
       if (options.anchorPostId) query.set('anchorPostId', options.anchorPostId);
-      const result = await api.get<ApiEnvelope<ProfileFeedPage>>(`/posts/profile-feed?${query}`);
-      profileFeedCache.set(key, result.data);
-      return result.data;
+      const requestVersion = profileFeedCacheVersion;
+      const request = api.get<ApiEnvelope<ProfileFeedPage>>(`/posts/profile-feed?${query}`)
+        .then((result) => {
+          if (requestVersion === profileFeedCacheVersion) {
+            profileFeedCache.set(key, { page: result.data, cachedAt: Date.now() });
+          }
+          return result.data;
+        })
+        .finally(() => {
+          if (profileFeedRequests.get(key) === request) profileFeedRequests.delete(key);
+        });
+      profileFeedRequests.set(key, request);
+      return request;
     },
 
     async create(input: CreatePostInput) {
       const result = await api.post<ApiEnvelope<CouplePost>>('/posts', input);
+      invalidateProfileFeedCache();
       return result.data;
     },
 
@@ -92,7 +162,7 @@ export function createPostService(api: ApiClient) {
         `/posts/${encodeURIComponent(postId)}/interactions`,
         { user_id: userId, liked, favorited }
       );
-      profileFeedCache.clear();
+      updateCachedInteraction(postId, result.data);
       return result.data;
     },
 
@@ -100,7 +170,7 @@ export function createPostService(api: ApiClient) {
       const result = await api.post<ApiEnvelope<CouplePostDeleteRequest>>(
         `/posts/${encodeURIComponent(postId)}/delete-requests`
       );
-      profileFeedCache.clear();
+      invalidateProfileFeedCache();
       return result.data;
     },
 
@@ -109,7 +179,7 @@ export function createPostService(api: ApiClient) {
         `/posts/delete-requests/${encodeURIComponent(requestId)}`,
         { decision }
       );
-      profileFeedCache.clear();
+      invalidateProfileFeedCache();
       return result.data;
     }
   };

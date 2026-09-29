@@ -41,6 +41,7 @@ export interface ProfileGalleryPhoto {
 export interface UserProfileBundle {
   user: AppUser;
   gallery: ProfileGalleryPhoto[];
+  feed_posts?: CouplePost[];
   stats: {
     memories: number;
     photos: number;

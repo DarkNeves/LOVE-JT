@@ -1,5 +1,5 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, type Location } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AppShell } from '../layouts/AppShell';
 import { AgendaPage } from '../features/agenda/AgendaPage';
@@ -15,7 +15,7 @@ import { MemoriesPage } from '../features/memories/MemoriesPage';
 import { MemoryComposerPage } from '../features/memories/MemoryComposerPage';
 import { MonthlyGoalPage } from '../features/monthlyGoals/MonthlyGoalPage';
 import { SharedNotePage } from '../features/notes/SharedNotePage';
-import { ProfilePage } from '../features/profile/ProfilePage';
+import { ProfilePage, type ProfileSettingsView } from '../features/profile/ProfilePage';
 import { ProfileFeedPage } from '../features/profile/ProfileFeedPage';
 import { UserProfilePage } from '../features/profile/UserProfilePage';
 import { NotFoundPage } from './NotFoundPage';
@@ -31,11 +31,78 @@ function isAuthPath(pathname: string) {
   );
 }
 
+type ProfileFeedOverlayState = {
+  backgroundLocation?: Location;
+  fromProfile?: boolean;
+};
+
+type SettingsSubpageView = Exclude<ProfileSettingsView, 'hub'>;
+
+type SettingsSubpageOverlayState = {
+  backgroundLocation?: Location;
+  fromSettingsHub?: boolean;
+};
+
+const SETTINGS_SUBPAGE_VIEWS: Readonly<Record<string, SettingsSubpageView>> = {
+  '/app/profile/settings/profile': 'profile',
+  '/app/profile/settings/account': 'account',
+  '/app/profile/settings/appearance': 'appearance',
+  '/app/profile/settings/profile-gallery': 'profile-gallery',
+  '/app/profile/settings/profile-card': 'profile-card',
+  '/app/profile/settings/application': 'application'
+};
+
+function profileFeedOverlayMode(location: Location) {
+  const state = location.state as ProfileFeedOverlayState | null;
+  const backgroundLocation = state?.fromProfile ? state.backgroundLocation : undefined;
+  if (location.pathname === '/app/profile/feed' && backgroundLocation?.pathname === '/app/profile') {
+    return { mode: 'self' as const, backgroundLocation };
+  }
+  if (location.pathname === '/app/profile/partner/feed' && backgroundLocation?.pathname === '/app/profile/partner') {
+    return { mode: 'partner' as const, backgroundLocation };
+  }
+  return null;
+}
+
+function settingsSubpageOverlayMode(location: Location) {
+  const state = location.state as SettingsSubpageOverlayState | null;
+  const backgroundLocation = state?.fromSettingsHub ? state.backgroundLocation : undefined;
+  const view = SETTINGS_SUBPAGE_VIEWS[location.pathname];
+  if (view && backgroundLocation?.pathname === '/app/profile/settings') {
+    return { view, backgroundLocation };
+  }
+  return null;
+}
+
+function SettingsSubpageOverlay({ view }: { view: SettingsSubpageView }) {
+  const layerRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    layerRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  return (
+    <div
+      ref={layerRef}
+      className="settings-subpage-route-layer"
+      role="main"
+      tabIndex={-1}
+    >
+      <ProfilePage view={view} />
+    </div>
+  );
+}
+
 export function AppRouter() {
   const location = useLocation();
   const { status, isInitialBootstrap } = useSessionBootstrap();
   const { status: authStatus } = useSupabaseAuth();
   const pathname = location.pathname;
+  const profileFeedOverlay = profileFeedOverlayMode(location);
+  const profileFeedOverlayActive = Boolean(profileFeedOverlay);
+  const settingsSubpageOverlay = settingsSubpageOverlayMode(location);
+  const settingsSubpageOverlayActive = Boolean(settingsSubpageOverlay);
+  const routeOverlay = profileFeedOverlay ?? settingsSubpageOverlay;
   const isBootstrapLoading = isInitialBootstrap
     && (authStatus === 'loading' || status === 'auth-loading' || status === 'loading');
   const [showWakeExperience, setShowWakeExperience] = useState(false);
@@ -57,6 +124,18 @@ export function AppRouter() {
     }, reducedMotion ? 0 : 260);
     return () => window.clearTimeout(exitDuration);
   }, [isBootstrapLoading, showWakeExperience]);
+
+  useLayoutEffect(() => {
+    if (!profileFeedOverlayActive) return;
+    document.documentElement.classList.add('has-profile-feed-overlay');
+    return () => document.documentElement.classList.remove('has-profile-feed-overlay');
+  }, [profileFeedOverlayActive]);
+
+  useLayoutEffect(() => {
+    if (!settingsSubpageOverlayActive) return;
+    document.documentElement.classList.add('has-settings-subpage-overlay');
+    return () => document.documentElement.classList.remove('has-settings-subpage-overlay');
+  }, [settingsSubpageOverlayActive]);
 
   const wakeOverlay = showWakeExperience ? <ServerWakeScreen isExiting={isWakeExiting} /> : null;
 
@@ -87,32 +166,46 @@ export function AppRouter() {
 
   return (
     <>
-      <Routes>
-        <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
-        <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
-        <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
-        <Route path="/reset-password" element={<PasswordRecoveryPage />} />
-        <Route path="/verify-email" element={<Navigate to="/signup" replace />} />
-        <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
-        <Route path="/onboarding/pair" element={<PairingPage />} />
+      <div
+        className={`app-route-surface${routeOverlay ? ' is-covered' : ''}`}
+        aria-hidden={routeOverlay ? true : undefined}
+        inert={routeOverlay ? true : undefined}
+      >
+        <Routes location={routeOverlay?.backgroundLocation ?? location}>
+          <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
+          <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
+          <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
+          <Route path="/reset-password" element={<PasswordRecoveryPage />} />
+          <Route path="/verify-email" element={<Navigate to="/signup" replace />} />
+          <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
+          <Route path="/onboarding/pair" element={<PairingPage />} />
 
-        <Route path="/app" element={<AppShell />}>
-          <Route path="home" element={<HomePage />} />
-          <Route path="memories" element={<MemoriesPage />} />
-          <Route path="memories/new" element={<MemoryComposerPage />} />
-          <Route path="create" element={<CreateTogetherPage />} />
-          <Route path="agenda" element={<AgendaPage />} />
-          <Route path="note" element={<SharedNotePage />} />
-          <Route path="monthly-goal" element={<MonthlyGoalPage />} />
-          <Route path="profile" element={<UserProfilePage mode="self" />} />
-          <Route path="profile/feed" element={<ProfileFeedPage mode="self" />} />
-          <Route path="profile/partner" element={<UserProfilePage mode="partner" />} />
-          <Route path="profile/partner/feed" element={<ProfileFeedPage mode="partner" />} />
-          <Route path="profile/settings" element={<ProfilePage />} />
-        </Route>
+          <Route path="/app" element={<AppShell />}>
+            <Route path="home" element={<HomePage />} />
+            <Route path="memories" element={<MemoriesPage />} />
+            <Route path="memories/new" element={<MemoryComposerPage />} />
+            <Route path="create" element={<CreateTogetherPage />} />
+            <Route path="agenda" element={<AgendaPage />} />
+            <Route path="note" element={<SharedNotePage />} />
+            <Route path="monthly-goal" element={<MonthlyGoalPage />} />
+            <Route path="profile" element={<UserProfilePage mode="self" />} />
+            <Route path="profile/feed" element={<ProfileFeedPage mode="self" />} />
+            <Route path="profile/partner" element={<UserProfilePage mode="partner" />} />
+            <Route path="profile/partner/feed" element={<ProfileFeedPage mode="partner" />} />
+            <Route path="profile/settings" element={<ProfilePage view="hub" />} />
+            <Route path="profile/settings/profile" element={<ProfilePage view="profile" />} />
+            <Route path="profile/settings/account" element={<ProfilePage view="account" />} />
+            <Route path="profile/settings/appearance" element={<ProfilePage view="appearance" />} />
+            <Route path="profile/settings/profile-gallery" element={<ProfilePage view="profile-gallery" />} />
+            <Route path="profile/settings/profile-card" element={<ProfilePage view="profile-card" />} />
+            <Route path="profile/settings/application" element={<ProfilePage view="application" />} />
+          </Route>
 
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </div>
+      {profileFeedOverlay ? <ProfileFeedPage mode={profileFeedOverlay.mode} overlay /> : null}
+      {settingsSubpageOverlay ? <SettingsSubpageOverlay view={settingsSubpageOverlay.view} /> : null}
       {wakeOverlay}
     </>
   );

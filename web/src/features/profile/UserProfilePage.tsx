@@ -14,22 +14,23 @@ import {
   type FormEvent,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState
 } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { Button } from '../../components/common/Button';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
-import { getCloudinaryImageUrl } from '../../services/posts';
+import { isImageReady, markImageReady, preloadImage } from '../../services/imageLoading';
+import { getCloudinaryImageUrl, type ProfileFeedNavigationSeed } from '../../services/posts';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
 import type { AppUser, ProfileGalleryPhoto, UserProfileBundle } from '../../types/domain';
 import { getRelationshipDetails } from '../../utils/date';
+import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { AvatarZoomSheet } from './AvatarZoomSheet';
 import { PartnerProfileSheet } from './PartnerProfileSheet';
@@ -47,12 +48,37 @@ interface PreparedCoverUpload {
   promise: Promise<ManagedUploadResult>;
 }
 
-const profileReturnScroll = new Map<ProfileMode, number>();
+const profileGallerySourceCache = new WeakMap<ProfileGalleryPhoto[], ReadonlyMap<string, string>>();
 
 function profileFeedMediaId(photo: ProfileGalleryPhoto) {
   return photo.id.startsWith('post-media:')
     ? photo.id.slice('post-media:'.length)
     : `${photo.post_id}:primary`;
+}
+
+function profileGalleryThumbnailSource(photo: ProfileGalleryPhoto) {
+  return getCloudinaryImageUrl(photo.media_url, 'thumbnail');
+}
+
+function profileGallerySources(gallery: ProfileGalleryPhoto[]) {
+  const cached = profileGallerySourceCache.get(gallery);
+  if (cached) return cached;
+  const sources = new Map(gallery.map((photo) => [photo.id, profileGalleryThumbnailSource(photo)]));
+  profileGallerySourceCache.set(gallery, sources);
+  return sources;
+}
+
+function profileFeedImageSource(photo: ProfileGalleryPhoto, profile: UserProfileBundle | null) {
+  const post = profile?.feed_posts?.find((item) => item.id === photo.post_id);
+  if (!post) return getCloudinaryImageUrl(photo.media_url, 'thumbnail');
+  if (!post.display_aspect_ratio) return getCloudinaryImageUrl(photo.media_url, 'feed');
+  const mediaItems = postMediaItems(post);
+  const mediaId = profileFeedMediaId(photo);
+  const mediaIndex = Math.max(0, mediaItems.findIndex((item) => item.id === mediaId));
+  const media = mediaItems[mediaIndex];
+  const layout = post.memory_layout ?? (mediaItems.length > 1 ? 'mosaic' : 'single');
+  const variant = memoryFeedImageVariant(layout, mediaItems.length, mediaIndex, media?.zoom ?? 1);
+  return getCloudinaryImageUrl(photo.media_url, variant);
 }
 
 function fileKey(file: File) {
@@ -91,7 +117,8 @@ function profileImage(user: AppUser, kind: ProfileImageKind) {
 
 export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   const navigate = useNavigate();
-  const { cloudinary, profiles, users } = useAppServices();
+  const location = useLocation();
+  const { cloudinary, posts, profiles, users } = useAppServices();
   const { profileGalleryLayout: ownProfileGalleryLayout } = useLoveTheme();
   const { userId, user, partner, room, setResolvedUser } = useSessionBootstrap();
   const targetUser = mode === 'self' ? user : partner;
@@ -112,7 +139,6 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   const [imageAction, setImageAction] = useState<ProfileImageKind | null>(null);
   const [partnerPreviewOpen, setPartnerPreviewOpen] = useState(false);
   const [avatarViewerOpen, setAvatarViewerOpen] = useState(false);
-  const returnScrollRef = useRef(profileReturnScroll.get(mode));
   const submitRef = useRef(false);
   const coverUploadRef = useRef<PreparedCoverUpload | null>(null);
   const coverUploadSequenceRef = useRef(0);
@@ -219,28 +245,8 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
     setPartnerPreviewOpen(false);
     setAvatarViewerOpen(false);
     setPageError(null);
-    if (targetUserId) {
-      const isReturningFromFeed = returnScrollRef.current !== undefined;
-      void loadProfile(!isReturningFromFeed);
-    }
+    if (targetUserId) void loadProfile(true);
   }, [loadProfile, profiles, resetPreparedCoverUpload, targetUser?.profile_bio, targetUser?.username, targetUserId]);
-
-  useLayoutEffect(() => {
-    if (isLoading || !profile) return;
-    const savedScroll = returnScrollRef.current;
-    if (savedScroll === undefined) return;
-    let secondFrame = 0;
-    const frame = window.requestAnimationFrame(() => {
-      secondFrame = window.requestAnimationFrame(() => {
-        window.scrollTo({ top: savedScroll, behavior: 'auto' });
-        profileReturnScroll.delete(mode);
-      });
-    });
-    return () => {
-      window.cancelAnimationFrame(frame);
-      if (secondFrame) window.cancelAnimationFrame(secondFrame);
-    };
-  }, [isLoading, mode, profile]);
 
   useEffect(() => () => {
     const current = coverUploadRef.current;
@@ -259,6 +265,11 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   const displayedAvatar = displayedUser ? profileImage(displayedUser, 'avatar') : null;
   const displayedAvatarThumbnail = displayedAvatar ? getCloudinaryImageUrl(displayedAvatar, 'thumbnail') : null;
   const gallery = profile?.gallery ?? [];
+  const gallerySources = profileGallerySources(gallery);
+  const galleryFeedSources = useMemo(
+    () => new Map(gallery.map((photo) => [photo.id, profileFeedImageSource(photo, profile)])),
+    [gallery, profile]
+  );
   const relationship = getRelationshipDetails(room?.relationship_start_date);
   const isOwnProfile = mode === 'self';
   const profileGalleryLayout = isOwnProfile
@@ -284,13 +295,53 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   };
 
   const openProfileFeed = (photo: ProfileGalleryPhoto) => {
-    profileReturnScroll.set(mode, window.scrollY);
+    const mediaId = profileFeedMediaId(photo);
+    const previewSource = gallerySources.get(photo.id) ?? profileGalleryThumbnailSource(photo);
+    const feedSource = galleryFeedSources.get(photo.id) ?? profileFeedImageSource(photo, profile);
+    if (feedSource !== previewSource) void preloadImage(feedSource, 'high');
     const query = new URLSearchParams({
       post: photo.post_id,
-      media: profileFeedMediaId(photo),
+      media: mediaId,
     });
+    const feedPosts = profile?.feed_posts ?? [];
+    const anchorIndex = feedPosts.findIndex((post) => post.id === photo.post_id);
+    const anchorPost = anchorIndex >= 0 ? feedPosts[anchorIndex] : null;
+    const initialItems = anchorIndex >= 0
+      ? feedPosts.slice(anchorIndex, anchorIndex + 10)
+      : [];
+    const feedTotal = profile?.stats.memories ?? feedPosts.length;
+    const cachedFeedPage = anchorPost ? {
+      items: initialItems,
+      offset: anchorIndex,
+      total: feedTotal,
+      has_previous: anchorIndex > 0,
+      has_next: anchorIndex + initialItems.length < feedTotal,
+      anchor_found: true,
+    } : null;
+    const feedSeed: ProfileFeedNavigationSeed | undefined = anchorPost && targetUserId ? {
+      authorUserId: targetUserId,
+      anchorPostId: photo.post_id,
+      previewMediaId: mediaId,
+      previewSource,
+      page: {
+        items: [anchorPost],
+        offset: anchorIndex,
+        total: feedTotal,
+        has_previous: anchorIndex > 0,
+        has_next: anchorIndex + 1 < feedTotal,
+        anchor_found: true,
+      },
+    } : undefined;
+    if (feedSeed && cachedFeedPage && room?.room_id) {
+      posts.seedProfileFeed(room.room_id, feedSeed.authorUserId, {
+        anchorPostId: feedSeed.anchorPostId,
+        limit: 10,
+        offset: 0,
+      }, cachedFeedPage);
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     navigate(`${mode === 'self' ? '/app/profile/feed' : '/app/profile/partner/feed'}?${query}`, {
-      state: { fromProfile: true },
+      state: { fromProfile: true, feedSeed, backgroundLocation: location },
     });
   };
 
@@ -449,11 +500,22 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
               </header>
               {gallery.length ? (
                 <div className={`user-profile-gallery__grid user-profile-gallery__grid--${profileGalleryLayout}`}>
-                  {gallery.map((photo, index) => (
-                    <button key={photo.id} type="button" onClick={() => openProfileFeed(photo)} aria-label={`Abrir memória da foto ${index + 1} de ${gallery.length}`}>
-                      <img src={getCloudinaryImageUrl(photo.media_url, 'thumbnail')} alt="" loading="lazy" decoding="async" />
-                    </button>
-                  ))}
+                  {gallery.map((photo, index) => {
+                    const gallerySource = gallerySources.get(photo.id) ?? getCloudinaryImageUrl(photo.media_url, 'thumbnail');
+                    const galleryImageReady = isImageReady(gallerySource);
+                    return (
+                      <button key={photo.id} type="button" onClick={() => openProfileFeed(photo)} aria-label={`Abrir memória da foto ${index + 1} de ${gallery.length}`}>
+                        <img
+                          src={gallerySource}
+                          alt=""
+                          loading={galleryImageReady ? 'eager' : 'lazy'}
+                          fetchPriority={galleryImageReady || index < (profileGalleryLayout === 'grid' ? 8 : 4) ? 'high' : 'auto'}
+                          decoding={galleryImageReady ? 'sync' : 'async'}
+                          onLoad={() => markImageReady(gallerySource)}
+                        />
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="user-profile-gallery__empty">

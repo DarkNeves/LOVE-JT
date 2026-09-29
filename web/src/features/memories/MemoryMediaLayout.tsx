@@ -18,9 +18,10 @@ import {
   type MemoryFeedImageVariant
 } from '../../utils/memoryDisplay';
 
-const MemoryMediaImage = memo(function MemoryMediaImage({ item, variant, alt, staticVisual, priority, onNaturalAspect }: {
+const MemoryMediaImage = memo(function MemoryMediaImage({ item, variant, previewSource, alt, staticVisual, priority, onNaturalAspect }: {
   item: MemoryMediaItem;
   variant: MemoryFeedImageVariant;
+  previewSource?: string;
   alt: string;
   staticVisual: boolean;
   priority: boolean;
@@ -33,6 +34,7 @@ const MemoryMediaImage = memo(function MemoryMediaImage({ item, variant, alt, st
     () => ({ source, status: 'loading' })
   );
   const status = loadState.source === source ? loadState.status : 'loading';
+  const hasDistinctPreview = Boolean(previewSource && previewSource !== source);
   const confirmRenderable = useCallback((image: HTMLImageElement | null) => {
     if (!image || !isImageElementRenderable(image, source)) return false;
     markImageReady(source);
@@ -48,7 +50,21 @@ const MemoryMediaImage = memo(function MemoryMediaImage({ item, variant, alt, st
 
   return (
     <>
-      {status === 'loading' ? <span className="memory-media__skeleton skeleton-panel" aria-hidden="true" /> : null}
+      {hasDistinctPreview && status !== 'ready' ? (
+        <img
+          className="memory-media__cached-preview is-ready"
+          src={previewSource}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          style={{
+            objectPosition: `${item.x}% ${item.y}%`,
+            transform: `scale(${item.zoom})`,
+            transformOrigin: `${item.x}% ${item.y}%`
+          }}
+        />
+      ) : null}
+      {status === 'loading' && !hasDistinctPreview ? <span className="memory-media__skeleton skeleton-panel" aria-hidden="true" /> : null}
       {status !== 'error' ? (
         <img
           ref={imageRef}
@@ -89,6 +105,7 @@ export function MemoryMediaLayout({
   aspectRatio,
   alt,
   selectedId,
+  selectedPreviewSource,
   staticVisual = false,
   priority = false,
   mediaHeightPercent = 100,
@@ -100,6 +117,7 @@ export function MemoryMediaLayout({
   aspectRatio: MemoryAspectRatio;
   alt: string;
   selectedId?: string;
+  selectedPreviewSource?: string;
   staticVisual?: boolean;
   priority?: boolean;
   mediaHeightPercent?: number;
@@ -125,7 +143,8 @@ export function MemoryMediaLayout({
           : ` memory-media__secondary--${secondarySlot++}`;
         const className = `${selectedId === item.id ? 'is-selected' : ''}${isFeatured ? ' is-featured' : ''}${slotClassName}`.trim();
         const variant = memoryFeedImageVariant(layout, items.length, index, item.zoom);
-        const content = <MemoryMediaImage item={item} variant={variant} alt={`${alt}${items.length > 1 ? ` — foto ${index + 1}` : ''}`} staticVisual={staticVisual} priority={priority && index === 0} onNaturalAspect={onNaturalAspect ? (aspectRatio) => onNaturalAspect(aspectRatio, index) : undefined} />;
+        const isSelected = selectedId === item.id;
+        const content = <MemoryMediaImage item={item} variant={variant} previewSource={isSelected ? selectedPreviewSource : undefined} alt={`${alt}${items.length > 1 ? ` — foto ${index + 1}` : ''}`} staticVisual={staticVisual} priority={priority && (selectedId ? isSelected : index === 0)} onNaturalAspect={onNaturalAspect ? (aspectRatio) => onNaturalAspect(aspectRatio, index) : undefined} />;
         return onSelect ? (
           <button
             key={item.id}

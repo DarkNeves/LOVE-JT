@@ -27,6 +27,7 @@ export interface MemoryCardVisualProps {
   priority?: boolean;
   moreExpanded?: boolean;
   selectedMediaId?: string;
+  selectedMediaPreviewSource?: string;
   showShareAction?: boolean;
   showMoreAction?: boolean;
   onOpen?: (photoIndex: number) => void;
@@ -53,6 +54,7 @@ export function MemoryCardVisual({
   priority = false,
   moreExpanded = false,
   selectedMediaId,
+  selectedMediaPreviewSource,
   showShareAction = true,
   showMoreAction = true,
   onOpen,
@@ -70,6 +72,7 @@ export function MemoryCardVisual({
   const legacyStatus = legacyLoadState.source === legacySource ? legacyLoadState.status : 'loading';
   const imageFailed = legacyStatus === 'error';
   const imageReady = legacyStatus === 'ready';
+  const hasLegacyPreview = Boolean(selectedMediaPreviewSource && selectedMediaPreviewSource !== legacySource);
   const [legacyImageAspect, setLegacyImageAspect] = useState(4 / 3);
   const confirmLegacyImage = useCallback((image: HTMLImageElement | null) => {
     if (!image || !isImageElementRenderable(image, legacySource)) return false;
@@ -114,7 +117,10 @@ export function MemoryCardVisual({
 
   const legacyMediaContent = !imageFailed ? (
     <>
-      {!imageReady ? <span className="memory-card__photo-skeleton skeleton-panel" aria-hidden="true" /> : null}
+      {hasLegacyPreview && !imageReady ? (
+        <img className="memory-card__cached-preview is-ready" src={selectedMediaPreviewSource} alt="" aria-hidden="true" draggable={false} />
+      ) : null}
+      {!imageReady && !hasLegacyPreview ? <span className="memory-card__photo-skeleton skeleton-panel" aria-hidden="true" /> : null}
       <img
         ref={legacyImageRef}
         className={imageReady ? 'is-ready' : ''}
@@ -140,6 +146,8 @@ export function MemoryCardVisual({
         }}
       />
     </>
+  ) : hasLegacyPreview ? (
+    <img className="memory-card__cached-preview is-ready" src={selectedMediaPreviewSource} alt={post.caption} draggable={false} />
   ) : <span className="memory-card__photo-error"><ImageOff size={28} /> Foto indisponível</span>;
 
   return (
@@ -162,6 +170,7 @@ export function MemoryCardVisual({
             aspectRatio={post.display_aspect_ratio}
             alt={post.caption}
             selectedId={selectedMediaId}
+            selectedPreviewSource={selectedMediaPreviewSource}
             staticVisual={staticVisual}
             priority={priority}
             mediaHeightPercent={mediaHeightPercent}

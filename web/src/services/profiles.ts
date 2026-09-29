@@ -1,4 +1,4 @@
-import type { AppUser, UserProfileBundle } from '../types/domain';
+import type { AppUser, CouplePostInteraction, UserProfileBundle } from '../types/domain';
 import type { ApiClient, ApiEnvelope } from './http';
 
 export function createProfileService(api: ApiClient) {
@@ -36,6 +36,22 @@ export function createProfileService(api: ApiClient) {
       );
       cache.delete(userId);
       return result.data;
+    },
+
+    updatePostInteraction(postId: string, interaction: CouplePostInteraction) {
+      for (const [userId, profile] of cache) {
+        if (!profile.feed_posts?.some((post) => post.id === postId)) continue;
+        cache.set(userId, {
+          ...profile,
+          feed_posts: profile.feed_posts.map((post) => post.id === postId ? {
+            ...post,
+            interactions: [
+              ...(post.interactions ?? []).filter((item) => item.user_id !== interaction.user_id),
+              interaction,
+            ],
+          } : post),
+        });
+      }
     },
 
     invalidate(userId: string) {
