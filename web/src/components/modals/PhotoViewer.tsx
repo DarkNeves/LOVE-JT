@@ -105,14 +105,15 @@ interface ViewerImageProps {
   onReady?: (image: HTMLImageElement, finalSource: boolean) => void;
 }
 
-// Safari/WebKit on iOS bypasses the layered preload/crossfade pipeline so the
-// browser keeps one ordinary image mounted and visible for the whole slide.
+// Keep iOS outside the preload/crossfade pipeline: visibility and src belong
+// to the browser. onLoad only measures the image for zoom, never reveals it.
 const IOSViewerImage = memo(function IOSViewerImage({
   source,
   alt,
   imageRef,
   imageFrameRef,
-  priority = false
+  priority = false,
+  onReady
 }: ViewerImageProps) {
   return (
     <div ref={imageFrameRef} className="photo-viewer__image-frame is-ready">
@@ -123,6 +124,7 @@ const IOSViewerImage = memo(function IOSViewerImage({
         alt={alt}
         draggable={false}
         loading={priority ? 'eager' : 'lazy'}
+        onLoad={onReady ? (event) => onReady(event.currentTarget, true) : undefined}
       />
     </div>
   );
@@ -1242,7 +1244,7 @@ export function PhotoViewer({
 
   const handleCurrentImageReady = useCallback((_image: HTMLImageElement, finalSource: boolean) => {
     measureBounds();
-    if (!isOpen || !finalSource) return;
+    if (iosWebKit || !isOpen || !finalSource) return;
     const sessionIsCurrent = () => activePreloadSessionRef.current === preloadSession;
     const preloadPrevious = () => {
       if (!previousSource) return;
@@ -1257,7 +1259,7 @@ export function PhotoViewer({
         preloadPrevious();
       });
     } else preloadPrevious();
-  }, [isOpen, measureBounds, nextSource, preloadOwner, preloadSession, previousSource]);
+  }, [iosWebKit, isOpen, measureBounds, nextSource, preloadOwner, preloadSession, previousSource]);
   const mediaClassName = (slideContext?: string | null, slideCaption?: string | null) => `photo-viewer__media${slideContext ? ' has-context' : ''}${slideCaption ? ' has-caption' : ''}`;
   const renderContext = (slideContext?: string | null) => slideContext ? (
     <div className="photo-viewer__context-anchor">
