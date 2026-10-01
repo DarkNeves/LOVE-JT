@@ -97,6 +97,44 @@ function viewerImageLayerToken(layer: ViewerImageLayer) {
   return `${layer.generation}:${layer.id}`;
 }
 
+interface ViewerImageProps {
+  imageIdentity: string;
+  source: string;
+  fallbackSource?: string | null;
+  alt: string;
+  imageRef?: RefObject<HTMLImageElement | null>;
+  imageFrameRef?: RefObject<HTMLDivElement | null>;
+  priority?: boolean;
+  loadSource?: boolean;
+  preloadOwner: symbol;
+  onReady?: (image: HTMLImageElement, finalSource: boolean) => void;
+}
+
+// Keep iOS outside the preload/crossfade pipeline: visibility and src belong
+// to the browser. onLoad only measures the image for zoom, never reveals it.
+const IOSViewerImage = memo(function IOSViewerImage({
+  source,
+  alt,
+  imageRef,
+  imageFrameRef,
+  priority = false,
+  onReady
+}: ViewerImageProps) {
+  return (
+    <div ref={imageFrameRef} className="photo-viewer__image-frame is-ready">
+      <img
+        ref={imageRef}
+        className="photo-viewer__image photo-viewer__image--visible"
+        src={source}
+        alt={alt}
+        draggable={false}
+        loading={priority ? 'eager' : 'lazy'}
+        onLoad={onReady ? (event) => onReady(event.currentTarget, true) : undefined}
+      />
+    </div>
+  );
+});
+
 const ViewerImage = memo(function ViewerImage({
   imageIdentity,
   source,
@@ -108,18 +146,7 @@ const ViewerImage = memo(function ViewerImage({
   loadSource = true,
   preloadOwner,
   onReady
-}: {
-  imageIdentity: string;
-  source: string;
-  fallbackSource?: string | null;
-  alt: string;
-  imageRef?: RefObject<HTMLImageElement | null>;
-  imageFrameRef?: RefObject<HTMLDivElement | null>;
-  priority?: boolean;
-  loadSource?: boolean;
-  preloadOwner: symbol;
-  onReady?: (image: HTMLImageElement, finalSource: boolean) => void;
-}) {
+}: ViewerImageProps) {
   const iosWebKit = useMemo(isIOSWebKit, []);
   const requestRef = useRef<ViewerImageRequest>({
     identity: imageIdentity,
@@ -599,6 +626,7 @@ export function PhotoViewer({
 }: PhotoViewerProps) {
   const [, refreshNeighborReadiness] = useState(0);
   const iosWebKit = useMemo(isIOSWebKit, []);
+  const ViewerImageRenderer = iosWebKit ? IOSViewerImage : ViewerImage;
   const preloadSession = useMemo(() => Symbol('photo-viewer-preload'), [
     imageKey,
     imageUrl,
@@ -761,11 +789,15 @@ export function PhotoViewer({
   }, []);
 
   useLayoutEffect(() => {
+    if (iosWebKit) {
+      activePreloadSessionRef.current = null;
+      return;
+    }
     activePreloadSessionRef.current = preloadSession;
     return () => {
       if (activePreloadSessionRef.current === preloadSession) activePreloadSessionRef.current = null;
     };
-  }, [preloadSession]);
+  }, [iosWebKit, preloadSession]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -1120,13 +1152,16 @@ export function PhotoViewer({
   const visibleNextContext = nextContextLabel === undefined ? contextLabel : nextContextLabel;
   const currentSource = useOriginalSource ? imageUrl : getCloudinaryImageUrl(imageUrl, 'viewer');
   const currentFallbackSource = useMemo(() => {
-    if (useOriginalSource) return null;
+    if (useOriginalSource || iosWebKit) return null;
     return viewerFallbackSource(imageUrl, currentSource);
-  }, [currentSource, imageKey, imageUrl, useOriginalSource]);
+  }, [currentSource, imageKey, imageUrl, iosWebKit, useOriginalSource]);
   const readyBackdropFallback = currentFallbackSource && isImageReady(currentFallbackSource)
     ? currentFallbackSource
     : null;
-  const backdropCandidate = readyBackdropFallback ?? (isImageReady(currentSource) ? currentSource : null);
+  const iosBackdropSource = useOriginalSource ? currentSource : getCloudinaryImageUrl(imageUrl, 'feed');
+  const backdropCandidate = iosWebKit
+    ? iosBackdropSource
+    : readyBackdropFallback ?? (isImageReady(currentSource) ? currentSource : null);
   const [backdropSource, setBackdropSource] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (!isOpen) {
@@ -1140,14 +1175,14 @@ export function PhotoViewer({
   }, [backdropCandidate, isOpen]);
   const previousSource = previousImageUrl ? getCloudinaryImageUrl(previousImageUrl, 'viewer') : null;
   const nextSource = nextImageUrl ? getCloudinaryImageUrl(nextImageUrl, 'viewer') : null;
-  const previousFallbackSource = previousImageUrl
+  const previousFallbackSource = !iosWebKit && previousImageUrl
     ? viewerFallbackSource(previousImageUrl, previousSource ?? previousImageUrl)
     : null;
-  const nextFallbackSource = nextImageUrl
+  const nextFallbackSource = !iosWebKit && nextImageUrl
     ? viewerFallbackSource(nextImageUrl, nextSource ?? nextImageUrl)
     : null;
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen || iosWebKit) return undefined;
     return retainImageSources([
       currentSource,
       currentFallbackSource,
@@ -1159,6 +1194,7 @@ export function PhotoViewer({
   }, [
     currentFallbackSource,
     currentSource,
+    iosWebKit,
     isOpen,
     nextFallbackSource,
     nextSource,
@@ -1166,6 +1202,7 @@ export function PhotoViewer({
     previousSource
   ]);
   useEffect(() => {
+    if (iosWebKit) return;
     const activeSources = new Set<string>();
     if (isOpen) {
       [
@@ -1186,6 +1223,7 @@ export function PhotoViewer({
   }, [
     currentFallbackSource,
     currentSource,
+    iosWebKit,
     isOpen,
     nextFallbackSource,
     nextSource,
@@ -1195,6 +1233,7 @@ export function PhotoViewer({
   ]);
 
   useEffect(() => {
+    if (iosWebKit) return;
     viewerPreloadOwnerMountedRef.current = true;
     return () => {
       viewerPreloadOwnerMountedRef.current = false;
@@ -1206,11 +1245,11 @@ export function PhotoViewer({
         viewerPreloadSourcesRef.current.clear();
       });
     };
-  }, [preloadOwner]);
+  }, [iosWebKit, preloadOwner]);
 
   const handleCurrentImageReady = useCallback((_image: HTMLImageElement, finalSource: boolean) => {
     measureBounds();
-    if (!isOpen || !finalSource) return;
+    if (iosWebKit || !isOpen || !finalSource) return;
     const sessionIsCurrent = () => activePreloadSessionRef.current === preloadSession;
     const preloadPrevious = () => {
       if (!previousSource) return;
@@ -1225,7 +1264,7 @@ export function PhotoViewer({
         preloadPrevious();
       });
     } else preloadPrevious();
-  }, [isOpen, measureBounds, nextSource, preloadOwner, preloadSession, previousSource]);
+  }, [iosWebKit, isOpen, measureBounds, nextSource, preloadOwner, preloadSession, previousSource]);
   const mediaClassName = (slideContext?: string | null, slideCaption?: string | null) => `photo-viewer__media${slideContext ? ' has-context' : ''}${slideCaption ? ' has-caption' : ''}`;
   const renderContext = (slideContext?: string | null) => slideContext ? (
     <div className="photo-viewer__context-anchor">
@@ -1278,7 +1317,7 @@ export function PhotoViewer({
                     <div className={mediaClassName(visiblePreviousContext, visiblePreviousCaption)}>
                       {renderContext(visiblePreviousContext)}
                       <PhotoBlock>
-                        <ViewerImage imageIdentity={previousImageKey ?? previousImageUrl} source={previousSource} fallbackSource={previousFallbackSource} alt="" loadSource={isImageReady(previousSource)} preloadOwner={preloadOwner} />
+                        <ViewerImageRenderer imageIdentity={previousImageKey ?? previousImageUrl} source={previousSource} fallbackSource={previousFallbackSource} alt="" loadSource={iosWebKit || isImageReady(previousSource)} preloadOwner={preloadOwner} />
                         {renderCaption(visiblePreviousCaption)}
                       </PhotoBlock>
                     </div>
@@ -1288,7 +1327,7 @@ export function PhotoViewer({
                   <div className={mediaClassName(contextLabel, visibleCaption)}>
                     {renderContext(contextLabel)}
                     <PhotoBlock>
-                      <ViewerImage imageIdentity={imageKey || imageUrl} source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} imageFrameRef={imageFrameRef} priority preloadOwner={preloadOwner} onReady={handleCurrentImageReady} />
+                      <ViewerImageRenderer imageIdentity={imageKey || imageUrl} source={currentSource} fallbackSource={currentFallbackSource} alt={alt} imageRef={imageRef} imageFrameRef={imageFrameRef} priority preloadOwner={preloadOwner} onReady={handleCurrentImageReady} />
                       {renderCaption(visibleCaption)}
                     </PhotoBlock>
                   </div>
@@ -1298,7 +1337,7 @@ export function PhotoViewer({
                     <div className={mediaClassName(visibleNextContext, visibleNextCaption)}>
                       {renderContext(visibleNextContext)}
                       <PhotoBlock>
-                        <ViewerImage imageIdentity={nextImageKey ?? nextImageUrl} source={nextSource} fallbackSource={nextFallbackSource} alt="" loadSource={isImageReady(nextSource)} preloadOwner={preloadOwner} />
+                        <ViewerImageRenderer imageIdentity={nextImageKey ?? nextImageUrl} source={nextSource} fallbackSource={nextFallbackSource} alt="" loadSource={iosWebKit || isImageReady(nextSource)} preloadOwner={preloadOwner} />
                         {renderCaption(visibleNextCaption)}
                       </PhotoBlock>
                     </div>
