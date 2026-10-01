@@ -16,7 +16,7 @@ import {
   UserRound,
   UsersRound
 } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useState } from 'react';
 
 import { Avatar } from '../../components/common/Avatar';
 import { Button } from '../../components/common/Button';
@@ -25,13 +25,14 @@ import { LoveDatePicker } from '../../components/common/LoveDatePicker';
 import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTransition } from '../../components/motion/LoveMotion';
+import { APP_VERSION } from '../../config/appVersion';
 import { useAppServices } from '../../services/AppServicesProvider';
-import { updatePwaAndReload } from '../../services/pwaUpdate';
 import type { ProfileCardStyle, UpdateProfileInput } from '../../types/domain';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
 import { formatDateOnly, formatDateOnlyNumeric, localDateInputValue, parseDateOnly } from '../../utils/date';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { usePwaInstall } from '../pwa/PwaInstallProvider';
+import { usePwaUpdate } from '../pwa/PwaUpdateProvider';
 import { useSupabaseAuth } from '../auth/SupabaseAuthProvider';
 import { PartnerProfileSheet, profileAge } from './PartnerProfileSheet';
 
@@ -85,6 +86,7 @@ export function ProfilePage() {
     presets
   } = useLoveTheme();
   const { canInstall, showIosInstructions, install } = usePwaInstall();
+  const { checkForUpdate, isCheckingUpdate } = usePwaUpdate();
 
   const [name, setName] = useState(user?.username ?? '');
   const [birthdate, setBirthdate] = useState(() => birthdateDisplay(user?.birthdate));
@@ -94,8 +96,6 @@ export function ProfilePage() {
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingRelationship, setIsSavingRelationship] = useState(false);
   const [isSavingProfileCard, setIsSavingProfileCard] = useState(false);
-  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
-  const checkingUpdateRef = useRef(false);
   const [isPreparingLeave, setIsPreparingLeave] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -211,13 +211,6 @@ export function ProfilePage() {
     }
   };
 
-  const checkForAppUpdate = async () => {
-    if (checkingUpdateRef.current) return;
-    checkingUpdateRef.current = true;
-    setIsCheckingUpdate(true);
-    await updatePwaAndReload();
-  };
-
   const leaveSpace = async () => {
     if (!userId || !room?.room_id) return;
     setIsLeaving(true);
@@ -305,7 +298,7 @@ export function ProfilePage() {
           description="Suas informações, a história do casal e o jeito que o Love JT aparece para você."
           action={
             <div className="profile-update-control">
-              <button className="profile-update-button" type="button" onClick={() => void checkForAppUpdate()} disabled={isCheckingUpdate} aria-label="Buscar atualização do aplicativo">F5</button>
+              <button className="profile-update-button" type="button" onClick={() => void checkForUpdate()} disabled={isCheckingUpdate} aria-label="Buscar atualização do aplicativo">F5</button>
               {isCheckingUpdate ? <span role="status">Buscando atualização…</span> : null}
             </div>
           }
@@ -631,6 +624,10 @@ export function ProfilePage() {
             </Button>
           </div>
         </section>
+
+        <footer className="profile-app-version">
+          Love JT <span aria-hidden="true">•</span> Versão {APP_VERSION}
+        </footer>
 
         <Modal
           isOpen={leaveOpen}

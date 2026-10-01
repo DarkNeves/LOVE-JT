@@ -1,6 +1,5 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 
 import { App } from './App';
 import { ConfigurationScreen } from './components/common/ConfigurationScreen';
@@ -37,14 +36,7 @@ const clearDevelopmentPwa = async () => {
   }
 };
 
-if (import.meta.env.PROD) {
-  registerSW({
-    immediate: true,
-    onRegisterError(error) {
-      console.warn('Love JT service worker registration failed.', error);
-    }
-  });
-} else if (import.meta.env.DEV) {
+if (import.meta.env.DEV) {
   void clearDevelopmentPwa();
 }
 

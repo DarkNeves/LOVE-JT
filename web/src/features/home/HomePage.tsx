@@ -1,6 +1,6 @@
 import { CalendarDays, Camera, Clapperboard, Coffee, Heart, Images, MapPin, NotebookPen, Pizza, Plane, Plus, RefreshCw, Sparkles, Star, Target, Trophy, Utensils, Waves } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
-import { type CSSProperties, type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
@@ -10,7 +10,9 @@ import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { decodeImageElement, isIOSWebKitImageEnvironment, markImageReady, preloadImage } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
+import { formatEventDate } from '../../utils/date';
 import { memoryFeedImageVariant, memoryFramingStyle, postMediaItems } from '../../utils/memoryDisplay';
+import { deriveBoundedAgendaListOccurrences } from '../agenda/agendaOccurrenceSelectors';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { HomeAgendaSmartCards } from './HomeAgendaSmartCards';
 import { HomeSection } from './HomeSection';
@@ -47,12 +49,39 @@ function notePreviewStyle(backgroundColor?: string | null, textColor?: 'white' |
   } as CSSProperties;
 }
 
+function useAgendaReferenceTime() {
+  const [referenceTime, setReferenceTime] = useState(() => new Date());
+
+  useEffect(() => {
+    let timer = 0;
+    const schedule = () => {
+      const delay = 60_000 - (Date.now() % 60_000) + 50;
+      timer = window.setTimeout(() => {
+        setReferenceTime(new Date());
+        schedule();
+      }, delay);
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') setReferenceTime(new Date());
+    };
+    schedule();
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, []);
+
+  return referenceTime;
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const reduceMotion = useReducedMotion();
   const { user, partner, room } = useSessionBootstrap();
   const data = useHomeData();
+  const agendaReferenceTime = useAgendaReferenceTime();
   const iosWebKit = isIOSWebKitImageEnvironment();
   const [isOpeningMonthlyGoal, setIsOpeningMonthlyGoal] = useState(false);
   const monthlyGoalNavigationTimerRef = useRef(0);
@@ -84,6 +113,14 @@ export function HomePage() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [location.search, data.noteStatus]);
+
+  const agendaPreviewEvents = useMemo(() => {
+    const rangeEnd = new Date(data.eventsWindowEnd);
+    if (Number.isNaN(rangeEnd.getTime())) return [];
+    return deriveBoundedAgendaListOccurrences(data.events, agendaReferenceTime, rangeEnd)
+      .filter((event) => event.status !== 'cancelled' && event.status !== 'completed')
+      .slice(0, 3);
+  }, [agendaReferenceTime, data.events, data.eventsWindowEnd]);
 
   const sections = {
     memories: (
@@ -147,14 +184,26 @@ export function HomePage() {
       >
         {data.eventsStatus === 'loading' ? (
           <ContentSkeleton variant="home-agenda" label="Carregando planos…" />
-        ) : data.eventsStatus === 'ready' ? (
-          <HomeAgendaSmartCards
-            events={data.events}
-            eventsWindowEnd={data.eventsWindowEnd}
-          />
+        ) : agendaPreviewEvents.length > 0 ? (
+          <div className="event-preview-list">
+            {agendaPreviewEvents.map((event) => {
+              const formatted = formatEventDate(event.start_time, event.start_timezone);
+              return (
+                <Link key={event.occurrence_id} to="/app/agenda" className="event-preview">
+                  <span><CalendarDays size={15} /></span>
+                  <span>
+                    <strong>{event.title}</strong>
+                    <small>{formatted.dateLabel} · {formatted.timeLabel}</small>
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
         ) : data.eventsStatus === 'error' ? (
           <ErrorState compact title="Agenda indisponível" message="Não foi possível carregar a agenda agora." />
-        ) : null}
+        ) : (
+          <EmptyState compact icon={CalendarDays} title="Sua agenda está livre" description="Datas e planos a dois aparecerão aqui." />
+        )}
       </HomeSection>
     ),
     note: (
@@ -261,6 +310,18 @@ export function HomePage() {
           partner={partner}
           relationshipStartDate={room?.relationship_start_date}
         />
+
+        <HomeSection
+          id="home-smart-summary"
+          title="Resumo inteligente"
+          icon={Sparkles}
+          naturalHeight
+        >
+          <HomeAgendaSmartCards
+            events={data.events}
+            eventsWindowEnd={data.eventsWindowEnd}
+          />
+        </HomeSection>
 
         <div className="home-grid">
           {data.sectionOrder.map((section) => sections[section])}

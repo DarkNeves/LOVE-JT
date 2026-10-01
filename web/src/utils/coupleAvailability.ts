@@ -37,9 +37,15 @@ export interface CoupleAvailabilityRange {
   timezone: string;
 }
 
+export interface OpaqueAvailabilityBusyInterval {
+  start: string;
+  end: string;
+}
+
 export type CoupleAvailabilityDataset =
   | { kind: 'source-events'; events: readonly CalendarEvent[] }
-  | { kind: 'occurrences'; occurrences: readonly CalendarEventOccurrence[] };
+  | { kind: 'occurrences'; occurrences: readonly CalendarEventOccurrence[] }
+  | { kind: 'opaque-busy-intervals'; intervals: readonly OpaqueAvailabilityBusyInterval[] };
 
 export interface CoupleAvailabilityRequest {
   dataset: CoupleAvailabilityDataset;
@@ -364,6 +370,7 @@ function occurrenceDataset(
   rangeStart: number,
   rangeEnd: number
 ) {
+  if (dataset.kind === 'opaque-busy-intervals') return [];
   if (dataset.kind === 'occurrences') return [...dataset.occurrences];
   const relevantEvents = dataset.events.filter(
     (event) => blockingMembers(event, memberUserIds).length > 0
@@ -386,6 +393,25 @@ function occurrenceDataset(
     bounds.end,
     { maxOccurrences, maxOccurrencesPerEvent }
   );
+}
+
+function opaqueBusyTimelines(
+  intervals: readonly OpaqueAvailabilityBusyInterval[],
+  memberUserIds: readonly string[],
+  rangeStart: number,
+  rangeEnd: number
+) {
+  const combined = normalizeNumericBusyIntervals(intervals.map((interval) => ({
+    start: Math.max(new Date(interval.start).getTime(), rangeStart),
+    end: Math.min(new Date(interval.end).getTime(), rangeEnd),
+    blockedUserIds: new Set<string>(),
+    sourceEventIds: new Set<string>(),
+    occurrenceIds: new Set<string>()
+  })));
+  return {
+    normalizedByMember: memberUserIds.map((userId) => ({ userId, intervals: [] })),
+    combined
+  };
 }
 
 function busyIntervalForOccurrence(
@@ -547,18 +573,14 @@ export function calculateCoupleAvailability(
   );
   if (!usefulDayRanges) return emptyResult(request, config, memberUserIds);
 
-  const occurrences = occurrenceDataset(
-    request.dataset,
-    memberUserIds,
-    rangeStart,
-    rangeEnd
-  );
-  const { normalizedByMember, combined } = buildBusyTimelines(
-    occurrences,
-    memberUserIds,
-    rangeStart,
-    rangeEnd
-  );
+  const { normalizedByMember, combined } = request.dataset.kind === 'opaque-busy-intervals'
+    ? opaqueBusyTimelines(request.dataset.intervals, memberUserIds, rangeStart, rangeEnd)
+    : buildBusyTimelines(
+        occurrenceDataset(request.dataset, memberUserIds, rangeStart, rangeEnd),
+        memberUserIds,
+        rangeStart,
+        rangeEnd
+      );
   const rawNumericWindows = deriveFreeWindows(usefulDayRanges, combined);
   const minimumDuration = config.minimumUsefulDurationMinutes * MINUTE_MS;
   const usefulNumericWindows = rawNumericWindows.filter(

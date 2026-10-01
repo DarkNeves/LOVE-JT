@@ -334,6 +334,19 @@
   transform: translateX(-50%);
 }
 
+.pwa-update-notice { position: fixed; z-index: 1300; bottom: calc(92px + env(safe-area-inset-bottom)); left: 50%; display: grid; width: min(calc(100% - 28px), 430px); grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px 11px; padding: 13px; color: var(--text); background: color-mix(in srgb, var(--surface-strong) 94%, transparent); border: 1px solid color-mix(in srgb, var(--color-primary) 22%, var(--border-soft)); border-radius: 19px; box-shadow: var(--shadow-modal); backdrop-filter: blur(18px) saturate(1.15); -webkit-backdrop-filter: blur(18px) saturate(1.15); transform: translateX(-50%); animation: pwa-update-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pwa-update-notice__icon { display: grid; width: 38px; height: 38px; color: var(--control-foreground); background: var(--color-primary-soft); border: 1px solid color-mix(in srgb, var(--color-primary) 16%, transparent); border-radius: 13px; place-items: center; }
+.pwa-update-notice__icon svg { width: 18px; }
+.pwa-update-notice__copy { display: grid; min-width: 0; gap: 2px; }
+.pwa-update-notice__copy strong { overflow: hidden; color: var(--text-strong); font-size: 0.74rem; letter-spacing: -0.02em; text-overflow: ellipsis; white-space: nowrap; }
+.pwa-update-notice__copy span { color: var(--text-muted); font-size: 0.6rem; }
+.pwa-update-notice__actions { display: flex; grid-column: 1 / -1; justify-content: flex-end; gap: 7px; }
+.pwa-update-notice__actions button { min-height: 37px; padding: 6px 11px; border-radius: 11px; cursor: pointer; font-size: 0.62rem; font-weight: 700; }
+.pwa-update-notice__actions button:disabled { cursor: wait; opacity: 0.68; }
+.pwa-update-notice__later { color: var(--text-muted); background: var(--surface-muted); border: 1px solid var(--border-soft); }
+.pwa-update-notice__apply { color: var(--color-on-primary); background: var(--color-primary); border: 1px solid var(--color-primary-border); box-shadow: 0 5px 13px color-mix(in srgb, var(--color-primary) 18%, transparent); }
+@keyframes pwa-update-enter { from { opacity: 0; transform: translate3d(-50%, 8px, 0) scale(0.985); } }
+
 .form-stack { display: grid; gap: 17px; }
 .form-stack--compact { gap: 12px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
@@ -874,6 +887,7 @@ html.has-android-elastic-pull body { overscroll-behavior-y: none; }
 @keyframes memory-paper-plane { 0%, 18%, 100% { opacity: 0; transform: translate3d(-8px, 8px, 0) rotate(-13deg); } 38%, 68% { opacity: 0.5; } 78% { opacity: 0; transform: translate3d(34px, -28px, 0) rotate(-7deg); } }
 
 @media (prefers-reduced-motion: reduce) {
+  .pwa-update-notice { animation: none; }
   .love-color-picker__trigger,
   .love-color-picker__trigger > svg,
   .love-color-picker__panel-shell,

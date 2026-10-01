@@ -68,7 +68,7 @@ export const RelationshipCard = memo(function RelationshipCard({ relationshipSta
   return (
     <>
       <section
-        className={`relationship-card${isHomeCardFilled ? ' is-filled' : ''}${celebration ? ' is-celebrating' : ''}`}
+        className={`relationship-card${isHomeCardFilled ? ' is-filled' : ''}${celebration ? ' is-celebrating' : ''}${relationship && !celebration ? ' has-standard-content' : ''}`}
         aria-labelledby="relationship-title"
       >
         <div className="relationship-card__glow" aria-hidden="true" />

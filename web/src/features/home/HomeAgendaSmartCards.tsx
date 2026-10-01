@@ -7,7 +7,15 @@ import {
   Sparkles,
   type LucideIcon
 } from 'lucide-react';
-import { memo, type CSSProperties, useEffect, useMemo, useState } from 'react';
+import {
+  memo,
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
 import { Link } from 'react-router-dom';
 
 import type { CalendarEvent } from '../../types/domain';
@@ -16,6 +24,13 @@ import {
   createLocalDayAvailabilityRange
 } from '../../utils/coupleAvailability';
 import { dateKeyInTimeZone } from '../../utils/date';
+import {
+  clearSessionDataByPrefix,
+  loadSessionData,
+  readSessionData
+} from '../../utils/sessionDataCache';
+import { useAppServices } from '../../services/AppServicesProvider';
+import type { SharedAvailabilityBusyInterval } from '../../services/calendar';
 import { deriveBoundedAgendaOccurrenceDataset } from '../agenda/agendaOccurrenceSelectors';
 import { eventCategoryDetails } from '../agenda/AgendaEventVisual';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
@@ -31,6 +46,84 @@ interface HomeAgendaSmartCardsProps {
 }
 
 const EMPTY_EVENTS: CalendarEvent[] = [];
+type SharedAvailabilityState =
+  | { status: 'loading'; intervals: null }
+  | { status: 'ready'; intervals: SharedAvailabilityBusyInterval[] }
+  | { status: 'error'; intervals: null };
+
+function sharedAvailabilityCacheKey(
+  roomId: string,
+  range: { start: string; end: string; timezone: string }
+) {
+  return `agenda:shared-availability:${roomId}:${range.start}:${range.end}:${range.timezone}`;
+}
+
+function useSharedAvailabilityBusyIntervals(
+  roomId: string | undefined,
+  range: { start: string; end: string; timezone: string } | null
+) {
+  const { calendar } = useAppServices();
+  const cacheKey = roomId && range ? sharedAvailabilityCacheKey(roomId, range) : '';
+  const [result, setResult] = useState<SharedAvailabilityState>({ status: 'loading', intervals: null });
+  const requestVersion = useRef(0);
+  const load = useCallback(async (force: boolean) => {
+    if (!roomId || !range || !cacheKey) return;
+    const version = ++requestVersion.current;
+    setResult((current) => current.status === 'ready'
+      ? current
+      : { status: 'loading', intervals: null });
+    try {
+      const next = await loadSessionData(
+        cacheKey,
+        () => calendar.listSharedAvailability(roomId, range),
+        force
+      );
+      if (version === requestVersion.current) setResult({ status: 'ready', intervals: next });
+    } catch {
+      if (version === requestVersion.current) {
+        setResult((current) => current.status === 'ready'
+          ? current
+          : { status: 'error', intervals: null });
+      }
+    }
+  }, [cacheKey, calendar, range, roomId]);
+
+  useEffect(() => {
+    requestVersion.current += 1;
+    if (!cacheKey) {
+      setResult({ status: 'error', intervals: null });
+      return;
+    }
+    const cached = readSessionData<SharedAvailabilityBusyInterval[]>(cacheKey);
+    setResult(cached.hit
+      ? { status: 'ready', intervals: cached.value }
+      : { status: 'loading', intervals: null });
+    void load(false);
+    return () => {
+      requestVersion.current += 1;
+    };
+  }, [cacheKey, load]);
+
+  useEffect(() => {
+    if (!roomId || !cacheKey) return;
+    return calendar.subscribeToAvailabilityInvalidation(roomId, () => {
+      clearSessionDataByPrefix(cacheKey);
+      void load(true);
+    });
+  }, [cacheKey, calendar, load, roomId]);
+
+  useEffect(() => {
+    if (!cacheKey) return;
+    const refreshOnFocus = () => {
+      clearSessionDataByPrefix(cacheKey);
+      void load(true);
+    };
+    window.addEventListener('focus', refreshOnFocus);
+    return () => window.removeEventListener('focus', refreshOnFocus);
+  }, [cacheKey, load]);
+
+  return result;
+}
 
 function useMinuteReferenceTime() {
   const [referenceTime, setReferenceTime] = useState(() => new Date());
@@ -103,6 +196,7 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
     () => createLocalDayAvailabilityRange(today, timezone),
     [timezone, today]
   );
+  const sharedAvailability = useSharedAvailabilityBusyIntervals(room?.room_id, dayRange);
   const memberUserIds = useMemo(
     () => [room?.user_1, room?.user_2].filter((value): value is string => Boolean(value)),
     [room?.user_1, room?.user_2]
@@ -123,9 +217,9 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
   }, [dayRange, eventsWindowEnd, safeEvents]);
   const availability = useMemo(() => {
     try {
-      if (!dayRange || !occurrenceDataset) return null;
+      if (!dayRange || sharedAvailability.status !== 'ready') return null;
       return calculateCoupleAvailability({
-        dataset: { kind: 'occurrences', occurrences: occurrenceDataset.periodOccurrences },
+        dataset: { kind: 'opaque-busy-intervals', intervals: sharedAvailability.intervals },
         memberUserIds,
         range: dayRange,
         referenceTime: referenceTime.toISOString()
@@ -133,12 +227,12 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
     } catch {
       return null;
     }
-  }, [dayRange, memberUserIds, occurrenceDataset, referenceTime]);
+  }, [dayRange, memberUserIds, referenceTime, sharedAvailability]);
   const cards = useMemo(() => {
     try {
-      if (!availability || !occurrenceDataset) return [];
+      if (!availability) return [];
       return selectHomeAgendaSmartCards({
-        occurrences: occurrenceDataset.candidateOccurrences,
+        occurrences: occurrenceDataset?.candidateOccurrences ?? [],
         availability,
         referenceTime,
         timezone
@@ -148,11 +242,20 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
     }
   }, [availability, occurrenceDataset, referenceTime, timezone]);
 
+  if (sharedAvailability.status === 'loading') {
+    return (
+      <div className="home-agenda-smart-empty" role="status">
+        <Clock size={19} aria-hidden="true" />
+        <span>Preparando o resumo inteligente…</span>
+      </div>
+    );
+  }
+
   if (!cards.length) {
     return (
       <div className="home-agenda-smart-empty" role="status">
-        <CalendarDays size={19} aria-hidden="true" />
-        <span>Resumo da Agenda indisponível neste momento.</span>
+        <Sparkles size={19} aria-hidden="true" />
+        <span>Resumo inteligente indisponível neste momento.</span>
       </div>
     );
   }

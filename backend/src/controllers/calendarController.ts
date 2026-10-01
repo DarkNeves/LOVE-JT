@@ -15,6 +15,7 @@ import {
   normalizeEventRecurrence,
 } from "../domain/calendarEvent";
 import type { UpdateEventRow } from "../models/calendarModel";
+import { subscribeToAvailabilityInvalidation } from "../services/availabilityInvalidation";
 
 interface DeleteEventParams {
   eventId: string;
@@ -75,6 +76,99 @@ export async function fetchUpcomingEvents(req: any, res: any) {
     console.error("calendar_events_fetch_failed", safeErrorMetadata(error));
     return res.status(500).json({ error: "Unable to fetch upcoming events" });
   }
+}
+
+const MAX_SHARED_AVAILABILITY_RANGE_MS = 48 * 60 * 60 * 1000;
+const MAX_SHARED_AVAILABILITY_PAST_MS = 36 * 60 * 60 * 1000;
+const MAX_SHARED_AVAILABILITY_FUTURE_MS = 72 * 60 * 60 * 1000;
+
+export async function fetchSharedAvailability(req: any, res: any) {
+  try {
+    const roomId = typeof req.query.roomId === "string" ? req.query.roomId.trim() : "";
+    const requesterUserId = (req as AuthenticatedRequest).user?.id ?? "";
+    const timezone = typeof req.query.timezone === "string" ? req.query.timezone.trim() : "";
+    const rangeStart = new Date(typeof req.query.start === "string" ? req.query.start : "");
+    const rangeEnd = new Date(typeof req.query.end === "string" ? req.query.end : "");
+    const duration = rangeEnd.getTime() - rangeStart.getTime();
+    const now = Date.now();
+
+    if (!requesterUserId) {
+      return res.status(401).json({ error: "Authentication is required" });
+    }
+    if (
+      !roomId
+      || roomId.length > 200
+      || !isValidTimeZone(timezone)
+      || Number.isNaN(rangeStart.getTime())
+      || Number.isNaN(rangeEnd.getTime())
+      || duration <= 0
+      || duration > MAX_SHARED_AVAILABILITY_RANGE_MS
+      || rangeStart.getTime() < now - MAX_SHARED_AVAILABILITY_PAST_MS
+      || rangeEnd.getTime() > now + MAX_SHARED_AVAILABILITY_FUTURE_MS
+    ) {
+      return res.status(400).json({ error: "A valid bounded availability range is required" });
+    }
+
+    const intervals = await calendarService.fetchSharedAvailability({
+      room_id: roomId,
+      requester_user_id: requesterUserId,
+      range_start: rangeStart.toISOString(),
+      range_end: rangeEnd.toISOString(),
+    });
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Vary", "Authorization");
+    return res.status(200).json({ data: { intervals } });
+  } catch (error) {
+    console.error("calendar_availability_fetch_failed", safeErrorMetadata(error));
+    if (error instanceof Error && /not a member/i.test(error.message)) {
+      return res.status(403).json({ error: "User is not authorized for this room" });
+    }
+    return res.status(500).json({ error: "Unable to fetch shared availability" });
+  }
+}
+
+export async function streamAvailabilityInvalidation(req: any, res: any) {
+  const roomId = typeof req.query.roomId === "string" ? req.query.roomId.trim() : "";
+  const requesterUserId = (req as AuthenticatedRequest).user?.id ?? "";
+  if (!requesterUserId) {
+    return res.status(401).json({ error: "Authentication is required" });
+  }
+  if (!roomId || roomId.length > 200) {
+    return res.status(400).json({ error: "A valid room is required" });
+  }
+
+  try {
+    await calendarService.authorizeAvailabilityStream(roomId, requesterUserId);
+  } catch (error) {
+    console.error("calendar_availability_stream_denied", safeErrorMetadata(error));
+    return res.status(403).json({ error: "User is not authorized for this room" });
+  }
+
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "private, no-store, no-transform");
+  res.setHeader("Vary", "Authorization");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+  res.write(": connected\n\n");
+
+  const unsubscribe = subscribeToAvailabilityInvalidation(roomId, () => {
+    res.write("event: agenda:availability-changed\ndata: {}\n\n");
+  });
+  const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 25_000);
+  const maximumLifetime = setTimeout(() => res.end(), 5 * 60_000);
+  let cleanedUp = false;
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    clearInterval(heartbeat);
+    clearTimeout(maximumLifetime);
+    unsubscribe();
+  };
+  req.once("close", cleanup);
+  res.once("close", cleanup);
+  return undefined;
 }
 
 export async function checkRefreshToken(req: any, res: any) {

@@ -5,6 +5,8 @@ import type {
   EventScope,
   EventStatus,
 } from "../domain/calendarEvent";
+import { deriveOpaqueBusyIntervals } from "../domain/coupleAvailabilityOccupancy";
+import { publishAvailabilityInvalidation } from "./availabilityInvalidation";
 
 async function getRoomForMember(roomId: string, userId: string) {
   const room = await roomModel.getRoomById(roomId);
@@ -44,7 +46,7 @@ export interface CreateCalendarEventInput {
 
 export async function createEvent(input: CreateCalendarEventInput) {
   const room = await getRoomForMember(input.room_id, input.author_user_id);
-  return calendarModel.createEvent({
+  const event = await calendarModel.createEvent({
     room_id: input.room_id,
     user_1: room.user_1 ?? null,
     user_2: room.user_2 ?? null,
@@ -60,6 +62,8 @@ export async function createEvent(input: CreateCalendarEventInput) {
     recurrence: input.recurrence,
     title: input.title,
   });
+  publishAvailabilityInvalidation(input.room_id);
+  return event;
 }
 
 export interface UpdateCalendarEventInput {
@@ -98,7 +102,9 @@ export async function updateEvent(input: UpdateCalendarEventInput) {
     throw new Error("Event end timezone is required when an end is set");
   }
 
-  return calendarModel.updateEvent(input.event_id, input.room_id, updates);
+  const event = await calendarModel.updateEvent(input.event_id, input.room_id, updates);
+  if (event) publishAvailabilityInvalidation(input.room_id);
+  return event;
 }
 
 export interface FetchUpcomingEventsInput {
@@ -121,11 +127,39 @@ export async function fetchUpcomingEvents(input: FetchUpcomingEventsInput) {
   );
 }
 
+export interface FetchSharedAvailabilityInput {
+  room_id: string;
+  requester_user_id: string;
+  range_start: string;
+  range_end: string;
+}
+
+export async function fetchSharedAvailability(input: FetchSharedAvailabilityInput) {
+  // The authenticated/RLS-bound membership check must happen before service-role access.
+  await getRoomForMember(input.room_id, input.requester_user_id);
+  const events = await calendarModel.getAvailabilityBlockingEvents(
+    input.room_id,
+    input.range_start,
+    input.range_end
+  );
+  return deriveOpaqueBusyIntervals(
+    events,
+    new Date(input.range_start),
+    new Date(input.range_end)
+  );
+}
+
+export async function authorizeAvailabilityStream(roomId: string, requesterUserId: string) {
+  await getRoomForMember(roomId, requesterUserId);
+}
+
 export async function deleteEvent(input: {
   event_id: string;
   room_id: string;
   requester_user_id: string;
 }) {
   await getRoomForMember(input.room_id, input.requester_user_id);
-  return calendarModel.deleteEvent(input.event_id, input.room_id);
+  const deleted = await calendarModel.deleteEvent(input.event_id, input.room_id);
+  if (deleted) publishAvailabilityInvalidation(input.room_id);
+  return deleted;
 }

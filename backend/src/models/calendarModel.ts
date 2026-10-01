@@ -185,6 +185,68 @@ export async function getUpcomingEvents(
     .sort((left, right) => new Date(left.start_time).getTime() - new Date(right.start_time).getTime());
 }
 
+const AVAILABILITY_EVENT_COLUMNS = [
+  "id",
+  "room_id",
+  "start_time",
+  "start_timezone",
+  "end_time",
+  "end_timezone",
+  "all_day",
+  "status",
+  "recurrence",
+].join(",");
+
+/**
+ * Privileged read used only after the service has authenticated room membership.
+ * It deliberately excludes event content, ownership and category columns.
+ */
+export async function getAvailabilityBlockingEvents(
+  roomId: string,
+  rangeStart: string,
+  rangeEnd: string
+) {
+  const serviceClient = getServiceRoleSupabaseClient();
+  const start = new Date(rangeStart);
+  const noEndLookback = new Date(start.getTime() - 45 * 60_000).toISOString();
+  const allDayLookback = new Date(start.getTime() - 24 * 60 * 60_000).toISOString();
+
+  const overlappingQuery = serviceClient
+    .from("events")
+    .select(AVAILABILITY_EVENT_COLUMNS)
+    .eq("room_id", roomId)
+    .lt("start_time", rangeEnd)
+    .or([
+      `end_time.gt.${rangeStart}`,
+      `start_time.gte.${noEndLookback}`,
+      `and(all_day.eq.true,start_time.gte.${allDayLookback})`,
+    ].join(","))
+    .order("start_time", { ascending: true })
+    .limit(500);
+  const recurringSourceQuery = serviceClient
+    .from("events")
+    .select(AVAILABILITY_EVENT_COLUMNS)
+    .eq("room_id", roomId)
+    .not("recurrence", "is", null)
+    .lt("start_time", rangeEnd)
+    .order("start_time", { ascending: false })
+    .limit(500);
+
+  const [overlappingResult, recurringResult] = await Promise.all([
+    overlappingQuery,
+    recurringSourceQuery,
+  ]);
+  if (overlappingResult.error) throw overlappingResult.error;
+  if (recurringResult.error) throw recurringResult.error;
+
+  const uniqueRows = new Map<string, unknown>();
+  for (const row of [...(overlappingResult.data ?? []), ...(recurringResult.data ?? [])]) {
+    const candidate = row as { id?: unknown };
+    uniqueRows.set(String(candidate.id ?? ""), row);
+  }
+  return [...uniqueRows.values()].map(normalizeCalendarEventRow);
+}
+
 export async function updateEvent(eventId: string, roomId: string, updates: UpdateEventRow) {
   let result = await supabase
     .from("events")

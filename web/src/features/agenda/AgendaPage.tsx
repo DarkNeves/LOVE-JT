@@ -42,10 +42,6 @@ import {
   loadAgendaEventDataset
 } from './agendaData';
 
-const MONTH_LABEL = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
-const DAY_LABEL = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
-const WEEK_MONTH_LABEL = new Intl.DateTimeFormat('pt-BR', { month: 'long' });
-
 interface OccurrenceWindow {
   start: Date;
   end: Date;
@@ -57,10 +53,6 @@ interface AgendaNavigationState {
   openAgendaEvent?: CalendarEventOccurrence;
   agendaDate?: string;
   agendaMode?: AgendaViewMode;
-}
-
-function capitalize(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 function dateAtLocalNoon(date: Date) {
@@ -77,29 +69,6 @@ function startOfWeek(date: Date) {
   const start = dateAtLocalNoon(date);
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
   return start;
-}
-
-function periodLabel(date: Date, mode: AgendaViewMode) {
-  if (mode === 'list') return 'Próximos 12 meses';
-  if (mode === 'month') return capitalize(MONTH_LABEL.format(date));
-  if (mode === 'day') return capitalize(DAY_LABEL.format(date));
-
-  const start = startOfWeek(date);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 6);
-  if (start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth()) {
-    return `${start.getDate()}–${end.getDate()} de ${WEEK_MONTH_LABEL.format(start)} de ${start.getFullYear()}`;
-  }
-  return `${start.getDate()} de ${WEEK_MONTH_LABEL.format(start)} – ${end.getDate()} de ${WEEK_MONTH_LABEL.format(end)} de ${end.getFullYear()}`;
-}
-
-function shiftPeriod(date: Date, mode: AgendaViewMode, direction: -1 | 1) {
-  if (mode === 'month') {
-    return new Date(date.getFullYear(), date.getMonth() + direction, 1, 12);
-  }
-  const shifted = dateAtLocalNoon(date);
-  shifted.setDate(shifted.getDate() + direction * (mode === 'week' ? 7 : 1));
-  return shifted;
 }
 
 function monthOccurrenceWindow(month: Date): OccurrenceWindow {
@@ -457,14 +426,6 @@ export function AgendaPage() {
     () => selectedEvent ? formatEventDate(selectedEvent.start_time, selectedEvent.start_timezone) : null,
     [selectedEvent]
   );
-  const currentPeriodLabel = useMemo(() => periodLabel(cursorDate, mode), [cursorDate, mode]);
-
-  const navigatePeriod = useCallback((direction: -1 | 1) => {
-    if (mode === 'list') return;
-    setCursorDate((current) => shiftPeriod(current, mode, direction));
-    setSelectedDate(null);
-  }, [mode]);
-
   const selectCalendarDate = useCallback((date: string) => {
     setSelectedDate((current) => current === date ? null : date);
   }, []);
@@ -488,11 +449,6 @@ export function AgendaPage() {
     if (!Number.isNaN(selected.getTime())) setCursorDate(selected);
     setSelectedDate(null);
     setMode('day');
-  }, []);
-
-  const goToToday = useCallback(() => {
-    setCursorDate(dateAtLocalNoon(new Date()));
-    setSelectedDate(null);
   }, []);
 
   const retryActivePeriod = useCallback(() => {
@@ -576,15 +532,9 @@ export function AgendaPage() {
       <div className="app-page agenda-page">
         <AgendaShell
           mode={mode}
-          periodLabel={currentPeriodLabel}
           activeFilter={activeFilter}
-          isPeriodNavigationDisabled={mode === 'list'}
-          showTodayAction={mode === 'day' || mode === 'week'}
           onModeChange={changeAgendaMode}
           onFilterChange={setActiveFilter}
-          onPrevious={() => navigatePeriod(-1)}
-          onNext={() => navigatePeriod(1)}
-          onToday={goToToday}
           onCreate={openCreateComposer}
         >
           {mode === 'month' ? (
@@ -603,10 +553,8 @@ export function AgendaPage() {
                 month={displayedMonth}
                 events={calendarEvents}
                 selectedDate={selectedDate}
-                showHeader={false}
                 onMonthChange={changeCalendarMonth}
                 onSelectDate={selectCalendarDate}
-                onOpenEvent={openEvent}
               />
             </>
           ) : mode === 'list' ? (

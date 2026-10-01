@@ -45,10 +45,21 @@ function isoWeekday(value: string) {
   return weekday === 0 ? 7 : weekday;
 }
 
+function occurrenceEndTime(event: CalendarEventOccurrence) {
+  const start = new Date(event.start_time).getTime();
+  if (!Number.isFinite(start)) return Number.NaN;
+  const explicitEnd = event.end_time ? new Date(event.end_time).getTime() : Number.NaN;
+  if (Number.isFinite(explicitEnd) && explicitEnd > start) return explicitEnd;
+  const fallbackDuration = event.all_day
+    ? DAY_MS
+    : DEFAULT_EVENT_WITHOUT_END_DURATION_MINUTES * 60_000;
+  return start + fallbackDuration;
+}
+
 function isStillRelevantToday(event: CalendarEventOccurrence, now: Date) {
   const start = new Date(event.start_time).getTime();
-  const end = event.end_time ? new Date(event.end_time).getTime() : Number.NaN;
-  if (start >= now.getTime() || (Number.isFinite(end) && end > now.getTime())) return true;
+  const end = occurrenceEndTime(event);
+  if (start >= now.getTime() || (Number.isFinite(end) && end >= now.getTime())) return true;
   if (!event.all_day) return false;
   return dateKeyInTimeZone(event.start_time, event.start_timezone)
     === dateKeyInTimeZone(now.toISOString(), event.start_timezone);
@@ -56,8 +67,8 @@ function isStillRelevantToday(event: CalendarEventOccurrence, now: Date) {
 
 function isOngoingAgendaOccurrence(event: CalendarEventOccurrence, now: Date) {
   const start = new Date(event.start_time).getTime();
-  const end = event.end_time ? new Date(event.end_time).getTime() : Number.NaN;
-  return start < now.getTime() && Number.isFinite(end) && end > now.getTime();
+  const end = occurrenceEndTime(event);
+  return start <= now.getTime() && Number.isFinite(end) && end >= now.getTime();
 }
 
 export function isUpcomingAgendaOccurrence(event: CalendarEventOccurrence, now: Date) {

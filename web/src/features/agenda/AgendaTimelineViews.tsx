@@ -187,6 +187,7 @@ export const AgendaDayView = memo(function AgendaDayView({
   events,
   onOpenEvent
 }: AgendaDayViewProps) {
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const todayAtMount = date === localDateInputValue(new Date());
   const now = useMinuteClock(todayAtMount);
   const isToday = date === localDateInputValue(now);
@@ -194,6 +195,28 @@ export const AgendaDayView = memo(function AgendaDayView({
   const timedLayout = useMemo(() => layoutTimelineEvents(events), [events]);
   const dateLabel = formatDateOnly(date, { weekday: 'long', day: 'numeric', month: 'long' });
   const nowMinute = now.getHours() * 60 + now.getMinutes();
+
+  useLayoutEffect(() => {
+    const currentTime = new Date();
+    if (date !== localDateInputValue(currentTime)) return;
+
+    const scrollContainer = scrollContainerRef.current;
+    if (!scrollContainer) return;
+
+    const currentMinute = currentTime.getHours() * 60 + currentTime.getMinutes();
+    const currentTimeOffset = timelineOffset(currentMinute, DAY_HOUR_HEIGHT);
+    const contextAbove = scrollContainer.clientHeight / 3;
+    const maxScrollTop = Math.max(0, scrollContainer.scrollHeight - scrollContainer.clientHeight);
+    const targetScrollTop = Math.min(
+      Math.max(0, currentTimeOffset - contextAbove),
+      maxScrollTop
+    );
+    const previousScrollBehavior = scrollContainer.style.scrollBehavior;
+
+    scrollContainer.style.scrollBehavior = 'auto';
+    scrollContainer.scrollTop = targetScrollTop;
+    scrollContainer.style.scrollBehavior = previousScrollBehavior;
+  }, [date]);
 
   return (
     <section className="agenda-day-view" aria-label={`Agenda de ${dateLabel ?? date}`}>
@@ -215,7 +238,7 @@ export const AgendaDayView = memo(function AgendaDayView({
       ) : null}
 
       {events.length === 0 ? <p className="agenda-timeline-empty" role="status">Sem eventos neste dia.</p> : null}
-      <div className="agenda-day-view__scroll" data-tab-swipe-ignore>
+      <div ref={scrollContainerRef} className="agenda-day-view__scroll" data-tab-swipe-ignore>
         <div className="agenda-day-view__timeline" style={timelineStyle(DAY_HOUR_HEIGHT)}>
           <HourAxis hourHeight={DAY_HOUR_HEIGHT} />
           <div className="agenda-timeline-lane">
