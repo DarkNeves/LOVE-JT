@@ -51,12 +51,12 @@ import {
 import { markHomeActivity } from '../../utils/homeActivity';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { EventDateTimePicker } from './EventDateTimePicker';
-import type { AgendaReminderControls } from './useAgendaReminders';
+import type { useAgendaReminders } from './useAgendaReminders';
 
 interface EventComposerModalProps {
   isOpen: boolean;
   event?: CalendarEvent | null;
-  reminders: AgendaReminderControls;
+  reminders: ReturnType<typeof useAgendaReminders>;
   onClose: () => void;
   onSaved?: (event: CalendarEvent) => void;
 }
@@ -292,7 +292,7 @@ function buildRecurrence(
   return { frequency, interval, weekdays, until, count, rule };
 }
 
-function reminderCopy(status: AgendaReminderControls['status']) {
+function reminderCopy(status: EventComposerModalProps['reminders']['status']) {
   if (status === 'subscribed') return 'Notificações ativas neste dispositivo.';
   if (status === 'denied') return 'Permissão bloqueada nas configurações do navegador.';
   if (status === 'unsupported') return 'Este navegador não oferece Web Push.';
