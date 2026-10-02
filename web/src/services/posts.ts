@@ -95,8 +95,15 @@ export function createPostService(api: ApiClient) {
   };
 
   return {
-    async list(roomId: string, userId: string, limit = 40) {
+    async list(roomId: string, userId: string, limit = 40, selection: {
+      from?: string; to?: string; postId?: string;
+    } = {}) {
       const query = new URLSearchParams({ roomId, userId, limit: String(limit) });
+      if (selection.from && selection.to) {
+        query.set('from', selection.from);
+        query.set('to', selection.to);
+      }
+      if (selection.postId) query.set('postId', selection.postId);
       const result = await api.get<ApiEnvelope<CouplePost[]>>(`/posts?${query}`);
       return normalizePosts(result.data, limit);
     },

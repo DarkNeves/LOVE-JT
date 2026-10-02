@@ -14,6 +14,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { Button } from '../../components/common/Button';
+import { useDialogFocus } from '../../components/common/useDialogFocus';
 import { LOVE_COLOR_PRESETS, LoveColorPicker } from '../../components/common/LoveColorPicker';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { getCloudinaryImageUrl } from '../../services/posts';
@@ -38,7 +39,6 @@ import {
 
 type ExportAction = 'download' | 'share';
 
-const focusableSelector = 'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const unsupportedShareMessage = "Este dispositivo não permite compartilhar a imagem diretamente. Use 'Baixar imagem' para salvá-la.";
 
 function canShareFile(file: File) {
@@ -276,46 +276,11 @@ export function MemoryShareStudio({
     return () => observer.disconnect();
   }, [settings.format, shareItem]);
 
-  useEffect(() => {
-    if (!shareItem) return;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    let scrollLocked = false;
-    const lockTimer = window.setTimeout(() => {
-      document.body.style.overflow = 'hidden';
-      scrollLocked = true;
-      panelRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus();
-    }, reduceMotion ? 0 : 230);
+  useDialogFocus(panelRef, Boolean(shareItem), () => {
+    if (!actionRef.current) onCloseRef.current();
+  });
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !actionRef.current) {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab' || !panelRef.current) return;
-      const focusable = [...panelRef.current.querySelectorAll<HTMLElement>(focusableSelector)];
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.clearTimeout(lockTimer);
-      if (scrollLocked) document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', handleKeyDown);
-      assetCacheRef.current.clear();
-      previousFocus?.focus();
-    };
-  }, [reduceMotion, shareItem]);
+  useEffect(() => () => { assetCacheRef.current.clear(); }, [shareItem]);
 
   const createExport = useCallback(async (nextAction: ExportAction) => {
     const scene = sceneRef.current;
@@ -396,6 +361,7 @@ export function MemoryShareStudio({
             className="memory-share-studio"
             role="dialog"
             aria-modal="true"
+            tabIndex={-1}
             aria-labelledby="memory-share-title"
             initial={reduceMotion ? false : { opacity: 0, y: 20, scale: 0.982 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}

@@ -162,12 +162,18 @@ async function hydratePosts(posts: CreatedPostRow[]): Promise<CouplePost[]> {
 
 export async function getPosts(
   roomId: string,
-  limit: number
+  limit: number,
+  selection: { from?: string; to?: string; postId?: string } = {}
 ): Promise<CouplePost[]> {
-  const { data, error } = await supabase
+  let query = supabase
     .from("couple_posts")
     .select(postFields)
-    .eq("room_id", roomId)
+    .eq("room_id", roomId);
+  if (selection.from && selection.to) {
+    query = query.gte("moment_date", selection.from).lte("moment_date", selection.to);
+  }
+  if (selection.postId) query = query.eq("id", selection.postId);
+  const { data, error } = await query
     .order("created_at", { ascending: false })
     .limit(limit);
 

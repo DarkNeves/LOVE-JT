@@ -65,7 +65,10 @@ export class ApiClient {
     }
 
     if (!response.ok) {
-      throw new ApiError(getMessage(payload, `Erro ${response.status} ao acessar o servidor.`), {
+      const fallback = response.status >= 500
+        ? 'O servidor não conseguiu concluir esta ação. Tente novamente em instantes.'
+        : `Erro ${response.status} ao acessar o servidor.`;
+      throw new ApiError(import.meta.env.PROD && response.status >= 500 ? fallback : getMessage(payload, fallback), {
         status: response.status,
         details: payload
       });
@@ -76,6 +79,47 @@ export class ApiClient {
 
   get<T>(path: string) {
     return this.request<T>(path, { method: 'GET' });
+  }
+
+  async streamEvents(
+    path: string,
+    options: { signal: AbortSignal; onEvent: (eventName: string) => void }
+  ) {
+    const token = await this.getToken();
+    const headers = new Headers({ Accept: 'text/event-stream' });
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, { headers, signal: options.signal });
+    } catch (error) {
+      if (options.signal.aborted) return;
+      throw new ApiError('Não foi possível conectar ao servidor do Love JT.', {
+        details: error,
+        isNetworkError: true
+      });
+    }
+    if (!response.ok || !response.body) {
+      throw new ApiError('Não foi possível acompanhar atualizações da Agenda.', {
+        status: response.status
+      });
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (!options.signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer = `${buffer}${decoder.decode(value, { stream: true })}`.replace(/\r\n/g, '\n');
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary >= 0) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const eventLine = block.split('\n').find((line) => line.startsWith('event:'));
+        if (eventLine) options.onEvent(eventLine.slice(6).trim());
+        boundary = buffer.indexOf('\n\n');
+      }
+    }
   }
 
   async getBlob(path: string) {
@@ -93,7 +137,8 @@ export class ApiClient {
     }
     if (!response.ok) {
       const payload = await response.json().catch(() => null);
-      throw new ApiError(getMessage(payload, 'Não foi possível carregar a imagem para exportação.'), {
+      const fallback = 'Não foi possível carregar a imagem para exportação.';
+      throw new ApiError(import.meta.env.PROD && response.status >= 500 ? fallback : getMessage(payload, fallback), {
         status: response.status,
         details: payload,
       });

@@ -1,7 +1,8 @@
-export type HomeSectionId = 'memories' | 'agenda' | 'note' | 'monthly-goal';
+export type HomeSectionId = 'smart-summary' | 'memories' | 'agenda' | 'note' | 'monthly-goal';
+export type HomeActivitySectionId = Exclude<HomeSectionId, 'smart-summary'>;
 
 export interface HomeActivity {
-  section: HomeSectionId;
+  section: HomeActivitySectionId;
   occurredAt: number;
 }
 
@@ -29,7 +30,7 @@ export function readHomeActivity(roomId: string): HomeActivity | null {
   }
 }
 
-export function markHomeActivity(roomId: string, section: HomeSectionId, occurredAt = Date.now()) {
+export function markHomeActivity(roomId: string, section: HomeActivitySectionId, occurredAt = Date.now()) {
   const activity = { section, occurredAt: Number.isFinite(occurredAt) ? occurredAt : Date.now() };
   const current = readHomeActivity(roomId);
   if (current && current.occurredAt > activity.occurredAt) return;

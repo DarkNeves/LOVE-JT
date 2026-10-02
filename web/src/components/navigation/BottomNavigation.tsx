@@ -52,6 +52,10 @@ export function BottomNavigation({ isQuickCreateOpen, onQuickCreate }: BottomNav
         || activeElement instanceof HTMLTextAreaElement
         || activeElement instanceof HTMLSelectElement
         || (activeElement instanceof HTMLElement && activeElement.isContentEditable);
+      if (navigation.contains(activeElement)) {
+        show();
+        return;
+      }
       if (isEditing || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
 
       if (Math.abs(delta) < 1) return;
@@ -84,7 +88,7 @@ export function BottomNavigation({ isQuickCreateOpen, onQuickCreate }: BottomNav
   }, [location.pathname]);
 
   return (
-    <nav ref={navigationRef} className="bottom-navigation" aria-label="Navegação principal">
+    <nav ref={navigationRef} className="bottom-navigation" aria-label="Navegação principal" onFocus={() => navigationRef.current?.classList.remove('is-hidden')}>
       {items.map((item) => {
         const Icon = item.icon;
         if ('action' in item) {

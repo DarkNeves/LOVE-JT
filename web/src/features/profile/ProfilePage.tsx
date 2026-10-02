@@ -1,5 +1,6 @@
 import {
   AppWindow,
+  ArrowLeft,
   CalendarDays,
   Camera,
   Check,
@@ -34,6 +35,7 @@ import { updatePwaAndReload } from '../../services/pwaUpdate';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
 import type { ProfileCardStyle, UpdateProfileInput } from '../../types/domain';
 import { formatDateOnly, formatDateOnlyNumeric, localDateInputValue, parseDateOnly } from '../../utils/date';
+import { handleRadioGroupKeyDown } from '../../utils/radioKeyboard';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { useSupabaseAuth } from '../auth/SupabaseAuthProvider';
 import { usePwaInstall } from '../pwa/PwaInstallProvider';
@@ -68,7 +70,7 @@ const APP_BACKGROUND_COLOR_OPTIONS: readonly LoveColorOption[] = [
   { value: '#171419', label: 'Noite', color: '#171419' }
 ];
 
-export function ProfilePage({ view }: { view: ProfileSettingsView }) {
+export function ProfilePage({ view, onRequestClose }: { view: ProfileSettingsView; onRequestClose?: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { signOut } = useSupabaseAuth();
@@ -119,6 +121,11 @@ export function ProfilePage({ view }: { view: ProfileSettingsView }) {
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaveWillDeleteContent, setLeaveWillDeleteContent] = useState(false);
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [relationshipError, setRelationshipError] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<'birthdate' | 'relationship' | null>(null);
@@ -290,7 +297,6 @@ export function ProfilePage({ view }: { view: ProfileSettingsView }) {
     try {
       await navigator.clipboard.writeText(room.room_id);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setProfileError('Não foi possível copiar o código automaticamente.');
     }
@@ -299,7 +305,18 @@ export function ProfilePage({ view }: { view: ProfileSettingsView }) {
   const openSubpage = (path: string) => {
     navigate(path, { state: { fromSettingsHub: true, backgroundLocation: location } });
   };
+  const returnToProfile = () => {
+    if (onRequestClose) {
+      onRequestClose();
+      return;
+    }
+    navigate('/app/profile');
+  };
   const returnToSettings = () => {
+    if (onRequestClose) {
+      onRequestClose();
+      return;
+    }
     const state = location.state as { fromSettingsHub?: boolean } | null;
     if (state?.fromSettingsHub) navigate(-1);
     else navigate('/app/profile/settings', { replace: true });
@@ -326,7 +343,16 @@ export function ProfilePage({ view }: { view: ProfileSettingsView }) {
     return (
       <PageTransition>
         <div className="app-page settings-page settings-hub-page">
-          <PageHeader eyebrow="CONFIGURAÇÕES" title="Seu Love JT, do seu jeito" description="Encontre cada preferência em um lugar claro e fácil de acessar." />
+          <PageHeader
+            eyebrow="CONFIGURAÇÕES"
+            title="Seu Love JT, do seu jeito"
+            description="Encontre cada preferência em um lugar claro e fácil de acessar."
+            action={(
+              <button className="settings-hub-close" type="button" onClick={returnToProfile} aria-label="Voltar ao perfil">
+                <ArrowLeft aria-hidden="true" />
+              </button>
+            )}
+          />
           <SettingsSection title="SUA CONTA">
             <SettingsNavigationRow icon={UserRound} title="Perfil" description="Nome, foto e dados pessoais" onClick={() => openSubpage('/app/profile/settings/profile')} />
             <SettingsNavigationRow icon={HeartHandshake} title="Conta e espaço" description="Relacionamento, conexão e sessão" onClick={() => openSubpage('/app/profile/settings/account')} />
@@ -431,15 +457,15 @@ export function ProfilePage({ view }: { view: ProfileSettingsView }) {
         <section className="settings-content-card settings-content-card--quiet">
           <div className="appearance-group">
             <p className="appearance-group__label">TEMA</p>
-            <div className="appearance-mode-picker" role="radiogroup" aria-label="Aparência do aplicativo">
-              <button type="button" role="radio" aria-checked={appearanceMode === 'light'} className={appearanceMode === 'light' ? 'is-selected' : ''} onClick={() => setAppearanceMode('light')}><Sun size={17} /><span>Claro</span></button>
-              <button type="button" role="radio" aria-checked={appearanceMode === 'dark'} className={appearanceMode === 'dark' ? 'is-selected' : ''} onClick={() => setAppearanceMode('dark')}><Moon size={17} /><span>Escuro</span></button>
-              <button type="button" role="radio" aria-checked={appearanceMode === 'system'} className={appearanceMode === 'system' ? 'is-selected' : ''} onClick={() => setAppearanceMode('system')}><Monitor size={17} /><span>Sistema</span></button>
+            <div className="appearance-mode-picker" role="radiogroup" onKeyDown={handleRadioGroupKeyDown} aria-label="Aparência do aplicativo">
+              <button type="button" role="radio" aria-checked={appearanceMode === 'light'} tabIndex={appearanceMode === 'light' ? 0 : -1} className={appearanceMode === 'light' ? 'is-selected' : ''} onClick={() => setAppearanceMode('light')}><Sun size={17} /><span>Claro</span></button>
+              <button type="button" role="radio" aria-checked={appearanceMode === 'dark'} tabIndex={appearanceMode === 'dark' ? 0 : -1} className={appearanceMode === 'dark' ? 'is-selected' : ''} onClick={() => setAppearanceMode('dark')}><Moon size={17} /><span>Escuro</span></button>
+              <button type="button" role="radio" aria-checked={appearanceMode === 'system'} tabIndex={appearanceMode === 'system' ? 0 : -1} className={appearanceMode === 'system' ? 'is-selected' : ''} onClick={() => setAppearanceMode('system')}><Monitor size={17} /><span>Sistema</span></button>
             </div>
           </div>
           {resolvedAppearance === 'dark' ? (
-            <div className="appearance-group"><p className="appearance-group__label">ESTILO DO FUNDO ESCURO</p><div className="dark-background-picker" role="radiogroup" aria-label="Estilo do fundo escuro">
-              {([['black', 'Preto', 'Base quase preta'], ['dark', 'Escuro', 'Preto suave neutro'], ['gray', 'Cinza', 'Grafite neutro']] as const).map(([value, label, description]) => <button key={value} type="button" role="radio" aria-checked={darkBackgroundStyle === value} className={darkBackgroundStyle === value ? 'is-selected' : ''} onClick={() => setDarkBackgroundStyle(value)}><span className={`dark-background-picker__swatch is-${value}`} aria-hidden="true" /><span><strong>{label}</strong><small>{description}</small></span></button>)}
+            <div className="appearance-group"><p className="appearance-group__label">ESTILO DO FUNDO ESCURO</p><div className="dark-background-picker" role="radiogroup" onKeyDown={handleRadioGroupKeyDown} aria-label="Estilo do fundo escuro">
+              {([['black', 'Preto', 'Base quase preta'], ['dark', 'Escuro', 'Preto suave neutro'], ['gray', 'Cinza', 'Grafite neutro']] as const).map(([value, label, description]) => <button key={value} type="button" role="radio" aria-checked={darkBackgroundStyle === value} tabIndex={darkBackgroundStyle === value ? 0 : -1} className={darkBackgroundStyle === value ? 'is-selected' : ''} onClick={() => setDarkBackgroundStyle(value)}><span className={`dark-background-picker__swatch is-${value}`} aria-hidden="true" /><span><strong>{label}</strong><small>{description}</small></span></button>)}
             </div></div>
           ) : null}
         </section>
@@ -466,9 +492,9 @@ export function ProfilePage({ view }: { view: ProfileSettingsView }) {
         <section className="settings-content-card settings-content-card--quiet">
           <div className="appearance-group profile-gallery-layout-setting settings-gallery-setting">
             <div><span className="appearance-group__label">LAYOUT DAS FOTOS</span><strong>Organização da galeria</strong><p>A escolha é aplicada ao seu perfil sem alterar suas fotos.</p></div>
-            <div className="appearance-mode-picker profile-gallery-layout-picker" role="radiogroup" aria-label="Layout das fotos do perfil">
-              <button type="button" role="radio" aria-checked={profileGalleryLayout === 'dynamic'} className={profileGalleryLayout === 'dynamic' ? 'is-selected' : ''} onClick={() => setProfileGalleryLayout('dynamic')}><span className="profile-gallery-layout-icon is-dynamic" aria-hidden="true"><i /><i /><i /><i /></span><span>Dinâmico</span></button>
-              <button type="button" role="radio" aria-checked={profileGalleryLayout === 'grid'} className={profileGalleryLayout === 'grid' ? 'is-selected' : ''} onClick={() => setProfileGalleryLayout('grid')}><span className="profile-gallery-layout-icon is-grid" aria-hidden="true"><i /><i /><i /><i /></span><span>Grade</span></button>
+            <div className="appearance-mode-picker profile-gallery-layout-picker" role="radiogroup" onKeyDown={handleRadioGroupKeyDown} aria-label="Layout das fotos do perfil">
+              <button type="button" role="radio" aria-checked={profileGalleryLayout === 'dynamic'} tabIndex={profileGalleryLayout === 'dynamic' ? 0 : -1} className={profileGalleryLayout === 'dynamic' ? 'is-selected' : ''} onClick={() => setProfileGalleryLayout('dynamic')}><span className="profile-gallery-layout-icon is-dynamic" aria-hidden="true"><i /><i /><i /><i /></span><span>Dinâmico</span></button>
+              <button type="button" role="radio" aria-checked={profileGalleryLayout === 'grid'} tabIndex={profileGalleryLayout === 'grid' ? 0 : -1} className={profileGalleryLayout === 'grid' ? 'is-selected' : ''} onClick={() => setProfileGalleryLayout('grid')}><span className="profile-gallery-layout-icon is-grid" aria-hidden="true"><i /><i /><i /><i /></span><span>Grade</span></button>
             </div>
           </div>
         </section>

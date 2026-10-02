@@ -185,6 +185,7 @@ export function AvatarZoomSheet({
       ariaLabel={`Foto de perfil de ${name ?? 'seu amor'}`}
       className="avatar-zoom-sheet"
       backdropClassName="avatar-zoom-backdrop"
+      motionPreset="profile"
     >
       <header>
         <div><span className="eyebrow">FOTO DE PERFIL</span><strong>{name ?? 'Seu amor'}</strong></div>
@@ -193,6 +194,21 @@ export function AvatarZoomSheet({
       <div
         ref={viewportRef}
         className="avatar-zoom-sheet__viewport"
+        role="group"
+        tabIndex={0}
+        aria-label="Foto ampliável. Use mais e menos para ampliar, setas para mover e zero para redefinir."
+        onKeyDown={(event) => {
+          const current = transformRef.current;
+          if (event.key === '+' || event.key === '=') applyTransform({ ...current, scale: current.scale + 0.25 });
+          else if (event.key === '-') applyTransform({ ...current, scale: current.scale - 0.25 });
+          else if (event.key === '0') reset();
+          else if (event.key === 'ArrowLeft') applyTransform({ ...current, x: current.x - 20 });
+          else if (event.key === 'ArrowRight') applyTransform({ ...current, x: current.x + 20 });
+          else if (event.key === 'ArrowUp') applyTransform({ ...current, y: current.y - 20 });
+          else if (event.key === 'ArrowDown') applyTransform({ ...current, y: current.y + 20 });
+          else return;
+          event.preventDefault();
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}

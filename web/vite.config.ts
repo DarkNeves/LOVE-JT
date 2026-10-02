@@ -1,12 +1,32 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import appPackage from './package.json';
+
+const appVersion = appPackage.version;
+
+function appVersionAsset(): Plugin {
+  return {
+    name: 'love-jt-app-version',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify({ version: appVersion })
+      });
+    }
+  };
+}
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion)
+  },
   plugins: [
     react(),
+    appVersionAsset(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       injectRegister: false,
       devOptions: {
         enabled: false
@@ -15,7 +35,12 @@ export default defineConfig({
         navigateFallback: '/index.html',
         importScripts: ['/push-sw.js'],
         // Keep private couple media out of persistent runtime caches.
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2,ttf}']
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2,ttf}'],
+        globIgnores: ['**/version.json'],
+        runtimeCaching: [{
+          urlPattern: /\/version\.json(?:\?.*)?$/,
+          handler: 'NetworkOnly'
+        }]
       },
       manifest: {
         name: 'Love JT',

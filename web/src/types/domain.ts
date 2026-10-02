@@ -143,26 +143,77 @@ export interface CoupleNote {
   updated_at: string;
 }
 
+export type EventScope = 'personal' | 'couple';
+export type EventStatus = 'pending' | 'scheduled' | 'confirmed' | 'completed' | 'cancelled';
+export type EventRecurrenceFrequency =
+  | 'daily'
+  | 'weekdays'
+  | 'weekly'
+  | 'biweekly'
+  | 'monthly'
+  | 'yearly'
+  | 'custom';
+
+export interface EventRecurrence {
+  frequency: EventRecurrenceFrequency;
+  interval: number;
+  /** ISO weekday numbers: Monday = 1, Sunday = 7. */
+  weekdays: number[];
+  until: string | null;
+  count: number | null;
+  /** Reserved for a validated custom recurrence rule; no recurrence UI exists yet. */
+  rule: string | null;
+}
+
+/** Canonical Agenda event used by every current and future event view. */
 export interface CalendarEvent {
   id: string;
   room_id: string;
-  user_1: string;
-  user_2: string;
+  user_1: string | null;
+  user_2: string | null;
+  scope: EventScope;
+  /** Set by the backend for personal events; null for couple events. */
+  owner_user_id: string | null;
   title: string;
+  /** ISO instant. start_timezone is the IANA zone used for calendar display. */
   start_time: string;
   start_timezone: string;
-  end_time: string;
-  end_timezone: string;
+  /** Optional end; for all-day events it is the exclusive end instant/date. */
+  end_time: string | null;
+  end_timezone: string | null;
+  /** Uses the event timezone's calendar date rather than a floating device-local date. */
+  all_day: boolean;
+  category_id: string;
+  status: EventStatus;
+  recurrence: EventRecurrence | null;
 }
 
 export interface CreateEventInput {
   room_id: string;
-  author_user_id: string;
   title: string;
   start_time: string;
   start_timezone: string;
-  end_time: string;
-  end_timezone: string;
+  end_time?: string | null;
+  end_timezone?: string | null;
+  all_day?: boolean;
+  scope?: EventScope;
+  category_id?: string;
+  status?: EventStatus;
+  recurrence?: EventRecurrence | null;
+}
+
+export interface UpdateEventInput {
+  room_id: string;
+  title?: string;
+  start_time?: string;
+  start_timezone?: string;
+  end_time?: string | null;
+  end_timezone?: string | null;
+  all_day?: boolean;
+  scope?: EventScope;
+  category_id?: string;
+  status?: EventStatus;
+  recurrence?: EventRecurrence | null;
 }
 
 export interface CreatePostInput {

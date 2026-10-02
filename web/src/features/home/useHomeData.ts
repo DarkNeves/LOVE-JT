@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
@@ -8,10 +8,14 @@ import {
   type HomeActivity,
   type HomeSectionId,
   markHomeActivity,
-  readHomeActivity,
-  subscribeToHomeActivity
+  readHomeActivity
 } from '../../utils/homeActivity';
 import { loadSessionData, readSessionData } from '../../utils/sessionDataCache';
+import {
+  agendaEventCacheKey,
+  createAgendaPrimaryDataWindow,
+  loadAgendaEventDataset
+} from '../agenda/agendaData';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 interface HomeState {
@@ -39,14 +43,14 @@ const initialState: HomeState = {
 };
 
 const curatedSectionOrders: readonly (readonly HomeSectionId[])[] = [
-  ['memories', 'agenda', 'monthly-goal', 'note'],
-  ['agenda', 'note', 'memories', 'monthly-goal'],
-  ['monthly-goal', 'memories', 'note', 'agenda'],
-  ['note', 'monthly-goal', 'agenda', 'memories'],
-  ['memories', 'monthly-goal', 'agenda', 'note'],
-  ['agenda', 'memories', 'note', 'monthly-goal'],
-  ['note', 'agenda', 'monthly-goal', 'memories'],
-  ['monthly-goal', 'note', 'memories', 'agenda']
+  ['memories', 'smart-summary', 'agenda', 'monthly-goal', 'note'],
+  ['agenda', 'note', 'smart-summary', 'memories', 'monthly-goal'],
+  ['smart-summary', 'monthly-goal', 'memories', 'note', 'agenda'],
+  ['note', 'monthly-goal', 'agenda', 'smart-summary', 'memories'],
+  ['memories', 'monthly-goal', 'agenda', 'note', 'smart-summary'],
+  ['agenda', 'smart-summary', 'memories', 'note', 'monthly-goal'],
+  ['note', 'agenda', 'smart-summary', 'monthly-goal', 'memories'],
+  ['monthly-goal', 'note', 'memories', 'smart-summary', 'agenda']
 ];
 
 function getCurrentTimeSlotOrder(now = new Date()): HomeSectionId[] {
@@ -61,12 +65,33 @@ function timestamp(value?: string | null) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function getInitialSectionOrder(roomId: string | undefined, state: HomeState, now = Date.now()) {
+  const timeSlotOrder = getCurrentTimeSlotOrder(new Date(now));
+  if (!roomId) return timeSlotOrder;
+  const candidates: HomeActivity[] = [];
+  const stored = readHomeActivity(roomId);
+  if (stored) candidates.push(stored);
+  const newestPost = state.posts.reduce((latest, post) => Math.max(latest, timestamp(post.created_at)), 0);
+  if (newestPost) candidates.push({ section: 'memories', occurredAt: newestPost });
+  const noteUpdatedAt = timestamp(state.note?.updated_at);
+  if (noteUpdatedAt) candidates.push({ section: 'note', occurredAt: noteUpdatedAt });
+  const goalUpdatedAt = timestamp(state.monthlyGoal?.updated_at);
+  if (goalUpdatedAt) candidates.push({ section: 'monthly-goal', occurredAt: goalUpdatedAt });
+  const recentActivity = candidates
+    .filter((activity) => activity.occurredAt + HOME_ACTIVITY_WINDOW_MS > now)
+    .sort((left, right) => right.occurredAt - left.occurredAt)[0] ?? null;
+  return recentActivity
+    ? [recentActivity.section, ...timeSlotOrder.filter((section) => section !== recentActivity.section)]
+    : timeSlotOrder;
+}
+
 export function useHomeData() {
   const { posts, calendar, notes, monthlyGoals } = useAppServices();
   const { userId, room, refresh: refreshSession } = useSessionBootstrap();
+  const [eventsWindow] = useState(createAgendaPrimaryDataWindow);
   const cachePrefix = `${room?.room_id ?? ''}:${userId ?? ''}`;
   const postsKey = `home-posts:${cachePrefix}`;
-  const eventsKey = `home-events:${cachePrefix}`;
+  const eventsKey = agendaEventCacheKey(room?.room_id ?? '', userId ?? '');
   const noteKey = `note:${cachePrefix}`;
   const monthlyGoalKey = `monthly-goal:${cachePrefix}`;
   const [state, setState] = useState<HomeState>(() => {
@@ -77,39 +102,16 @@ export function useHomeData() {
     return {
       ...initialState,
       posts: cachedPosts.hit ? cachedPosts.value : [],
-      events: cachedEvents.hit ? cachedEvents.value : [],
+      events: cachedEvents.hit && Array.isArray(cachedEvents.value) ? cachedEvents.value : [],
       note: cachedNote.hit ? cachedNote.value : null,
       monthlyGoal: cachedMonthlyGoal.hit ? cachedMonthlyGoal.value : null,
       postsStatus: cachedPosts.hit ? 'ready' : 'loading',
-      eventsStatus: cachedEvents.hit ? 'ready' : 'loading',
+      eventsStatus: cachedEvents.hit && Array.isArray(cachedEvents.value) ? 'ready' : 'loading',
       noteStatus: cachedNote.hit ? 'ready' : 'loading',
       monthlyGoalStatus: cachedMonthlyGoal.hit ? 'ready' : 'loading'
     };
   });
-  const [activityVersion, setActivityVersion] = useState(0);
-  const [activityNow, setActivityNow] = useState(Date.now);
-  const [timeSlotOrder] = useState<HomeSectionId[]>(getCurrentTimeSlotOrder);
-
-  const recentActivity = useMemo(() => {
-    if (!room?.room_id) return null;
-    const candidates: HomeActivity[] = [];
-    const stored = readHomeActivity(room.room_id);
-    if (stored) candidates.push(stored);
-    const newestPost = state.posts.reduce((latest, post) => Math.max(latest, timestamp(post.created_at)), 0);
-    if (newestPost) candidates.push({ section: 'memories', occurredAt: newestPost });
-    const noteUpdatedAt = timestamp(state.note?.updated_at);
-    if (noteUpdatedAt) candidates.push({ section: 'note', occurredAt: noteUpdatedAt });
-    const goalUpdatedAt = timestamp(state.monthlyGoal?.updated_at);
-    if (goalUpdatedAt) candidates.push({ section: 'monthly-goal', occurredAt: goalUpdatedAt });
-    return candidates
-      .filter((activity) => activity.occurredAt + HOME_ACTIVITY_WINDOW_MS > activityNow)
-      .sort((left, right) => right.occurredAt - left.occurredAt)[0] ?? null;
-  }, [activityNow, activityVersion, room?.room_id, state.monthlyGoal?.updated_at, state.note?.updated_at, state.posts]);
-
-  const sectionOrder = useMemo(() => recentActivity
-    ? [recentActivity.section, ...timeSlotOrder.filter((section) => section !== recentActivity.section)]
-    : timeSlotOrder,
-  [recentActivity, timeSlotOrder]);
+  const [sectionOrder] = useState<HomeSectionId[]>(() => getInitialSectionOrder(room?.room_id, state));
 
   const loadPosts = useCallback(async (force = false) => {
     if (!room?.room_id || !userId) return;
@@ -130,15 +132,22 @@ export function useHomeData() {
       setState((current) => ({ ...current, eventsStatus: 'loading' }));
     }
     try {
-      const data = await loadSessionData(eventsKey, () => calendar.listUpcoming(room.room_id, userId, {
-          from: new Date().toISOString(),
-          limit: 3
-        }), force);
-      setState((current) => ({ ...current, events: data, eventsStatus: 'ready' }));
+      const data = await loadAgendaEventDataset(
+        calendar,
+        room.room_id,
+        userId,
+        eventsWindow,
+        force
+      );
+      setState((current) => ({
+        ...current,
+        events: Array.isArray(data) ? data : [],
+        eventsStatus: 'ready'
+      }));
     } catch {
       setState((current) => ({ ...current, eventsStatus: 'error' }));
     }
-  }, [calendar, eventsKey, room?.room_id, userId]);
+  }, [calendar, eventsKey, eventsWindow, room?.room_id, userId]);
 
   const loadNote = useCallback(async (force = false) => {
     if (!room?.room_id || !userId) return;
@@ -192,22 +201,6 @@ export function useHomeData() {
 
   useEffect(() => {
     if (!room?.room_id) return;
-    setActivityNow(Date.now());
-    return subscribeToHomeActivity(room.room_id, () => {
-      setActivityVersion((current) => current + 1);
-      setActivityNow(Date.now());
-    });
-  }, [room?.room_id]);
-
-  useEffect(() => {
-    if (!recentActivity) return;
-    const remaining = recentActivity.occurredAt + HOME_ACTIVITY_WINDOW_MS - Date.now();
-    const timeout = window.setTimeout(() => setActivityNow(Date.now()), Math.max(0, remaining) + 25);
-    return () => window.clearTimeout(timeout);
-  }, [recentActivity]);
-
-  useEffect(() => {
-    if (!room?.room_id) return;
     return subscribeToRoomChanges({
       name: 'love-jt-home',
       roomId: room.room_id,
@@ -240,5 +233,10 @@ export function useHomeData() {
     return () => window.removeEventListener('focus', refreshOnFocus);
   }, [refresh]);
 
-  return { ...state, refresh, sectionOrder };
+  return {
+    ...state,
+    refresh,
+    sectionOrder,
+    eventsWindowEnd: eventsWindow.end.toISOString()
+  };
 }

@@ -36,7 +36,7 @@ export async function fetchPosts(
     {},
     {},
     {},
-    { roomId?: string; userId?: string; limit?: string }
+    { roomId?: string; userId?: string; limit?: string; from?: string; to?: string; postId?: string }
   >,
   res: Response,
   next: NextFunction
@@ -45,6 +45,18 @@ export async function fetchPosts(
     const roomId = req.query.roomId?.trim();
     const userId = (req as AuthenticatedRequest).user?.id;
     const requestedLimit = Number(req.query.limit ?? 40);
+    const { from, to, postId } = req.query;
+    if (
+      ((from !== undefined || to !== undefined) && (
+        typeof from !== "string" || typeof to !== "string"
+        || !isValidDateOnly(from) || !isValidDateOnly(to) || from > to
+        || new Date(to).getTime() - new Date(from).getTime() > 62 * 86_400_000
+      ))
+      || (postId !== undefined && (typeof postId !== "string" || !uuidPattern.test(postId)))
+    ) {
+      res.status(400).json({ error: "Provide a valid memory ID or date range of at most 62 days" });
+      return;
+    }
 
     if (!roomId || !userId) {
       res
@@ -60,6 +72,9 @@ export async function fetchPosts(
       room_id: roomId,
       requester_user_id: userId,
       limit,
+      from,
+      to,
+      postId,
     });
 
     res.status(200).json({ data: posts });

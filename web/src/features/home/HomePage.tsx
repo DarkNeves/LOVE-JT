@@ -1,6 +1,6 @@
 import { CalendarDays, Camera, Clapperboard, Coffee, Heart, Images, MapPin, NotebookPen, Pizza, Plane, Plus, RefreshCw, Sparkles, Star, Target, Trophy, Utensils, Waves } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
-import { type CSSProperties, type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
@@ -12,7 +12,9 @@ import { decodeImageElement, isIOSWebKitImageEnvironment, markImageReady, preloa
 import { getCloudinaryImageUrl } from '../../services/posts';
 import { formatEventDate } from '../../utils/date';
 import { memoryFeedImageVariant, memoryFramingStyle, postMediaItems } from '../../utils/memoryDisplay';
+import { deriveBoundedAgendaListOccurrences } from '../agenda/agendaOccurrenceSelectors';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { HomeAgendaSmartCards } from './HomeAgendaSmartCards';
 import { HomeSection } from './HomeSection';
 import { RelationshipCardsCarousel } from './RelationshipCardsCarousel';
 import { useHomeData } from './useHomeData';
@@ -47,12 +49,39 @@ function notePreviewStyle(backgroundColor?: string | null, textColor?: 'white' |
   } as CSSProperties;
 }
 
+function useAgendaReferenceTime() {
+  const [referenceTime, setReferenceTime] = useState(() => new Date());
+
+  useEffect(() => {
+    let timer = 0;
+    const schedule = () => {
+      const delay = 60_000 - (Date.now() % 60_000) + 50;
+      timer = window.setTimeout(() => {
+        setReferenceTime(new Date());
+        schedule();
+      }, delay);
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') setReferenceTime(new Date());
+    };
+    schedule();
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, []);
+
+  return referenceTime;
+}
+
 export function HomePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const reduceMotion = useReducedMotion();
   const { user, partner, room } = useSessionBootstrap();
   const data = useHomeData();
+  const agendaReferenceTime = useAgendaReferenceTime();
   const iosWebKit = isIOSWebKitImageEnvironment();
   const [isOpeningMonthlyGoal, setIsOpeningMonthlyGoal] = useState(false);
   const monthlyGoalNavigationTimerRef = useRef(0);
@@ -80,12 +109,34 @@ export function HomePage() {
   useEffect(() => {
     if (new URLSearchParams(location.search).get('focus') !== 'shared-note') return;
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById('shared-note')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById('shared-note')?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'center' });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [location.search, data.noteStatus]);
+  }, [location.search, data.noteStatus, reduceMotion]);
+
+  const agendaPreviewEvents = useMemo(() => {
+    const rangeEnd = new Date(data.eventsWindowEnd);
+    if (Number.isNaN(rangeEnd.getTime())) return [];
+    return deriveBoundedAgendaListOccurrences(data.events, agendaReferenceTime, rangeEnd)
+      .filter((event) => event.status !== 'cancelled' && event.status !== 'completed')
+      .slice(0, 3);
+  }, [agendaReferenceTime, data.events, data.eventsWindowEnd]);
 
   const sections = {
+    'smart-summary': (
+      <HomeSection
+        key="smart-summary"
+        id="home-smart-summary"
+        title="Resumo inteligente"
+        icon={Sparkles}
+        naturalHeight
+      >
+        <HomeAgendaSmartCards
+          events={data.events}
+          eventsWindowEnd={data.eventsWindowEnd}
+        />
+      </HomeSection>
+    ),
     memories: (
       <HomeSection
         key="memories"
@@ -111,6 +162,7 @@ export function HomePage() {
                 <button
                   key={post.id}
                   type="button"
+                  aria-label={post.caption?.trim() ? `Abrir memória: ${post.caption}` : `Abrir memória ${index + 1}`}
                   onClick={() => {
                     if (!iosWebKit) void preloadImage(getCloudinaryImageUrl(post.media_url, 'viewer'), 'high');
                     navigate('/app/memories', { state: { photoId: post.id } });
@@ -118,7 +170,7 @@ export function HomePage() {
                 >
                   <img
                     src={source}
-                    alt={post.caption}
+                    alt=""
                     loading={iosWebKit || memoriesAreFirst ? 'eager' : 'lazy'}
                     fetchPriority={iosWebKit ? (index === 0 ? 'high' : 'auto') : memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
                     decoding="async"
@@ -147,12 +199,12 @@ export function HomePage() {
       >
         {data.eventsStatus === 'loading' ? (
           <ContentSkeleton variant="home-agenda" label="Carregando planos…" />
-        ) : data.events.length > 0 ? (
+        ) : agendaPreviewEvents.length > 0 ? (
           <div className="event-preview-list">
-            {data.events.slice(0, 3).map((event) => {
+            {agendaPreviewEvents.map((event) => {
               const formatted = formatEventDate(event.start_time, event.start_timezone);
               return (
-                <Link key={event.id} to="/app/agenda" className="event-preview">
+                <Link key={event.occurrence_id} to="/app/agenda" className="event-preview">
                   <span><CalendarDays size={15} /></span>
                   <span>
                     <strong>{event.title}</strong>

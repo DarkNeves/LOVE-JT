@@ -30,6 +30,7 @@ export interface MemoryCardVisualProps {
   selectedMediaPreviewSource?: string;
   showShareAction?: boolean;
   showMoreAction?: boolean;
+  showActions?: boolean;
   onOpen?: (photoIndex: number) => void;
   onOpenAuthor?: () => void;
   onInteraction?: (postId: string, liked: boolean, favorited: boolean) => void;
@@ -57,6 +58,7 @@ export function MemoryCardVisual({
   selectedMediaPreviewSource,
   showShareAction = true,
   showMoreAction = true,
+  showActions = true,
   onOpen,
   onOpenAuthor,
   onInteraction,
@@ -196,7 +198,7 @@ export function MemoryCardVisual({
       )}
       <div className="memory-card__footer">
         <p className="memory-card__caption">{post.caption}</p>
-        <div className="memory-card__interactions">
+        {showActions ? <div className="memory-card__interactions">
           <div className="memory-card__actions-left">
             <span className="memory-card__like">
               <button
@@ -234,7 +236,7 @@ export function MemoryCardVisual({
               </button>
             </div> : null
           )}
-        </div>
+        </div> : null}
         {footerExtra}
       </div>
     </article>

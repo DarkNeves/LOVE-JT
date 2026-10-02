@@ -2,13 +2,14 @@ import {
   type MouseEvent,
   type PropsWithChildren,
   type ReactNode,
-  useEffect,
+  useId,
   useLayoutEffect,
   useRef
 } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { X } from 'lucide-react';
+import { useDialogFocus } from './useDialogFocus';
 
 interface ModalProps extends PropsWithChildren {
   isOpen: boolean;
@@ -19,13 +20,11 @@ interface ModalProps extends PropsWithChildren {
   overlay?: ReactNode;
   size?: 'sm' | 'md' | 'lg';
   backdropVariant?: 'default' | 'light-blur' | 'strong-blur';
+  motionPreset?: 'default' | 'fast';
   resetScrollOnOpen?: boolean;
   className?: string;
   backdropClassName?: string;
 }
-
-const focusableSelector =
-  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Modal({
   isOpen,
@@ -36,59 +35,41 @@ export function Modal({
   overlay,
   size = 'md',
   backdropVariant = 'default',
+  motionPreset = 'default',
   resetScrollOnOpen = false,
   className,
   backdropClassName,
   children
 }: ModalProps) {
+  const reduceMotion = useReducedMotion();
+  const fastMotion = motionPreset === 'fast';
   const panelRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const titleId = useId();
+  const descriptionId = useId();
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const overlayLauncherRef = useRef<HTMLElement | null>(null);
+  const overlayWasOpenRef = useRef(false);
+  const openRef = useRef(isOpen);
+  openRef.current = isOpen;
+  if (overlay && !overlayWasOpenRef.current) {
+    overlayLauncherRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  overlayWasOpenRef.current = Boolean(overlay);
+  useDialogFocus(panelRef, isOpen, onClose);
+
+  useLayoutEffect(() => {
+    if (!isOpen || !overlay) return;
+    const previousFocus = overlayLauncherRef.current;
+    overlayRef.current?.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true });
+    return () => {
+      if (openRef.current && previousFocus?.isConnected && !previousFocus.closest('[inert]')) previousFocus.focus({ preventScroll: true });
+    };
+  }, [isOpen, Boolean(overlay)]);
 
   useLayoutEffect(() => {
     if (!isOpen || !resetScrollOnOpen || !panelRef.current) return;
     panelRef.current.scrollTop = 0;
   }, [isOpen, resetScrollOnOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const frame = window.requestAnimationFrame(() => {
-      panelRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus();
-    });
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab' || !panelRef.current) return;
-
-      const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>(focusableSelector));
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus();
-    };
-  }, [isOpen]);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose();
@@ -100,35 +81,40 @@ export function Modal({
         <motion.div
           className={`modal-backdrop${backdropVariant === 'light-blur' ? ' modal-backdrop--light-blur' : ''}${backdropVariant === 'strong-blur' ? ' modal-backdrop--strong-blur' : ''}${backdropClassName ? ` ${backdropClassName}` : ''}`}
           onMouseDown={closeFromBackdrop}
-          initial={{ opacity: 0 }}
+          initial={reduceMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          transition={{ duration: reduceMotion ? 0 : fastMotion ? 0.1 : 0.2 }}
         >
           <motion.div
             ref={panelRef}
             className={`modal-card modal-card--${size}${overlay ? ' has-local-overlay' : ''}${className ? ` ${className}` : ''}`}
             role="dialog"
             aria-modal="true"
-            aria-labelledby="modal-title"
-            aria-describedby={description ? 'modal-description' : undefined}
-            initial={{ opacity: 0, scale: 0.97 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
+            aria-labelledby={titleId}
+            aria-describedby={description ? descriptionId : undefined}
+            tabIndex={-1}
+            initial={reduceMotion ? false : fastMotion
+              ? { opacity: 0, scale: 0.99, y: 3 }
+              : { opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={reduceMotion
+              ? { opacity: 0 }
+              : fastMotion ? { opacity: 0, scale: 0.995, y: 2 } : { opacity: 0, scale: 0.98 }}
+            transition={{ duration: reduceMotion ? 0 : fastMotion ? 0.13 : 0.2, ease: 'easeOut' }}
           >
-            <header className="modal-card__header">
+            <header className="modal-card__header" inert={overlay ? true : undefined}>
               <div>
-                <h2 id="modal-title">{title}</h2>
-                {description ? <p id="modal-description">{description}</p> : null}
+                <h2 id={titleId}>{title}</h2>
+                {description ? <p id={descriptionId}>{description}</p> : null}
               </div>
               <button className="icon-button" type="button" onClick={onClose} aria-label="Fechar">
                 <X size={20} />
               </button>
             </header>
-            <div className="modal-card__body">{children}</div>
-            {footer ? <footer className="modal-card__footer">{footer}</footer> : null}
-            {overlay ? <div className="modal-card__overlay">{overlay}</div> : null}
+            <div className="modal-card__body" inert={overlay ? true : undefined}>{children}</div>
+            {footer ? <footer className="modal-card__footer" inert={overlay ? true : undefined}>{footer}</footer> : null}
+            {overlay ? <div ref={overlayRef} className="modal-card__overlay">{overlay}</div> : null}
           </motion.div>
         </motion.div>
       ) : null}

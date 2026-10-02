@@ -1,0 +1,322 @@
+import {
+  CalendarDays,
+  ChevronRight,
+  Clock,
+  Heart,
+  Sparkles,
+  type LucideIcon
+} from 'lucide-react';
+import {
+  memo,
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
+import { Link } from 'react-router-dom';
+
+import type { CalendarEvent } from '../../types/domain';
+import {
+  calculateCoupleAvailability,
+  createLocalDayAvailabilityRange
+} from '../../utils/coupleAvailability';
+import { dateKeyInTimeZone } from '../../utils/date';
+import {
+  clearSessionDataByPrefix,
+  loadSessionData,
+  readSessionData
+} from '../../utils/sessionDataCache';
+import { useAppServices } from '../../services/AppServicesProvider';
+import type { SharedAvailabilityBusyInterval } from '../../services/calendar';
+import { deriveBoundedAgendaOccurrenceDataset } from '../agenda/agendaOccurrenceSelectors';
+import { eventCategoryDetails } from '../agenda/AgendaEventVisual';
+import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { agendaSpecialDatePath, deriveAgendaSpecialDates } from '../agenda/agendaDomainSelectors';
+import {
+  selectHomeAgendaSmartCards,
+  type HomeAgendaSmartCard,
+  type HomeAgendaSmartCardTarget
+} from './homeAgendaCardSelector';
+
+interface HomeAgendaSmartCardsProps {
+  events?: CalendarEvent[] | null;
+  eventsWindowEnd: string;
+}
+
+const HIDDEN_AVAILABILITY_KINDS = new Set<HomeAgendaSmartCard['kind']>([
+  'free-now',
+  'free-later',
+  'no-free-window',
+  'outside-useful-hours'
+]);
+
+const EMPTY_EVENTS: CalendarEvent[] = [];
+type SharedAvailabilityState =
+  | { status: 'loading'; intervals: null }
+  | { status: 'ready'; intervals: SharedAvailabilityBusyInterval[] }
+  | { status: 'error'; intervals: null };
+
+function sharedAvailabilityCacheKey(
+  roomId: string,
+  range: { start: string; end: string; timezone: string }
+) {
+  return `agenda:shared-availability:${roomId}:${range.start}:${range.end}:${range.timezone}`;
+}
+
+function useSharedAvailabilityBusyIntervals(
+  roomId: string | undefined,
+  range: { start: string; end: string; timezone: string } | null
+) {
+  const { calendar } = useAppServices();
+  const cacheKey = roomId && range ? sharedAvailabilityCacheKey(roomId, range) : '';
+  const [result, setResult] = useState<SharedAvailabilityState>({ status: 'loading', intervals: null });
+  const requestVersion = useRef(0);
+  const load = useCallback(async (force: boolean) => {
+    if (!roomId || !range || !cacheKey) return;
+    const version = ++requestVersion.current;
+    setResult((current) => current.status === 'ready'
+      ? current
+      : { status: 'loading', intervals: null });
+    try {
+      const next = await loadSessionData(
+        cacheKey,
+        () => calendar.listSharedAvailability(roomId, range),
+        force
+      );
+      if (version === requestVersion.current) setResult({ status: 'ready', intervals: next });
+    } catch {
+      if (version === requestVersion.current) {
+        setResult((current) => current.status === 'ready'
+          ? current
+          : { status: 'error', intervals: null });
+      }
+    }
+  }, [cacheKey, calendar, range, roomId]);
+
+  useEffect(() => {
+    requestVersion.current += 1;
+    if (!cacheKey) {
+      setResult({ status: 'error', intervals: null });
+      return;
+    }
+    const cached = readSessionData<SharedAvailabilityBusyInterval[]>(cacheKey);
+    setResult(cached.hit
+      ? { status: 'ready', intervals: cached.value }
+      : { status: 'loading', intervals: null });
+    void load(false);
+    return () => {
+      requestVersion.current += 1;
+    };
+  }, [cacheKey, load]);
+
+  useEffect(() => {
+    if (!roomId || !cacheKey) return;
+    return calendar.subscribeToAvailabilityInvalidation(roomId, () => {
+      clearSessionDataByPrefix(cacheKey);
+      void load(true);
+    });
+  }, [cacheKey, calendar, load, roomId]);
+
+  useEffect(() => {
+    if (!cacheKey) return;
+    const refreshOnFocus = () => {
+      clearSessionDataByPrefix(cacheKey);
+      void load(true);
+    };
+    window.addEventListener('focus', refreshOnFocus);
+    return () => window.removeEventListener('focus', refreshOnFocus);
+  }, [cacheKey, load]);
+
+  return result;
+}
+
+function useMinuteReferenceTime() {
+  const [referenceTime, setReferenceTime] = useState(() => new Date());
+
+  useEffect(() => {
+    let timer = 0;
+    const schedule = () => {
+      const delay = 60_000 - (Date.now() % 60_000) + 50;
+      timer = window.setTimeout(() => {
+        setReferenceTime(new Date());
+        schedule();
+      }, delay);
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') setReferenceTime(new Date());
+    };
+    schedule();
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, []);
+
+  return referenceTime;
+}
+
+function cardIcon(card: HomeAgendaSmartCard): { Icon: LucideIcon; color?: string } {
+  if (card.target.kind === 'special-date') {
+    const category = eventCategoryDetails(card.target.item.categoryId);
+    return { Icon: category.Icon, color: category.color };
+  }
+  if (card.target.kind === 'event') {
+    const category = eventCategoryDetails(card.target.event.category_id);
+    return { Icon: category.Icon, color: category.color };
+  }
+  if (card.kind === 'special-date') return { Icon: Sparkles };
+  if (card.kind === 'plan-together') return { Icon: Heart };
+  return { Icon: CalendarDays };
+}
+
+function cardNavigation(target: HomeAgendaSmartCardTarget) {
+  if (target.kind === 'special-date') return { to: agendaSpecialDatePath(target.item), state: undefined };
+  if (target.kind === 'event') {
+    const eventDate = dateKeyInTimeZone(target.event.start_time, target.event.start_timezone);
+    return {
+      to: `/app/agenda?event=${encodeURIComponent(target.event.source_event_id || target.event.id)}`,
+      state: {
+        openAgendaEvent: target.event,
+        agendaDate: eventDate,
+        agendaMode: 'day'
+      }
+    };
+  }
+  return {
+    to: '/app/agenda',
+    state: {
+      agendaDate: target.localDate,
+      agendaMode: target.kind
+    }
+  };
+}
+
+export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
+  events,
+  eventsWindowEnd
+}: HomeAgendaSmartCardsProps) {
+  const { room, user, partner } = useSessionBootstrap();
+  const referenceTime = useMinuteReferenceTime();
+  const timezone = user?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const today = dateKeyInTimeZone(referenceTime.toISOString(), timezone);
+  const dayRange = useMemo(
+    () => createLocalDayAvailabilityRange(today, timezone),
+    [timezone, today]
+  );
+  const sharedAvailability = useSharedAvailabilityBusyIntervals(room?.room_id, dayRange);
+  const memberUserIds = useMemo(
+    () => [room?.user_1, room?.user_2].filter((value): value is string => Boolean(value)),
+    [room?.user_1, room?.user_2]
+  );
+  const safeEvents = Array.isArray(events) ? events : EMPTY_EVENTS;
+  const occurrenceDataset = useMemo(() => {
+    try {
+      if (!dayRange) return null;
+      const rangeStart = new Date(dayRange.start).getTime();
+      const rangeEnd = new Date(dayRange.end).getTime();
+      const derivationReference = new Date(rangeStart + (rangeEnd - rangeStart) / 2);
+      const boundedEnd = new Date(eventsWindowEnd);
+      if (Number.isNaN(boundedEnd.getTime())) return null;
+      return deriveBoundedAgendaOccurrenceDataset(safeEvents, derivationReference, boundedEnd);
+    } catch {
+      return null;
+    }
+  }, [dayRange, eventsWindowEnd, safeEvents]);
+  const availability = useMemo(() => {
+    try {
+      if (!dayRange || sharedAvailability.status !== 'ready') return null;
+      return calculateCoupleAvailability({
+        dataset: { kind: 'opaque-busy-intervals', intervals: sharedAvailability.intervals },
+        memberUserIds,
+        range: dayRange,
+        referenceTime: referenceTime.toISOString()
+      });
+    } catch {
+      return null;
+    }
+  }, [dayRange, memberUserIds, referenceTime, sharedAvailability]);
+  const specialDates = useMemo(() => deriveAgendaSpecialDates({
+    room, user, partner,
+    start: new Date(dayRange?.start ?? referenceTime.toISOString()),
+    end: new Date(eventsWindowEnd), timezone,
+    events: occurrenceDataset?.candidateOccurrences ?? []
+  }), [dayRange, eventsWindowEnd, occurrenceDataset, partner, referenceTime, room, timezone, user]);
+  const rankedCards = useMemo(() => {
+    try {
+      if (!availability) return [];
+      return selectHomeAgendaSmartCards({
+        occurrences: occurrenceDataset?.candidateOccurrences ?? [],
+        availability,
+        referenceTime,
+        timezone,
+        specialDates,
+        maximumCards: 4
+      });
+    } catch {
+      return [];
+    }
+  }, [availability, occurrenceDataset, referenceTime, specialDates, timezone]);
+  const cards = useMemo(
+    () => rankedCards.filter((card) => !HIDDEN_AVAILABILITY_KINDS.has(card.kind)).slice(0, 3),
+    [rankedCards]
+  );
+
+  if (sharedAvailability.status === 'loading') {
+    return (
+      <div className="home-agenda-smart-empty" role="status">
+        <Clock size={19} aria-hidden="true" />
+        <span>Preparando o resumo inteligente…</span>
+      </div>
+    );
+  }
+
+  if (!rankedCards.length) {
+    return (
+      <div className="home-agenda-smart-empty" role="status">
+        <Sparkles size={19} aria-hidden="true" />
+        <span>Resumo inteligente indisponível neste momento.</span>
+      </div>
+    );
+  }
+
+  if (!cards.length) {
+    return (
+      <div className="home-agenda-smart-empty" role="status">
+        <Sparkles size={19} aria-hidden="true" />
+        <span>Outros insights aparecerão aqui quando estiverem disponíveis.</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="home-agenda-smart-list">
+      {cards.map((card) => {
+        const { Icon, color } = cardIcon(card);
+        const navigation = cardNavigation(card.target);
+        const style = color ? { '--home-agenda-card-accent': color } as CSSProperties : undefined;
+        return (
+          <Link
+            key={card.id}
+            className={`home-agenda-smart-card is-${card.kind}`}
+            to={navigation.to}
+            state={navigation.state}
+            style={style}
+            aria-label={`${card.eyebrow}: ${card.title}`}
+          >
+            <span className="home-agenda-smart-card__icon" aria-hidden="true"><Icon size={18} /></span>
+            <span className="home-agenda-smart-card__content">
+              <small>{card.eyebrow}</small>
+              <strong>{card.title}</strong>
+              <span>{card.detail}</span>
+              {card.support ? <em>{card.support}</em> : null}
+            </span>
+            <ChevronRight size={17} aria-hidden="true" />
+          </Link>
+        );
+      })}
+    </div>
+  );
+});

@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Palette } from 'lucide-react';
-import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useState } from 'react';
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import { handleRadioGroupKeyDown } from '../../utils/radioKeyboard';
 
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
@@ -152,6 +153,7 @@ export function LoveColorPicker<T extends string>({
 }: LoveColorPickerProps<T>) {
   const initialHex = normalizeHex(customColor) ?? '#7A3148';
   const [isOpen, setIsOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [hsv, setHsv] = useState<HsvColor>(() => rgbToHsv(hexToRgb(initialHex)));
   const [hexInput, setHexInput] = useState(initialHex);
@@ -220,7 +222,7 @@ export function LoveColorPicker<T extends string>({
 
   const pickerPanel = (
     <div className="love-color-picker__panel">
-      <div className={`love-color-picker__options${allowCustom ? '' : ' is-complete'}`} role="radiogroup" aria-label={label}>
+      <div className={`love-color-picker__options${allowCustom ? '' : ' is-complete'}`} role="radiogroup" onKeyDown={handleRadioGroupKeyDown} aria-label={label}>
         {options.map((option) => {
           const selected = !customSelected && sameValue(option.value, value);
           return (
@@ -229,10 +231,12 @@ export function LoveColorPicker<T extends string>({
               type="button"
               role="radio"
               aria-checked={selected}
+              tabIndex={selected || (!selectedOption && option === options[0]) ? 0 : -1}
               className={selected ? 'is-selected' : ''}
               onClick={() => {
                 onSelect(option.value);
                 setIsOpen(false);
+                triggerRef.current?.focus({ preventScroll: true });
               }}
             >
               <span style={optionStyle(option.color)}>{selected ? <Check size={13} /> : null}</span>
@@ -256,8 +260,8 @@ export function LoveColorPicker<T extends string>({
     <div className="love-color-editor" style={editorStyle(editorColor, hsv)}>
       <div
         className="love-color-editor__saturation"
-        role="application"
-        aria-label="Saturação e brilho"
+        role="group"
+        aria-label="Saturação e brilho. Use os campos RGB abaixo para ajustar a cor pelo teclado."
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
           updateSaturationValue(event);
@@ -335,6 +339,7 @@ export function LoveColorPicker<T extends string>({
     <>
       <div className={`love-color-picker${isOpen ? ' is-open' : ''}${compact ? ' is-compact' : ''}`}>
         <button
+          ref={triggerRef}
           className="love-color-picker__trigger"
           type="button"
           aria-expanded={isOpen}

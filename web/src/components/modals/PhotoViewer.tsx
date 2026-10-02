@@ -14,6 +14,7 @@ import {
   useState
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useDialogFocus } from '../common/useDialogFocus';
 
 import {
   cancelImagePreload,
@@ -633,7 +634,6 @@ export function PhotoViewer({
   ]);
   const preloadOwner = useMemo(() => Symbol('photo-viewer-owner'), []);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const imageFrameRef = useRef<HTMLDivElement>(null);
@@ -794,44 +794,20 @@ export function PhotoViewer({
     };
   }, [iosWebKit, preloadSession]);
 
+  useDialogFocus(dialogRef, isOpen, onClose);
+
   useEffect(() => {
     if (!isOpen) return;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const frame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-      if (event.key !== 'Tab' || !dialogRef.current) return;
-      const controls = Array.from(
-        dialogRef.current.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
-      );
-      if (!controls.length) return;
-      const first = controls[0];
-      const last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
     const settleAfterResize = () => {
       measureBounds();
       const next = applyTransform(transformRef.current);
       setSettledScale(next.scale);
     };
-    document.addEventListener('keydown', closeOnEscape);
     window.addEventListener('resize', settleAfterResize, { passive: true });
     return () => {
-      window.cancelAnimationFrame(frame);
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', closeOnEscape);
       window.removeEventListener('resize', settleAfterResize);
-      previousFocus?.focus();
     };
-  }, [applyTransform, isOpen, measureBounds, onClose]);
+  }, [applyTransform, isOpen, measureBounds]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (iosWebKit) return;
@@ -1275,6 +1251,7 @@ export function PhotoViewer({
           className={`photo-viewer${actions ? ' has-actions' : ''}`}
           role="dialog"
           aria-modal="true"
+          tabIndex={-1}
           aria-label="Visualizador de foto"
           onMouseDown={closeFromBackdrop}
         >
@@ -1292,7 +1269,7 @@ export function PhotoViewer({
               <RotateCcw />
             </button>
           </div>
-          <button ref={closeButtonRef} className="photo-viewer__close" type="button" onClick={onClose} aria-label="Fechar foto">
+          <button data-dialog-initial-focus className="photo-viewer__close" type="button" onClick={onClose} aria-label="Fechar foto">
             <X />
           </button>
           <div className="photo-viewer__content">

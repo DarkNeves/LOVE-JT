@@ -7,6 +7,8 @@ interface EventDateTimePickerProps {
   mode: 'date' | 'time';
   date: string;
   time: string;
+  title?: string;
+  minDate?: string | null;
   onDateChange: (value: string) => void;
   onTimeChange: (value: string) => void;
   onClose: () => void;
@@ -20,6 +22,8 @@ export function EventDateTimePicker({
   mode,
   date,
   time,
+  title,
+  minDate,
   onDateChange,
   onTimeChange,
   onClose
@@ -30,7 +34,8 @@ export function EventDateTimePicker({
     return (
       <LoveDatePicker
         value={date}
-        min={localDateInputValue(new Date())}
+        min={minDate === null ? undefined : minDate ?? localDateInputValue(new Date())}
+        title={title}
         onChange={onDateChange}
         onClose={onClose}
       />
@@ -38,9 +43,9 @@ export function EventDateTimePicker({
   }
 
   return (
-    <section className="event-picker" aria-label="Escolher hora">
+    <section className="event-picker" aria-label={title ?? 'Escolher hora'}>
       <header>
-        <strong>Escolha a hora</strong>
+        <strong>{title ?? 'Escolha a hora'}</strong>
         <button type="button" onClick={onClose} aria-label="Fechar seletor"><X size={18} /></button>
       </header>
 
@@ -53,6 +58,8 @@ export function EventDateTimePicker({
                 key={hour}
                 type="button"
                 className={hour === selectedHour ? 'is-selected' : ''}
+                aria-label={`${pad(hour)} horas`}
+                aria-pressed={hour === selectedHour}
                 onClick={() => onTimeChange(`${pad(hour)}:${pad(selectedMinute || 0)}`)}
               >{pad(hour)}</button>
             ))}
@@ -66,6 +73,8 @@ export function EventDateTimePicker({
                 key={minute}
                 type="button"
                 className={minute === selectedMinute ? 'is-selected' : ''}
+                aria-label={`${pad(minute)} minutos`}
+                aria-pressed={minute === selectedMinute}
                 onClick={() => onTimeChange(`${pad(selectedHour || 0)}:${pad(minute)}`)}
               >{pad(minute)}</button>
             ))}

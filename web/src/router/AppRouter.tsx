@@ -1,7 +1,9 @@
-import { Navigate, Route, Routes, useLocation, type Location } from 'react-router-dom';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
+import { useReducedMotion } from 'framer-motion';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AppShell } from '../layouts/AppShell';
+import { useRouteLayerFocus } from '../components/common/useDialogFocus';
 import { AgendaPage } from '../features/agenda/AgendaPage';
 import { BootstrapErrorScreen, BootstrapScreen, ServerWakeScreen } from '../features/auth/BootstrapScreen';
 import { AuthPage } from '../features/auth/AuthPage';
@@ -43,6 +45,11 @@ type SettingsSubpageOverlayState = {
   fromSettingsHub?: boolean;
 };
 
+type SettingsHubOverlayState = {
+  backgroundLocation?: Location;
+  fromProfile?: boolean;
+};
+
 const SETTINGS_SUBPAGE_VIEWS: Readonly<Record<string, SettingsSubpageView>> = {
   '/app/profile/settings/profile': 'profile',
   '/app/profile/settings/account': 'account',
@@ -74,39 +81,111 @@ function settingsSubpageOverlayMode(location: Location) {
   return null;
 }
 
-function SettingsSubpageOverlay({ view }: { view: SettingsSubpageView }) {
-  const layerRef = useRef<HTMLDivElement>(null);
+function settingsHubOverlayMode(location: Location) {
+  const state = location.state as SettingsHubOverlayState | null;
+  const backgroundLocation = state?.fromProfile ? state.backgroundLocation : undefined;
+  if (location.pathname === '/app/profile/settings' && backgroundLocation?.pathname === '/app/profile') {
+    return { view: 'hub' as const, backgroundLocation };
+  }
+  return null;
+}
 
-  useLayoutEffect(() => {
-    layerRef.current?.focus({ preventScroll: true });
+function SettingsRouteOverlay({
+  view,
+  covered = false
+}: {
+  view: ProfileSettingsView;
+  covered?: boolean;
+}) {
+  const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
+  const layerRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef(0);
+  const closingRef = useRef(false);
+  const closedRef = useRef(false);
+  const [isClosing, setIsClosing] = useState(false);
+
+  const finishClose = useCallback(() => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = 0;
+    }
+    navigate(-1);
+  }, [navigate]);
+
+  const requestClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    if (reduceMotion) {
+      finishClose();
+      return;
+    }
+    setIsClosing(true);
+    closeTimerRef.current = window.setTimeout(finishClose, 440);
+  }, [finishClose, reduceMotion]);
+
+  useRouteLayerFocus(layerRef, requestClose, covered);
+
+  useEffect(() => () => {
+    if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
   }, []);
 
   return (
     <div
       ref={layerRef}
-      className="settings-subpage-route-layer"
+      className={`settings-subpage-route-layer${isClosing ? ' is-closing' : ''}`}
       role="main"
+      aria-hidden={covered ? true : undefined}
+      aria-busy={isClosing}
+      inert={covered ? true : undefined}
       tabIndex={-1}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget && event.animationName === 'profile-route-layer-exit' && isClosing) finishClose();
+      }}
     >
-      <ProfilePage view={view} />
+      <ProfilePage view={view} onRequestClose={requestClose} />
     </div>
   );
 }
 
 export function AppRouter() {
   const location = useLocation();
-  const { status, isInitialBootstrap } = useSessionBootstrap();
+  const navigate = useNavigate();
+  const { status, isInitialBootstrap, user, partner } = useSessionBootstrap();
   const { status: authStatus } = useSupabaseAuth();
   const pathname = location.pathname;
   const profileFeedOverlay = profileFeedOverlayMode(location);
   const profileFeedOverlayActive = Boolean(profileFeedOverlay);
   const settingsSubpageOverlay = settingsSubpageOverlayMode(location);
-  const settingsSubpageOverlayActive = Boolean(settingsSubpageOverlay);
-  const routeOverlay = profileFeedOverlay ?? settingsSubpageOverlay;
+  const settingsHubOverlay = settingsHubOverlayMode(location)
+    ?? (settingsSubpageOverlay ? settingsHubOverlayMode(settingsSubpageOverlay.backgroundLocation) : null);
+  const settingsRouteOverlayActive = Boolean(settingsHubOverlay || settingsSubpageOverlay);
+  const routeOverlay = profileFeedOverlay ?? settingsHubOverlay ?? settingsSubpageOverlay;
   const isBootstrapLoading = isInitialBootstrap
     && (authStatus === 'loading' || status === 'auth-loading' || status === 'loading');
   const [showWakeExperience, setShowWakeExperience] = useState(false);
   const [isWakeExiting, setIsWakeExiting] = useState(false);
+
+  useLayoutEffect(() => {
+    if (status !== 'ready' || pathname !== '/app/profile') return;
+    // Preserve the existing Agenda links without changing the restored Profile components.
+    const search = new URLSearchParams(location.search);
+    if (search.get('section') === 'relationship') {
+      search.delete('section');
+      search.delete('person');
+      navigate({ pathname: '/app/profile/settings/account', search: search.toString() }, { replace: true });
+      return;
+    }
+    const person = search.get('person');
+    if (!person || (person !== user?.user_id && person !== partner?.user_id)) return;
+    search.delete('person');
+    navigate({
+      pathname: person === partner?.user_id ? '/app/profile/partner' : '/app/profile',
+      search: search.toString()
+    }, { replace: true });
+  }, [location.search, navigate, partner?.user_id, pathname, status, user?.user_id]);
 
   useEffect(() => {
     if (isBootstrapLoading) {
@@ -132,10 +211,10 @@ export function AppRouter() {
   }, [profileFeedOverlayActive]);
 
   useLayoutEffect(() => {
-    if (!settingsSubpageOverlayActive) return;
+    if (!settingsRouteOverlayActive) return;
     document.documentElement.classList.add('has-settings-subpage-overlay');
     return () => document.documentElement.classList.remove('has-settings-subpage-overlay');
-  }, [settingsSubpageOverlayActive]);
+  }, [settingsRouteOverlayActive]);
 
   const wakeOverlay = showWakeExperience ? <ServerWakeScreen isExiting={isWakeExiting} /> : null;
 
@@ -205,7 +284,8 @@ export function AppRouter() {
         </Routes>
       </div>
       {profileFeedOverlay ? <ProfileFeedPage mode={profileFeedOverlay.mode} overlay /> : null}
-      {settingsSubpageOverlay ? <SettingsSubpageOverlay view={settingsSubpageOverlay.view} /> : null}
+      {settingsHubOverlay ? <SettingsRouteOverlay view="hub" covered={Boolean(settingsSubpageOverlay)} /> : null}
+      {settingsSubpageOverlay ? <SettingsRouteOverlay view={settingsSubpageOverlay.view} /> : null}
       {wakeOverlay}
     </>
   );

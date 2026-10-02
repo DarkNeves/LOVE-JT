@@ -8,6 +8,7 @@ import { getCloudinaryImageUrl } from '../../services/posts';
 import type { AppUser } from '../../types/domain';
 import { formatDateOnly, parseDateOnly } from '../../utils/date';
 import { AvatarZoomSheet } from './AvatarZoomSheet';
+import { coverFramingStyle, readCoverFraming } from './coverFraming';
 
 interface ProfileCardCss extends CSSProperties {
   '--profile-card-color': string;
@@ -35,6 +36,7 @@ export function PartnerProfileSheet({ user, isOpen, onClose, isOwnProfile = fals
   const style: ProfileCardCss = { '--profile-card-color': user.profile_card_color ?? '#7A3148' };
   const avatar = user.avatar_url ?? user.photo_url ?? null;
   const cover = user.cover_url ?? null;
+  const coverFrame = readCoverFraming(user);
 
   const closeSheet = () => {
     setPhotoOpen(false);
@@ -53,12 +55,13 @@ export function PartnerProfileSheet({ user, isOpen, onClose, isOwnProfile = fals
       ariaLabel={`Perfil de ${user.username ?? (isOwnProfile ? 'você' : 'seu amor')}`}
       className={`partner-profile-sheet partner-profile-sheet--${user.profile_card_style ?? 'minimal'}`}
       backdropClassName="partner-profile-backdrop"
+      motionPreset="profile"
       style={style}
     >
       <span className="partner-profile-sheet__handle" aria-hidden="true" />
       <button className="partner-profile-sheet__close" type="button" onClick={closeSheet} aria-label="Fechar perfil"><X size={19} /></button>
       <div className="partner-profile-sheet__visual">
-        {cover ? <img src={getCloudinaryImageUrl(cover, 'home-card')} alt="" /> : <span aria-hidden="true"><Heart fill="currentColor" /></span>}
+        {cover ? <img src={getCloudinaryImageUrl(cover, 'feed')} style={coverFramingStyle(coverFrame)} alt="" /> : <span aria-hidden="true"><Heart fill="currentColor" /></span>}
         <i aria-hidden="true" />
         <button className="partner-profile-sheet__photo" type="button" onClick={() => setPhotoOpen(true)} disabled={!avatar} aria-label={`Ampliar foto de ${user.username ?? (isOwnProfile ? 'você' : 'seu amor')}`}>
           <Avatar src={avatar ? getCloudinaryImageUrl(avatar, 'thumbnail') : null} name={user.username} size="xl" />

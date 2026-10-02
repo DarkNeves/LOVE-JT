@@ -1,4 +1,5 @@
 import { ArrowLeft, Images } from 'lucide-react';
+import { useReducedMotion } from 'framer-motion';
 import {
   useCallback,
   useEffect,
@@ -9,6 +10,7 @@ import {
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
+import { useRouteLayerFocus } from '../../components/common/useDialogFocus';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import {
@@ -63,6 +65,7 @@ function ProfileFeedSkeleton() {
 export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; overlay?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const reduceMotion = useReducedMotion();
   const [searchParams] = useSearchParams();
   const { posts, profiles } = useAppServices();
   const { room, userId, user, partner } = useSessionBootstrap();
@@ -96,6 +99,7 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
   const [pageSynchronized, setPageSynchronized] = useState(Boolean(cachedPage && !navigationSeed));
   const [isLoadingPrevious, setIsLoadingPrevious] = useState(false);
   const [isLoadingNext, setIsLoadingNext] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
   const scrollViewportRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const topSentinelRef = useRef<HTMLDivElement>(null);
@@ -104,11 +108,17 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
   const postElementsRef = useRef(new Map<string, HTMLElement>());
   const paginationRef = useRef({ previous: false, next: false });
   const prependAnchorRef = useRef<{ postId: string; top: number; scrollTop: number } | null>(null);
+  const closingRef = useRef(false);
+  const closedRef = useRef(false);
+  const closeTimerRef = useRef(0);
+
+  useEffect(() => () => {
+    if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+  }, []);
 
   useLayoutEffect(() => {
     const viewport = overlay ? scrollViewportRef.current : null;
     scrollFeedTo(viewport, 0);
-    if (overlay) scrollViewportRef.current?.focus({ preventScroll: true });
   }, [overlay]);
 
   const captureViewportAnchor = useCallback(() => {
@@ -199,7 +209,7 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
     const top = feedScrollTop(viewport) + target.getBoundingClientRect().top - viewportTop - headerHeight - 12;
     scrollFeedTo(viewport, Math.max(0, top));
     setPositioned(true);
-    window.requestAnimationFrame(() => target.focus({ preventScroll: true }));
+    target.focus({ preventScroll: true });
   }, [anchorPostId, items, overlay, positioned, status]);
 
   useLayoutEffect(() => {
@@ -322,10 +332,30 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
     });
   }, [items, posts, syncInteractionCaches, userId]);
 
-  const goBack = useCallback(() => {
+  const finishClose = useCallback(() => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = 0;
+    }
     if (locationState?.fromProfile) navigate(-1);
     else navigate(mode === 'self' ? '/app/profile' : '/app/profile/partner', { replace: true });
   }, [locationState?.fromProfile, mode, navigate]);
+
+  const goBack = useCallback(() => {
+    if (closingRef.current) return;
+    if (!overlay || reduceMotion) {
+      closingRef.current = true;
+      finishClose();
+      return;
+    }
+    closingRef.current = true;
+    setIsClosing(true);
+    closeTimerRef.current = window.setTimeout(finishClose, 440);
+  }, [finishClose, overlay, reduceMotion]);
+
+  useRouteLayerFocus(scrollViewportRef, goBack, !overlay);
 
   const authorName = targetUser?.username ?? (mode === 'self' ? 'Você' : 'Seu amor');
   const authorPhotoSource = targetUser?.avatar_url ?? targetUser?.photo_url ?? null;
@@ -359,7 +389,7 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
             {anchorMissing ? <p className="profile-feed-notice" role="status">A publicação selecionada não está mais disponível. Exibindo as memórias mais próximas.</p> : null}
             <div ref={topSentinelRef} className="profile-feed-sentinel" aria-hidden="true" />
             <div className="profile-feed-list-shell">
-              {isLoadingPrevious ? <div className="profile-feed-page-loader profile-feed-page-loader--previous" aria-label="Carregando publicações anteriores"><i /><i /><i /></div> : null}
+              {isLoadingPrevious ? <div className="profile-feed-page-loader profile-feed-page-loader--previous" role="status" aria-label="Carregando publicações anteriores"><i /><i /><i /></div> : null}
               <div ref={listRef} className={`profile-feed-list${positioned ? ' is-positioned' : ''}`}>
                 {items.map((post) => (
                   <div
@@ -392,7 +422,7 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
               </div>
             </div>
             <div ref={bottomSentinelRef} className="profile-feed-sentinel" aria-hidden="true" />
-            {isLoadingNext ? <div className="profile-feed-page-loader" aria-label="Carregando mais publicações"><i /><i /><i /></div> : null}
+            {isLoadingNext ? <div className="profile-feed-page-loader" role="status" aria-label="Carregando mais publicações"><i /><i /><i /></div> : null}
             {!hasNext && items.length === total ? <p className="profile-feed-end">Você chegou ao começo dessas memórias.</p> : null}
           </>
         )}
@@ -403,10 +433,14 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
   return overlay ? (
     <div
       ref={scrollViewportRef}
-      className="profile-feed-route-layer"
+      className={`profile-feed-route-layer${isClosing ? ' is-closing' : ''}`}
       role="main"
       aria-label={`Publicações de ${authorName}`}
+      aria-busy={isClosing}
       tabIndex={-1}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget && event.animationName === 'profile-route-layer-exit' && isClosing) finishClose();
+      }}
     >
       {content}
     </div>

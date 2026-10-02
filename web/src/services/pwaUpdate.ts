@@ -1,17 +1,31 @@
+import { APP_VERSION, fetchDeployedAppVersion } from '../config/appVersion';
+
+export { APP_VERSION };
+
+export async function resolvePendingPwaVersion() {
+  return fetchDeployedAppVersion();
+}
+
 const UPDATE_WAIT_MS = 4_000;
 const ACTIVATE_WAIT_MS = 2_500;
+let reloadRequested = false;
+let updateInFlight: Promise<void> | null = null;
 
-function wait(timeout: number) {
-  return new Promise<void>((resolve) => window.setTimeout(resolve, timeout));
+export function reloadPwaOnce() {
+  if (reloadRequested) return;
+  reloadRequested = true;
+  window.location.reload();
 }
 
 function waitForWaitingWorker(registration: ServiceWorkerRegistration) {
   return new Promise<ServiceWorker | null>((resolve) => {
     let settled = false;
     let installing: ServiceWorker | null = null;
+    let timeout = 0;
     const finish = (worker: ServiceWorker | null) => {
       if (settled) return;
       settled = true;
+      window.clearTimeout(timeout);
       registration.removeEventListener('updatefound', onUpdateFound);
       installing?.removeEventListener('statechange', onStateChange);
       resolve(worker);
@@ -22,20 +36,22 @@ function waitForWaitingWorker(registration: ServiceWorkerRegistration) {
       else if (installing?.state === 'redundant') finish(null);
     };
     const onUpdateFound = () => {
+      installing?.removeEventListener('statechange', onStateChange);
       installing = registration.installing;
       if (!installing) return;
       installing.addEventListener('statechange', onStateChange);
       onStateChange();
     };
     registration.addEventListener('updatefound', onUpdateFound);
+    timeout = window.setTimeout(() => finish(registration.waiting), UPDATE_WAIT_MS);
     if (registration.waiting) finish(registration.waiting);
-    window.setTimeout(() => finish(registration.waiting), UPDATE_WAIT_MS);
+    else onUpdateFound();
   });
 }
 
-export async function updatePwaAndReload() {
+async function performPwaUpdate() {
   if (!('serviceWorker' in navigator)) {
-    window.location.reload();
+    reloadPwaOnce();
     return;
   }
 
@@ -47,6 +63,7 @@ export async function updatePwaAndReload() {
     resolveControllerChange();
   };
   navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true });
+  let activationTimer = 0;
 
   try {
     const registrations = await navigator.serviceWorker.getRegistrations();
@@ -58,10 +75,19 @@ export async function updatePwaAndReload() {
 
     if (latestWorker) latestWorker.postMessage({ type: 'SKIP_WAITING' });
     if (latestWorker && !controllerChanged) {
-      await Promise.race([controllerChange, wait(ACTIVATE_WAIT_MS)]);
+      await Promise.race([
+        controllerChange,
+        new Promise<void>((resolve) => { activationTimer = window.setTimeout(resolve, ACTIVATE_WAIT_MS); })
+      ]);
     }
   } finally {
+    window.clearTimeout(activationTimer);
     navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
-    window.location.reload();
+    reloadPwaOnce();
   }
+}
+
+export function updatePwaAndReload() {
+  if (!updateInFlight) updateInFlight = performPwaUpdate().finally(() => { updateInFlight = null; });
+  return updateInFlight;
 }

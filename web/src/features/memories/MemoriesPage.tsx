@@ -33,7 +33,8 @@ class MemoryShareBoundary extends Component<{
   }
 
   componentDidCatch(error: unknown) {
-    console.error('[MemoryShareStudio] A tela de compartilhamento foi isolada após uma falha.', error);
+    if (import.meta.env.DEV) console.error('[MemoryShareStudio] A tela de compartilhamento foi isolada após uma falha.', error);
+    else console.error('[MemoryShareStudio] Não foi possível abrir o compartilhamento.');
     this.props.onFailure();
   }
 
@@ -593,8 +594,11 @@ export function MemoriesPage() {
   const navigate = useNavigate();
   const iosWebKit = isIOSWebKitImageEnvironment();
   const { user, partner, userId } = useSessionBootstrap();
-  const memories = useMemories();
-  const requestedId = (location.state as { photoId?: string } | null)?.photoId;
+  const requestedId = (location.state as { photoId?: string } | null)?.photoId
+    ?? new URLSearchParams(location.search).get('memory') ?? undefined;
+  const [detailPostId, setDetailPostId] = useState(requestedId);
+  const memories = useMemories(detailPostId);
+  const [requestedMemoryMissing, setRequestedMemoryMissing] = useState(false);
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'favorites'>('all');
   const [view, setView] = useState<'feed' | 'gallery'>('feed');
@@ -623,11 +627,22 @@ export function MemoriesPage() {
   };
 
   useEffect(() => {
-    if (requestedId && memories.items.length) {
-      setSelectedPhotoId(memories.items.some((post) => post.id === requestedId) ? `${requestedId}:primary` : null);
-      navigate(location.pathname, { replace: true, state: null });
+    if (requestedId && requestedId !== detailPostId) {
+      setDetailPostId(requestedId);
+      return;
     }
-  }, [location.pathname, memories.items, navigate, requestedId]);
+    if (requestedId && memories.status === 'ready' && requestedId === detailPostId) {
+      const found = memories.items.some((post) => post.id === requestedId);
+      setRequestedMemoryMissing(!found);
+      if (found) {
+        setFilter('all');
+        setSelectedPhotoId(`${requestedId}:primary`);
+        const search = new URLSearchParams(location.search);
+        search.delete('memory');
+        navigate({ pathname: location.pathname, search: search.toString() }, { replace: true, state: null });
+      }
+    }
+  }, [detailPostId, location.pathname, location.search, memories.items, memories.status, navigate, requestedId]);
 
   const authors = useMemo(
     () => new Map([
@@ -760,6 +775,7 @@ export function MemoriesPage() {
   return (
     <PageTransition>
       <div className="app-page memories-page">
+        {requestedMemoryMissing ? <p role="status">Esta memória não está mais disponível neste espaço.</p> : null}
         <div className={`memories-view memories-view--${view}`}>
           {view === 'gallery' ? (
             <>

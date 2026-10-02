@@ -26,9 +26,12 @@ export async function fetchPosts(input: {
   room_id: string;
   requester_user_id: string;
   limit: number;
+  from?: string;
+  to?: string;
+  postId?: string;
 }) {
   await assertRoomMember(input.room_id, input.requester_user_id);
-  return postsModel.getPosts(input.room_id, input.limit);
+  return postsModel.getPosts(input.room_id, input.limit, input);
 }
 
 export async function fetchProfileFeed(input: {

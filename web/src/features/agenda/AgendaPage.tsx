@@ -1,158 +1,328 @@
-import { BellOff, BellRing, CalendarDays, ChevronRight, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { BellOff, BellRing, CalendarDays, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
-import { PageHeader } from '../../components/common/PageHeader';
 import { Modal } from '../../components/common/Modal';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
 import type { CalendarEvent } from '../../types/domain';
-import { dateKeyInTimeZone, formatEventDate } from '../../utils/date';
-import { loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
+import { dateKeyInTimeZone, formatEventDate, localDateInputValue } from '../../utils/date';
+import {
+  expandCalendarEventOccurrences,
+  type CalendarEventOccurrence
+} from '../../utils/eventRecurrence';
+import {
+  clearSessionDataByPrefix,
+  loadSessionData,
+  readSessionData,
+  writeSessionData
+} from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { AgendaEventCard } from './AgendaEventCard';
+import { AgendaListView } from './AgendaListView';
+import { bucketAgendaOccurrences, bucketUpcomingSummaryOccurrences } from './agendaFilters';
+import { deriveBoundedAgendaListOccurrences } from './agendaOccurrenceSelectors';
+import {
+  AgendaShell,
+  type AgendaFilterId,
+  type AgendaViewMode
+} from './AgendaShell';
+import { AgendaDayView, AgendaWeekView } from './AgendaTimelineViews';
 import { CalendarMonth } from './CalendarMonth';
 import { EventComposerModal } from './EventComposerModal';
 import { useAgendaReminders } from './useAgendaReminders';
+import { AgendaMemoriesSection, AgendaSpecialDatesSection } from './AgendaDomainSections';
+import { deriveAgendaSpecialDates, filterAgendaSpecialDates, groupAgendaMemories } from './agendaDomainSelectors';
+import { AGENDA_MEMORY_LIMIT, useAgendaMemories } from './useAgendaMemories';
+import {
+  AGENDA_EVENT_QUERY_LIMIT,
+  agendaEventCacheKey,
+  createAgendaPrimaryDataWindow,
+  loadAgendaEventDataset
+} from './agendaData';
 
-function EventCard({ event, highlighted = false, onOpen }: { event: CalendarEvent; highlighted?: boolean; onOpen: () => void }) {
-  const date = new Date(event.start_time);
-  const formatted = formatEventDate(event.start_time, event.start_timezone);
-  let month = '';
-  let day = '';
-  try {
-    const parts = new Intl.DateTimeFormat('pt-BR', {
-      month: 'short', day: '2-digit', timeZone: event.start_timezone || undefined
-    }).formatToParts(date);
-    month = parts.find((part) => part.type === 'month')?.value ?? '';
-    day = parts.find((part) => part.type === 'day')?.value ?? '';
-  } catch {
-    month = date.toLocaleDateString('pt-BR', { month: 'short' });
-    day = String(date.getDate()).padStart(2, '0');
-  }
-  return (
-    <button
-      className={`agenda-event-card${highlighted ? ' is-highlighted' : ''}`}
-      id={`agenda-event-${event.id}`}
-      type="button"
-      onClick={onOpen}
-      aria-label={`Abrir evento ${event.title}`}
-    >
-      <time dateTime={event.start_time} className="agenda-event-card__date">
-        <span>{month.replace('.', '').toUpperCase()}</span>
-        <strong>{day}</strong>
-      </time>
-      <div className="agenda-event-card__details">
-        <h3>{event.title}</h3>
-        <p>{formatted.dateLabel} · {formatted.timeLabel}</p>
-      </div>
-      <ChevronRight className="agenda-event-card__chevron" size={17} aria-hidden="true" />
-    </button>
-  );
+interface OccurrenceWindow {
+  start: Date;
+  end: Date;
+  key: string;
+}
+
+interface AgendaNavigationState {
+  openComposer?: boolean;
+  openAgendaEvent?: CalendarEventOccurrence;
+  agendaDate?: string;
+  agendaMode?: AgendaViewMode;
+}
+
+function dateAtLocalNoon(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12);
+}
+
+function navigationDate(value?: string) {
+  if (!value) return dateAtLocalNoon(new Date());
+  const parsed = new Date(`${value}T12:00:00`);
+  return Number.isNaN(parsed.getTime()) ? dateAtLocalNoon(new Date()) : parsed;
+}
+
+function startOfWeek(date: Date) {
+  const start = dateAtLocalNoon(date);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  return start;
+}
+
+function monthOccurrenceWindow(month: Date): OccurrenceWindow {
+  const start = new Date(month.getFullYear(), month.getMonth(), -1);
+  const end = new Date(month.getFullYear(), month.getMonth() + 1, 3);
+  return {
+    start,
+    end,
+    key: `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`
+  };
+}
+
+function dayOccurrenceWindow(date: Date): OccurrenceWindow {
+  const day = dateAtLocalNoon(date);
+  // The small guard keeps event-timezone calendar dates complete; rendering
+  // below still retains only the requested day.
+  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1);
+  const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 2);
+  return { start, end, key: `day:${localDateInputValue(day)}` };
+}
+
+function weekOccurrenceWindow(date: Date): OccurrenceWindow {
+  const firstDay = startOfWeek(date);
+  // Match the Month view's bounded timezone guard at both period edges.
+  const start = new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate() - 1);
+  const end = new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate() + 8);
+  return { start, end, key: `week:${localDateInputValue(firstDay)}` };
+}
+
+function periodOccurrenceWindow(date: Date, mode: AgendaViewMode) {
+  if (mode === 'day') return dayOccurrenceWindow(date);
+  if (mode === 'week') return weekOccurrenceWindow(date);
+  return monthOccurrenceWindow(new Date(date.getFullYear(), date.getMonth(), 1));
+}
+
+function weekDateKeys(date: Date) {
+  const firstDay = startOfWeek(date);
+  return new Set(Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(firstDay);
+    day.setDate(day.getDate() + index);
+    return localDateInputValue(day);
+  }));
+}
+
+function windowContains(container: OccurrenceWindow, candidate: OccurrenceWindow) {
+  return candidate.start >= container.start && candidate.end <= container.end;
 }
 
 export function AgendaPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const openComposerFromNavigation = Boolean(
-    (location.state as { openComposer?: boolean } | null)?.openComposer
-  );
+  const navigationState = location.state as AgendaNavigationState | null;
+  const openComposerFromNavigation = Boolean(navigationState?.openComposer);
+  const openEventFromNavigation = navigationState?.openAgendaEvent ?? null;
   const { calendar } = useAppServices();
-  const { room, userId } = useSessionBootstrap();
-  const cacheKey = `agenda:${room?.room_id ?? ''}:${userId ?? ''}`;
+  const { room, userId, user, partner } = useSessionBootstrap();
+  const [dataWindow] = useState(createAgendaPrimaryDataWindow);
+  const cacheKey = agendaEventCacheKey(room?.room_id ?? '', userId ?? '');
   const cached = readSessionData<CalendarEvent[]>(cacheKey);
   const [events, setEvents] = useState<CalendarEvent[]>(() => cached.hit ? cached.value : []);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => cached.hit ? 'ready' : 'loading');
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(openComposerFromNavigation);
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [composerEvent, setComposerEvent] = useState<CalendarEvent | null>(null);
+  const [mode, setMode] = useState<AgendaViewMode>(navigationState?.agendaMode ?? 'month');
+  const [activeFilter, setActiveFilter] = useState<AgendaFilterId>('all');
+  const [cursorDate, setCursorDate] = useState(() => navigationDate(navigationState?.agendaDate));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [selectedDateEvents, setSelectedDateEvents] = useState<CalendarEvent[]>([]);
-  const [selectedDateStatus, setSelectedDateStatus] = useState<'loading' | 'ready' | 'error'>('ready');
-  const [selectedDateError, setSelectedDateError] = useState<string | null>(null);
-  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [periodEvents, setPeriodEvents] = useState<CalendarEvent[]>([]);
+  const [periodEventsWindow, setPeriodEventsWindow] = useState<OccurrenceWindow | null>(null);
+  const [periodRequestKey, setPeriodRequestKey] = useState<string | null>(null);
+  const [periodStatus, setPeriodStatus] = useState<'loading' | 'ready' | 'error'>('ready');
+  const [periodError, setPeriodError] = useState<string | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEventOccurrence | null>(openEventFromNavigation);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeletingEvent, setIsDeletingEvent] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const handledDeepLinkRef = useRef<string | null>(null);
-  const selectedDateRequestRef = useRef(0);
+  const eventsRequestRef = useRef(0);
+  const periodRequestRef = useRef(0);
+  const periodEventsWindowRef = useRef<OccurrenceWindow | null>(null);
+  const periodPendingWindowRef = useRef<OccurrenceWindow | null>(null);
   const reminders = useAgendaReminders();
   const requestedEventId = new URLSearchParams(location.search).get('event');
+  const displayedMonth = useMemo(
+    () => new Date(cursorDate.getFullYear(), cursorDate.getMonth(), 1),
+    [cursorDate]
+  );
+  const currentMonthWindow = useMemo(() => monthOccurrenceWindow(displayedMonth), [displayedMonth]);
+  const activePeriodWindow = useMemo(
+    () => periodOccurrenceWindow(cursorDate, mode),
+    [cursorDate, mode]
+  );
+  const memoryRange = useMemo(() => {
+    if (mode === 'week') {
+      const start = startOfWeek(cursorDate);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 6);
+      return { from: localDateInputValue(start), to: localDateInputValue(end) };
+    }
+    if (mode === 'day') {
+      const day = localDateInputValue(cursorDate);
+      return { from: day, to: day };
+    }
+    return {
+      from: localDateInputValue(displayedMonth),
+      to: localDateInputValue(new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 0))
+    };
+  }, [cursorDate, displayedMonth, mode]);
+  const todayDateKey = localDateInputValue(new Date());
+  const yesterdayDateKey = useMemo(() => {
+    const yesterday = new Date(`${todayDateKey}T12:00:00`);
+    yesterday.setDate(yesterday.getDate() - 1);
+    return localDateInputValue(yesterday);
+  }, [todayDateKey]);
+  const domainMemories = useAgendaMemories(memoryRange.from, memoryRange.to < todayDateKey ? memoryRange.to : yesterdayDateKey,
+    mode !== 'list' && memoryRange.from < todayDateKey);
+  const memoriesByDate = useMemo(() => groupAgendaMemories(domainMemories.items, todayDateKey), [domainMemories.items, todayDateKey]);
+  const memoryDateKeys = useMemo(() => new Set(memoriesByDate.keys()), [memoriesByDate]);
+  const memoryFocusDate = mode === 'day' ? localDateInputValue(cursorDate) : mode === 'month' ? selectedDate : null;
+  const pastMemoryFocusDate = memoryFocusDate && memoryFocusDate < todayDateKey ? memoryFocusDate : null;
 
   useEffect(() => {
-    if (!openComposerFromNavigation) return;
-    setIsComposerOpen(true);
+    if (!navigationState) return;
+    if (navigationState.agendaMode) setMode(navigationState.agendaMode);
+    if (navigationState.agendaDate) setCursorDate(navigationDate(navigationState.agendaDate));
+    if (openComposerFromNavigation) {
+      setComposerEvent(null);
+      setIsComposerOpen(true);
+    }
+    if (openEventFromNavigation) {
+      handledDeepLinkRef.current = String(
+        openEventFromNavigation.source_event_id || openEventFromNavigation.id
+      );
+      setDeleteError(null);
+      setIsConfirmingDelete(false);
+      setSelectedEvent(openEventFromNavigation);
+    }
     navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
-  }, [location.pathname, location.search, navigate, openComposerFromNavigation]);
+  }, [
+    location.pathname,
+    location.search,
+    navigate,
+    navigationState,
+    openComposerFromNavigation,
+    openEventFromNavigation
+  ]);
 
   const load = useCallback(async (refreshing = false, silent = false) => {
     if (!room?.room_id || !userId) return;
+    const requestId = ++eventsRequestRef.current;
     if (refreshing && !silent) setIsRefreshing(true);
     else if (!readSessionData<CalendarEvent[]>(cacheKey).hit) setStatus('loading');
     setError(null);
     try {
-      const data = await loadSessionData(
-        cacheKey,
-        () => calendar.listUpcoming(room.room_id, userId, { from: new Date().toISOString(), limit: 100 }),
+      const data = await loadAgendaEventDataset(
+        calendar,
+        room.room_id,
+        userId,
+        dataWindow,
         refreshing
       );
+      if (eventsRequestRef.current !== requestId) return;
       setEvents(data);
       setStatus('ready');
     } catch (reason) {
+      if (eventsRequestRef.current !== requestId) return;
       setError(reason instanceof Error ? reason.message : 'Não foi possível carregar a agenda.');
       setStatus('error');
     } finally {
-      if (!silent) setIsRefreshing(false);
+      if (eventsRequestRef.current === requestId) setIsRefreshing(false);
     }
-  }, [cacheKey, calendar, room?.room_id, userId]);
+  }, [cacheKey, calendar, dataWindow, room?.room_id, userId]);
 
-  const loadSelectedDate = useCallback(async (date: string, refreshing = false) => {
+  const loadPeriodWindow = useCallback(async (range: OccurrenceWindow, refreshing = false) => {
     if (!room?.room_id || !userId) return;
-    const requestId = ++selectedDateRequestRef.current;
-    const dayCacheKey = `agenda-day:${room.room_id}:${userId}:${date}`;
-    if (!readSessionData<CalendarEvent[]>(dayCacheKey).hit) setSelectedDateStatus('loading');
-    setSelectedDateError(null);
+    if (windowContains(dataWindow, range)) {
+      periodRequestRef.current += 1;
+      setPeriodEvents([]);
+      periodEventsWindowRef.current = null;
+      periodPendingWindowRef.current = null;
+      setPeriodEventsWindow(null);
+      setPeriodRequestKey(null);
+      setPeriodError(null);
+      setPeriodStatus('ready');
+      return;
+    }
+    const loadedPeriodWindow = periodEventsWindowRef.current;
+    if (!refreshing && loadedPeriodWindow && windowContains(loadedPeriodWindow, range)) {
+      setPeriodRequestKey(range.key);
+      setPeriodError(null);
+      setPeriodStatus('ready');
+      return;
+    }
+    const pendingPeriodWindow = periodPendingWindowRef.current;
+    if (!refreshing && pendingPeriodWindow && windowContains(pendingPeriodWindow, range)) {
+      setPeriodRequestKey(range.key);
+      setPeriodError(null);
+      setPeriodStatus('loading');
+      return;
+    }
+
+    const requestId = ++periodRequestRef.current;
+    periodPendingWindowRef.current = range;
+    const cacheScope = range.key.startsWith('day:') || range.key.startsWith('week:')
+      ? 'period'
+      : 'month';
+    const periodCacheKey = `${cacheKey}:${cacheScope}:${range.key}`;
+    const cachedPeriod = readSessionData<CalendarEvent[]>(periodCacheKey);
+    setPeriodRequestKey(range.key);
+    if (cachedPeriod.hit) {
+      setPeriodEvents(cachedPeriod.value);
+      periodEventsWindowRef.current = range;
+      setPeriodEventsWindow(range);
+      setPeriodStatus('ready');
+    } else {
+      setPeriodEvents([]);
+      setPeriodStatus('loading');
+    }
+    setPeriodError(null);
 
     try {
-      const startOfDay = new Date(`${date}T00:00:00`);
       const data = await loadSessionData(
-        dayCacheKey,
-        async () => {
-          const candidates = await calendar.listUpcoming(room.room_id, userId, {
-            from: startOfDay.toISOString(),
-            limit: 100
-          });
-          return candidates.filter(
-            (event) => dateKeyInTimeZone(event.start_time, event.start_timezone) === date
-          );
-        },
+        periodCacheKey,
+        () => calendar.listUpcoming(room.room_id, userId, {
+          from: range.start.toISOString(),
+          to: range.end.toISOString(),
+          limit: AGENDA_EVENT_QUERY_LIMIT,
+          includeRecurringSources: true
+        }),
         refreshing
       );
-      if (selectedDateRequestRef.current !== requestId) return;
-      setSelectedDateEvents(data);
-      setSelectedDateStatus('ready');
+      if (periodRequestRef.current !== requestId) return;
+      periodPendingWindowRef.current = null;
+      setPeriodEvents(data);
+      periodEventsWindowRef.current = range;
+      setPeriodEventsWindow(range);
+      setPeriodStatus('ready');
     } catch (reason) {
-      if (selectedDateRequestRef.current !== requestId) return;
-      setSelectedDateError(reason instanceof Error ? reason.message : 'Não foi possível carregar os planos deste dia.');
-      setSelectedDateStatus('error');
+      if (periodRequestRef.current !== requestId) return;
+      periodPendingWindowRef.current = null;
+      setPeriodError(reason instanceof Error ? reason.message : 'Não foi possível carregar este período.');
+      setPeriodStatus('error');
     }
-  }, [calendar, room?.room_id, userId]);
+  }, [cacheKey, calendar, dataWindow, room?.room_id, userId]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    if (!selectedDate) {
-      selectedDateRequestRef.current += 1;
-      setSelectedDateEvents([]);
-      setSelectedDateError(null);
-      setSelectedDateStatus('ready');
-      return;
-    }
-    void loadSelectedDate(selectedDate);
-  }, [loadSelectedDate, selectedDate]);
+    if (mode !== 'list') void loadPeriodWindow(activePeriodWindow);
+  }, [activePeriodWindow, loadPeriodWindow, mode]);
   useEffect(() => {
     if (!room?.room_id) return;
     return subscribeToRoomChanges({
@@ -161,35 +331,202 @@ export function AgendaPage() {
       events: true,
       onEventsChanged: () => {
         void load(true, true);
-        if (selectedDate) void loadSelectedDate(selectedDate, true);
+        if (mode !== 'list') void loadPeriodWindow(activePeriodWindow, true);
       }
     });
-  }, [load, loadSelectedDate, room?.room_id, selectedDate]);
+  }, [activePeriodWindow, load, loadPeriodWindow, mode, room?.room_id]);
 
   useEffect(() => {
     if (!requestedEventId || handledDeepLinkRef.current === requestedEventId) return;
     const requestedEvent = events.find((event) => String(event.id) === requestedEventId);
     if (!requestedEvent) return;
     handledDeepLinkRef.current = requestedEventId;
-    setSelectedDate(dateKeyInTimeZone(requestedEvent.start_time, requestedEvent.start_timezone));
+    const eventDate = dateKeyInTimeZone(requestedEvent.start_time, requestedEvent.start_timezone);
+    setSelectedDate(eventDate);
+    const parsedEventDate = new Date(`${eventDate}T12:00:00`);
+    if (!Number.isNaN(parsedEventDate.getTime())) setCursorDate(parsedEventDate);
   }, [events, requestedEventId]);
 
-  const visibleEvents = useMemo(
+  const currentMonthUsesPrimaryWindow = windowContains(dataWindow, currentMonthWindow);
+  const currentMonthUsesExtendedWindow = Boolean(
+    periodEventsWindow && windowContains(periodEventsWindow, currentMonthWindow)
+  );
+  const shouldExpandMonth = mode === 'month';
+  const primaryMonthOccurrences = useMemo(() => (
+    shouldExpandMonth && currentMonthUsesPrimaryWindow
+      ? expandCalendarEventOccurrences(
+          events,
+          currentMonthWindow.start,
+          currentMonthWindow.end,
+          { maxOccurrences: 2000 }
+        )
+      : []
+  ), [currentMonthUsesPrimaryWindow, currentMonthWindow, events, shouldExpandMonth]);
+  const extendedMonthOccurrences = useMemo(() => (
+    shouldExpandMonth && currentMonthUsesExtendedWindow
+      ? expandCalendarEventOccurrences(
+        periodEvents,
+        currentMonthWindow.start,
+        currentMonthWindow.end,
+        { maxOccurrences: 2000 }
+        )
+      : []
+  ), [currentMonthUsesExtendedWindow, currentMonthWindow, periodEvents, shouldExpandMonth]);
+  const monthOccurrences = useMemo(() => {
+    const monthPrefix = currentMonthWindow.key;
+    const source = currentMonthUsesPrimaryWindow ? primaryMonthOccurrences : extendedMonthOccurrences;
+    return source.filter((event) => (
+      dateKeyInTimeZone(event.start_time, event.start_timezone).startsWith(monthPrefix)
+    ));
+  }, [currentMonthUsesPrimaryWindow, currentMonthWindow.key, extendedMonthOccurrences, primaryMonthOccurrences]);
+  const monthOccurrenceBuckets = useMemo(
+    () => bucketAgendaOccurrences(monthOccurrences, userId),
+    [monthOccurrences, userId]
+  );
+  const calendarEvents = monthOccurrenceBuckets[activeFilter];
+  const selectedDateEvents = useMemo(
     () => selectedDate
-      ? selectedDateEvents
-      : events.filter((event) => new Date(event.start_time).getTime() >= Date.now()),
-    [events, selectedDate, selectedDateEvents]
+      ? calendarEvents.filter((event) => dateKeyInTimeZone(event.start_time, event.start_timezone) === selectedDate)
+      : [],
+    [calendarEvents, selectedDate]
   );
-  const calendarEvents = useMemo(
-    () => selectedDateEvents.length === 0
+  const isTimelineMode = mode === 'day' || mode === 'week';
+  const activePeriodUsesPrimaryWindow = windowContains(dataWindow, activePeriodWindow);
+  const activePeriodUsesExtendedWindow = Boolean(
+    periodEventsWindow && windowContains(periodEventsWindow, activePeriodWindow)
+  );
+  const timelineOccurrences = useMemo(() => {
+    if (!isTimelineMode) return [];
+    const source = activePeriodUsesPrimaryWindow
       ? events
-      : [...new Map([...events, ...selectedDateEvents].map((event) => [event.id, event])).values()],
-    [events, selectedDateEvents]
+      : activePeriodUsesExtendedWindow ? periodEvents : [];
+    return expandCalendarEventOccurrences(
+      source,
+      activePeriodWindow.start,
+      activePeriodWindow.end,
+      { maxOccurrences: mode === 'day' ? 400 : 1200 }
+    );
+  }, [
+    activePeriodUsesExtendedWindow,
+    activePeriodUsesPrimaryWindow,
+    activePeriodWindow,
+    events,
+    isTimelineMode,
+    mode,
+    periodEvents
+  ]);
+  const timelineOccurrenceBuckets = useMemo(
+    () => bucketAgendaOccurrences(timelineOccurrences, userId),
+    [timelineOccurrences, userId]
   );
+  const filteredTimelineOccurrences = timelineOccurrenceBuckets[activeFilter];
+  const focusedDateKey = localDateInputValue(cursorDate);
+  const focusedDayEvents = useMemo(
+    () => filteredTimelineOccurrences.filter((event) => (
+      dateKeyInTimeZone(event.start_time, event.start_timezone) === focusedDateKey
+    )),
+    [filteredTimelineOccurrences, focusedDateKey]
+  );
+  const visibleWeekDateKeys = useMemo(() => weekDateKeys(cursorDate), [cursorDate]);
+  const focusedWeekEvents = useMemo(
+    () => filteredTimelineOccurrences.filter((event) => (
+      visibleWeekDateKeys.has(dateKeyInTimeZone(event.start_time, event.start_timezone))
+    )),
+    [filteredTimelineOccurrences, visibleWeekDateKeys]
+  );
+  const agendaReferenceTime = useMemo(() => new Date(), [events]);
+  const listOccurrences = useMemo(
+    () => deriveBoundedAgendaListOccurrences(events, agendaReferenceTime, dataWindow.end),
+    [agendaReferenceTime, dataWindow.end, events]
+  );
+  const upcomingSummaryBuckets = useMemo(
+    () => bucketUpcomingSummaryOccurrences(listOccurrences, userId, agendaReferenceTime),
+    [agendaReferenceTime, listOccurrences, userId]
+  );
+  const upcomingEvents = upcomingSummaryBuckets[mode === 'list' ? 'list' : 'default'][activeFilter];
+  const specialDateOccurrences = mode === 'month' ? monthOccurrences : mode === 'list' ? listOccurrences : timelineOccurrences;
+  const specialDateStart = useMemo(() => mode === 'list' ? new Date(`${todayDateKey}T00:00:00`) : activePeriodWindow.start,
+    [activePeriodWindow, mode, todayDateKey]);
+  const specialDateEnd = mode === 'list' ? dataWindow.end : activePeriodWindow.end;
+  const derivedSpecialDates = useMemo(() => deriveAgendaSpecialDates({
+    room, user, partner, start: specialDateStart, end: specialDateEnd,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', events: specialDateOccurrences
+  }), [partner, room, specialDateOccurrences, specialDateStart, specialDateEnd, user]);
+  const filteredSpecialDates = useMemo(() => filterAgendaSpecialDates(derivedSpecialDates, activeFilter), [activeFilter, derivedSpecialDates]);
+  const visibleSpecialDates = useMemo(() => {
+    if (mode === 'month') return filteredSpecialDates.filter((item) => selectedDate
+      ? item.date === selectedDate : item.date.startsWith(currentMonthWindow.key));
+    if (mode === 'week') return filteredSpecialDates.filter((item) => visibleWeekDateKeys.has(item.date));
+    if (mode === 'day') return filteredSpecialDates.filter((item) => item.date === focusedDateKey);
+    const seen = new Set<string>();
+    return filteredSpecialDates.filter((item) => {
+      const sourceId = item.source.kind === 'relationship' ? item.source.roomId : item.source.userId;
+      if (item.date < todayDateKey || seen.has(sourceId)) return false;
+      seen.add(sourceId);
+      return true;
+    });
+  }, [currentMonthWindow.key, filteredSpecialDates, focusedDateKey, mode, selectedDate, todayDateKey, visibleWeekDateKeys]);
+  const visibleEvents = selectedDate ? selectedDateEvents : upcomingEvents;
+  const currentMonthStatus = currentMonthUsesPrimaryWindow
+    ? status
+    : periodRequestKey === currentMonthWindow.key ? periodStatus : 'loading';
+  const currentMonthError = currentMonthUsesPrimaryWindow ? error : periodError;
+  const activePeriodStatus = activePeriodUsesPrimaryWindow
+    ? status
+    : periodRequestKey === activePeriodWindow.key ? periodStatus : 'loading';
+  const activePeriodError = activePeriodUsesPrimaryWindow ? error : periodError;
   const selectedEventFormatted = useMemo(
     () => selectedEvent ? formatEventDate(selectedEvent.start_time, selectedEvent.start_timezone) : null,
     [selectedEvent]
   );
+  const selectCalendarDate = useCallback((date: string) => {
+    setSelectedDate((current) => current === date ? null : date);
+  }, []);
+
+  const changeCalendarMonth = useCallback((nextMonth: Date) => {
+    setCursorDate(dateAtLocalNoon(nextMonth));
+    setSelectedDate(null);
+  }, []);
+
+  const changeAgendaMode = useCallback((nextMode: AgendaViewMode) => {
+    if ((nextMode === 'day' || nextMode === 'week') && selectedDate) {
+      const selected = new Date(`${selectedDate}T12:00:00`);
+      if (!Number.isNaN(selected.getTime())) setCursorDate(selected);
+    }
+    if (nextMode !== 'month') setSelectedDate(null);
+    setMode(nextMode);
+  }, [selectedDate]);
+
+  const selectWeekDay = useCallback((date: string) => {
+    const selected = new Date(`${date}T12:00:00`);
+    if (!Number.isNaN(selected.getTime())) setCursorDate(selected);
+    setSelectedDate(null);
+    setMode('day');
+  }, []);
+
+  const retryActivePeriod = useCallback(() => {
+    if (activePeriodUsesPrimaryWindow) void load(true);
+    else void loadPeriodWindow(activePeriodWindow, true);
+  }, [activePeriodUsesPrimaryWindow, activePeriodWindow, load, loadPeriodWindow]);
+
+  const refreshAgenda = useCallback(() => {
+    void load(true);
+    void domainMemories.refresh();
+    if (mode !== 'list' && !activePeriodUsesPrimaryWindow) {
+      void loadPeriodWindow(activePeriodWindow, true);
+    }
+  }, [activePeriodUsesPrimaryWindow, activePeriodWindow, domainMemories.refresh, load, loadPeriodWindow, mode]);
+
+  const openEvent = useCallback((event: CalendarEventOccurrence) => {
+    setDeleteError(null);
+    setIsConfirmingDelete(false);
+    setSelectedEvent(event);
+  }, []);
+
+  const openCreateComposer = useCallback(() => {
+    setComposerEvent(null);
+    setIsComposerOpen(true);
+  }, []);
 
   const closeEventDialog = useCallback(() => {
     if (isDeletingEvent) return;
@@ -204,20 +541,15 @@ export function AgendaPage() {
     setDeleteError(null);
     try {
       await calendar.remove(selectedEvent.id, room.room_id);
-      const eventDate = dateKeyInTimeZone(selectedEvent.start_time, selectedEvent.start_timezone);
+      eventsRequestRef.current += 1;
+      periodRequestRef.current += 1;
+      clearSessionDataByPrefix(cacheKey);
       setEvents((current) => {
         const next = current.filter((event) => event.id !== selectedEvent.id);
         writeSessionData(cacheKey, next);
-        const homeCacheKey = `home-events:${room.room_id}:${userId ?? ''}`;
-        const homeCached = readSessionData<CalendarEvent[]>(homeCacheKey);
-        if (homeCached.hit) writeSessionData(homeCacheKey, next.slice(0, 3));
         return next;
       });
-      setSelectedDateEvents((current) => {
-        const next = current.filter((event) => event.id !== selectedEvent.id);
-        writeSessionData(`agenda-day:${room.room_id}:${userId ?? ''}:${eventDate}`, next);
-        return next;
-      });
+      setPeriodEvents((current) => current.filter((event) => event.id !== selectedEvent.id));
       setSelectedEvent(null);
       setIsConfirmingDelete(false);
     } catch {
@@ -225,24 +557,102 @@ export function AgendaPage() {
     } finally {
       setIsDeletingEvent(false);
     }
-  }, [cacheKey, calendar, room?.room_id, selectedEvent, userId]);
+  }, [cacheKey, calendar, room?.room_id, selectedEvent]);
+
+  const saveEventToAgenda = useCallback((saved: CalendarEvent) => {
+    const sortEvents = (items: CalendarEvent[]) => [...items].sort(
+      (left, right) => new Date(left.start_time).getTime() - new Date(right.start_time).getTime()
+    );
+    const upsert = (items: CalendarEvent[]) => {
+      const unique = new Map(items.map((item) => [item.id, item]));
+      unique.set(saved.id, saved);
+      return sortEvents([...unique.values()]);
+    };
+    eventsRequestRef.current += 1;
+    periodRequestRef.current += 1;
+    clearSessionDataByPrefix(cacheKey);
+    setEvents((current) => {
+      const next = upsert(current);
+      writeSessionData(cacheKey, next);
+      return next;
+    });
+
+    setPeriodEvents((current) => upsert(current));
+    setComposerEvent(null);
+  }, [cacheKey]);
 
   return (
     <PageTransition>
       <div className="app-page agenda-page">
-        <PageHeader
-          eyebrow="MOMENTOS A DOIS"
-          title="Agenda"
-          action={<Button className="button--compact" icon={<Plus size={18} />} onClick={() => setIsComposerOpen(true)}>Novo</Button>}
-        />
+        <AgendaShell
+          mode={mode}
+          activeFilter={activeFilter}
+          onModeChange={changeAgendaMode}
+          onFilterChange={setActiveFilter}
+          onCreate={openCreateComposer}
+        >
+          {mode === 'month' ? (
+            <>
+              {currentMonthStatus === 'loading' ? <p className="agenda-period-state" role="status">Carregando eventos do mês…</p> : null}
+              {currentMonthStatus === 'error' ? (
+                <button
+                  className="agenda-period-state is-error"
+                  type="button"
+                  onClick={retryActivePeriod}
+                >
+                  {currentMonthError ?? 'Não foi possível carregar este mês.'} Tentar novamente
+                </button>
+              ) : null}
+              <CalendarMonth
+                month={displayedMonth}
+                events={calendarEvents}
+                selectedDate={selectedDate}
+                onMonthChange={changeCalendarMonth}
+                onSelectDate={selectCalendarDate}
+                specialDates={filteredSpecialDates}
+                memoryDates={memoryDateKeys}
+              />
+            </>
+          ) : mode === 'list' ? (
+            status === 'loading' ? (
+              <ContentSkeleton variant="agenda" label="Organizando seus eventos…" />
+            ) : status === 'error' ? (
+              <ErrorState message={error ?? undefined} onRetry={() => void load()} />
+            ) : (
+              <AgendaListView
+                events={listOccurrences}
+                referenceTime={agendaReferenceTime}
+                activeFilter={activeFilter}
+                userId={userId}
+                requestedEventId={requestedEventId}
+                onOpenEvent={openEvent}
+              />
+            )
+          ) : activePeriodStatus === 'loading' ? (
+            <ContentSkeleton variant="agenda" label={mode === 'day' ? 'Organizando este dia…' : 'Organizando esta semana…'} />
+          ) : activePeriodStatus === 'error' ? (
+            <ErrorState message={activePeriodError ?? undefined} onRetry={retryActivePeriod} />
+          ) : mode === 'day' ? (
+            <AgendaDayView
+              key={focusedDateKey}
+              date={focusedDateKey}
+              events={focusedDayEvents}
+              onOpenEvent={openEvent}
+            />
+          ) : (
+            <AgendaWeekView
+              anchorDate={cursorDate}
+              events={focusedWeekEvents}
+              onOpenEvent={openEvent}
+              onSelectDay={selectWeekDay}
+            />
+          )}
+        </AgendaShell>
 
-        <CalendarMonth
-          month={month}
-          events={calendarEvents}
-          selectedDate={selectedDate}
-          onMonthChange={setMonth}
-          onSelectDate={(date) => setSelectedDate((current) => current === date ? null : date)}
-        />
+        <AgendaSpecialDatesSection items={visibleSpecialDates} />
+        <AgendaMemoriesSection items={pastMemoryFocusDate ? memoriesByDate.get(pastMemoryFocusDate) ?? [] : []}
+          date={pastMemoryFocusDate} status={domainMemories.status} onRetry={() => void domainMemories.refresh()}
+          user={user} partner={partner} userId={userId} limited={domainMemories.items.length >= AGENDA_MEMORY_LIMIT} />
 
         {reminders.status === 'available' || reminders.status === 'activating' || reminders.status === 'error' ? (
           <section className="agenda-reminder-prompt" aria-labelledby="agenda-reminder-title">
@@ -283,38 +693,38 @@ export function AgendaPage() {
             ) : null}
           </header>
 
-          {(selectedDate ? selectedDateStatus : status) === 'loading' ? (
+          {(selectedDate ? currentMonthStatus : status) === 'loading' ? (
             <ContentSkeleton variant="agenda" label="Carregando seus planos…" />
-          ) : (selectedDate ? selectedDateStatus : status) === 'error' ? (
+          ) : (selectedDate ? currentMonthStatus : status) === 'error' ? (
             <ErrorState
-              message={(selectedDate ? selectedDateError : error) ?? undefined}
-              onRetry={() => selectedDate ? void loadSelectedDate(selectedDate, true) : void load()}
+              message={(selectedDate ? currentMonthError : error) ?? undefined}
+              onRetry={() => selectedDate ? retryActivePeriod() : void load()}
             />
           ) : visibleEvents.length === 0 ? (
             <EmptyState
               icon={CalendarDays}
-              title={selectedDate ? 'Nada planejado neste dia' : 'Nada planejado ainda'}
-              description={selectedDate ? 'Escolha outra data ou crie um novo momento.' : 'Quando vocês combinarem algo, ele aparece aqui.'}
-              action={<Button variant="secondary" icon={<Plus size={17} />} onClick={() => setIsComposerOpen(true)}>Planejar</Button>}
+              title={activeFilter !== 'all'
+                ? 'Nenhum evento neste filtro'
+                : selectedDate ? 'Nada planejado neste dia' : 'Nada planejado ainda'}
+              description={activeFilter !== 'all'
+                ? 'Tente outro filtro para ver mais momentos.'
+                : selectedDate ? 'Escolha outra data ou crie um novo momento.' : 'Quando vocês combinarem algo, ele aparece aqui.'}
+              action={<Button variant="secondary" icon={<Plus size={17} />} onClick={openCreateComposer}>Planejar</Button>}
             />
           ) : (
             <div className="agenda-event-list">{visibleEvents.map((event) => (
-              <EventCard
-                key={event.id}
+              <AgendaEventCard
+                key={event.occurrence_id}
                 event={event}
                 highlighted={String(event.id) === requestedEventId}
-                onOpen={() => {
-                  setDeleteError(null);
-                  setIsConfirmingDelete(false);
-                  setSelectedEvent(event);
-                }}
+                onOpen={openEvent}
               />
             ))}</div>
           )}
         </section>
 
         {status === 'ready' ? (
-          <button className="refresh-button" type="button" onClick={() => void load(true)} disabled={isRefreshing}>
+          <button className="refresh-button" type="button" onClick={refreshAgenda} disabled={isRefreshing}>
             <RefreshCw className={isRefreshing ? 'spin' : ''} size={16} />
             {isRefreshing ? 'Atualizando…' : 'Atualizar agenda'}
           </button>
@@ -322,41 +732,22 @@ export function AgendaPage() {
 
         <EventComposerModal
           isOpen={isComposerOpen || openComposerFromNavigation}
-          onClose={() => setIsComposerOpen(false)}
-          onCreated={(created) => {
-            setEvents((current) => {
-              const unique = new Map(current.map((event) => [event.id, event]));
-              unique.set(created.id, created);
-              const next = [...unique.values()].sort(
-                (left, right) => new Date(left.start_time).getTime() - new Date(right.start_time).getTime()
-              );
-              writeSessionData(cacheKey, next);
-              const homeCacheKey = `home-events:${room?.room_id ?? ''}:${userId ?? ''}`;
-              const homeCached = readSessionData<CalendarEvent[]>(homeCacheKey);
-              if (homeCached.hit) writeSessionData(homeCacheKey, [...next].slice(0, 3));
-              return next;
-            });
-
-            const createdDate = dateKeyInTimeZone(created.start_time, created.start_timezone);
-            if (createdDate === selectedDate) {
-              setSelectedDateEvents((current) => {
-                const unique = new Map(current.map((event) => [event.id, event]));
-                unique.set(created.id, created);
-                const next = [...unique.values()].sort(
-                  (left, right) => new Date(left.start_time).getTime() - new Date(right.start_time).getTime()
-                );
-                writeSessionData(`agenda-day:${room?.room_id ?? ''}:${userId ?? ''}:${createdDate}`, next);
-                return next;
-              });
-            }
+          event={composerEvent}
+          reminders={reminders}
+          onClose={() => {
+            setIsComposerOpen(false);
+            setComposerEvent(null);
           }}
+          onSaved={saveEventToAgenda}
         />
 
         <Modal
           isOpen={Boolean(selectedEvent)}
           onClose={closeEventDialog}
-          backdropVariant="strong-blur"
+          backdropVariant="light-blur"
+          motionPreset="fast"
           size="sm"
+          className="agenda-event-details-modal"
           title={isConfirmingDelete ? 'Excluir evento?' : selectedEvent?.title ?? 'Evento'}
           description={isConfirmingDelete
             ? 'Esse evento será removido da Agenda.'
@@ -371,6 +762,22 @@ export function AgendaPage() {
           ) : (
             <>
               <Button variant="ghost" onClick={closeEventDialog}>Fechar</Button>
+              <Button
+                variant="secondary"
+                icon={<Pencil size={16} />}
+                onClick={() => {
+                  if (!selectedEvent) return;
+                  const sourceEvent = [...events, ...periodEvents]
+                    .find((event) => event.id === selectedEvent.source_event_id);
+                  setComposerEvent(sourceEvent ?? {
+                    ...selectedEvent,
+                    start_time: selectedEvent.source_start_time,
+                    end_time: selectedEvent.source_end_time
+                  });
+                  setSelectedEvent(null);
+                  setIsComposerOpen(true);
+                }}
+              >Editar</Button>
               <Button variant="danger" icon={<Trash2 size={16} />} onClick={() => setIsConfirmingDelete(true)}>Excluir evento</Button>
             </>
           )}
@@ -384,6 +791,7 @@ export function AgendaPage() {
                 <span>Quando</span>
                 <strong>{selectedEventFormatted?.dateLabel}</strong>
                 <small>{selectedEventFormatted?.timeLabel}</small>
+                {selectedEvent.recurrence ? <small>Recorrente · editar altera a série</small> : null}
               </div>
             </div>
           ) : null}

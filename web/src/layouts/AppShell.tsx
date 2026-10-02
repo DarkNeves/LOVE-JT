@@ -567,6 +567,7 @@ export function AppShell() {
         ref={contentRef}
         className="app-shell__content"
         id="main-content"
+        tabIndex={-1}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(event) => finishGesture(event)}

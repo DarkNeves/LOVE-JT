@@ -101,11 +101,12 @@ export function reportMemoryShareExportFailure(stage: MemoryShareExportStage, re
   const error = stagedError(stage, reason);
   if (!reportedExportErrors.has(error)) {
     reportedExportErrors.add(error);
-    console.error(`[MemoryShareExport] stage=${error.stage}`, {
+    if (import.meta.env.DEV) console.error(`[MemoryShareExport] stage=${error.stage}`, {
       httpStatus: error.httpStatus,
       errorName: error.sourceName,
       errorMessage: error.message
     });
+    else console.error(`[MemoryShareExport] stage=${error.stage}`);
   }
   return error;
 }

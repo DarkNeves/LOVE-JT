@@ -3,12 +3,11 @@ import {
   type CSSProperties,
   type MouseEvent,
   type PropsWithChildren,
-  useEffect,
   useRef
 } from 'react';
 import { createPortal } from 'react-dom';
 
-const focusableSelector = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+import { useDialogFocus } from './useDialogFocus';
 
 interface BottomSheetProps extends PropsWithChildren {
   isOpen: boolean;
@@ -16,7 +15,7 @@ interface BottomSheetProps extends PropsWithChildren {
   ariaLabel: string;
   className?: string;
   backdropClassName?: string;
-  motionPreset?: 'default' | 'quick-create';
+  motionPreset?: 'default' | 'profile' | 'quick-create';
   onExitComplete?: () => void;
   style?: CSSProperties;
 }
@@ -33,28 +32,10 @@ export function BottomSheet({
   children
 }: BottomSheetProps) {
   const sheetRef = useRef<HTMLElement>(null);
-  const onCloseRef = useRef(onClose);
   const reduceMotion = useReducedMotion();
   const isQuickCreateMotion = motionPreset === 'quick-create';
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const frame = window.requestAnimationFrame(() => sheetRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus());
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseRef.current();
-    };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', closeOnEscape);
-      previousFocus?.focus();
-    };
-  }, [isOpen]);
+  const isProfileMotion = motionPreset === 'profile';
+  useDialogFocus(sheetRef, isOpen, onClose);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose();
@@ -70,11 +51,11 @@ export function BottomSheet({
           variants={{
             open: (reduced: boolean) => ({
               opacity: 1,
-              transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.18 : 0.2, ease: 'easeOut' }
+              transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.18 : isProfileMotion ? 0.28 : 0.2, ease: 'easeOut' }
             }),
             closed: (reduced: boolean) => ({
               opacity: 0,
-              transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.26 : 0.2, ease: 'easeOut' }
+              transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.26 : isProfileMotion ? 0.38 : 0.2, ease: 'easeOut' }
             })
           }}
           initial={reduceMotion ? false : { opacity: 0 }}
@@ -88,19 +69,20 @@ export function BottomSheet({
             role="dialog"
             aria-modal="true"
             aria-label={ariaLabel}
+            tabIndex={-1}
             custom={Boolean(reduceMotion)}
             variants={{
               open: (reduced: boolean) => ({
                 y: 0,
                 opacity: 1,
-                transition: { duration: reduced ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }
+                transition: { duration: reduced ? 0 : isProfileMotion ? 0.36 : 0.24, ease: isProfileMotion ? [0.16, 1, 0.3, 1] : [0.22, 1, 0.36, 1] }
               }),
               closed: (reduced: boolean) => ({
                 y: reduced ? 0 : isQuickCreateMotion ? 52 : '100%',
-                opacity: isQuickCreateMotion ? 0 : 0.72,
+                opacity: isQuickCreateMotion ? 0 : isProfileMotion ? 0.86 : 0.72,
                 transition: {
-                  duration: reduced ? 0 : isQuickCreateMotion ? 0.21 : 0.24,
-                  ease: isQuickCreateMotion ? [0.4, 0, 1, 1] : [0.22, 1, 0.36, 1]
+                  duration: reduced ? 0 : isQuickCreateMotion ? 0.21 : isProfileMotion ? 0.4 : 0.24,
+                  ease: isQuickCreateMotion ? [0.4, 0, 1, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : [0.22, 1, 0.36, 1]
                 }
               })
             }}

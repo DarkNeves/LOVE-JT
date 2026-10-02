@@ -33,7 +33,16 @@ import { getRelationshipDetails } from '../../utils/date';
 import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { AvatarZoomSheet } from './AvatarZoomSheet';
+import { CoverAdjustSheet } from './CoverAdjustSheet';
 import { PartnerProfileSheet } from './PartnerProfileSheet';
+import {
+  clearCoverFraming,
+  coverFramingStyle,
+  DEFAULT_COVER_FRAMING,
+  type CoverFraming,
+  readCoverFraming,
+  writeCoverFraming
+} from './coverFraming';
 
 type ProfileMode = 'self' | 'partner';
 type ProfileImageKind = 'avatar' | 'cover';
@@ -133,6 +142,11 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   const [bio, setBio] = useState(targetUser?.profile_bio ?? '');
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverFraming, setCoverFraming] = useState<CoverFraming>(() => readCoverFraming(targetUser));
+  const [coverFramingDraft, setCoverFramingDraft] = useState<CoverFraming | null>(null);
+  const [coverAdjustFile, setCoverAdjustFile] = useState<File | null>(null);
+  const [coverAdjustOpen, setCoverAdjustOpen] = useState(false);
+  const [coverAspectRatio, setCoverAspectRatio] = useState(16 / 9);
   const [isSaving, setIsSaving] = useState(false);
   const [savePhase, setSavePhase] = useState<SavePhase>('idle');
   const [coverUploadStatus, setCoverUploadStatus] = useState<CoverUploadStatus>('idle');
@@ -142,8 +156,10 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
   const submitRef = useRef(false);
   const coverUploadRef = useRef<PreparedCoverUpload | null>(null);
   const coverUploadSequenceRef = useRef(0);
+  const coverElementRef = useRef<HTMLDivElement>(null);
   const avatarPreview = useFilePreview(avatarFile);
   const coverPreview = useFilePreview(coverFile);
+  const coverAdjustPreview = useFilePreview(coverAdjustFile);
 
   const discardPreparedCoverUpload = useCallback((upload: PreparedCoverUpload | null) => {
     if (!upload) return;
@@ -209,6 +225,9 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
     resetPreparedCoverUpload(true);
     setAvatarFile(null);
     setCoverFile(null);
+    setCoverFramingDraft(null);
+    setCoverAdjustFile(null);
+    setCoverAdjustOpen(false);
     setPageError(null);
     setEditorOpen(false);
   }, [isSaving, resetPreparedCoverUpload]);
@@ -217,8 +236,22 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
     const file = event.target.files?.[0] ?? null;
     event.target.value = '';
     if (!file) return;
-    setCoverFile(file);
+    const coverBounds = coverElementRef.current?.getBoundingClientRect();
+    if (coverBounds?.width && coverBounds.height) {
+      setCoverAspectRatio(coverBounds.width / coverBounds.height);
+    }
+    setCoverAdjustFile(file);
+    setCoverAdjustOpen(true);
     setPageError(null);
+  };
+
+  const confirmCoverAdjustment = (frame: CoverFraming) => {
+    const file = coverAdjustFile;
+    if (!file) return;
+    resetPreparedCoverUpload(true);
+    setCoverFile(file);
+    setCoverFramingDraft(frame);
+    setCoverAdjustOpen(false);
     startCoverUpload(file, coverUploadStatus === 'error');
   };
 
@@ -242,6 +275,9 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
     setBio(targetUser?.profile_bio ?? '');
     setAvatarFile(null);
     setCoverFile(null);
+    setCoverFramingDraft(null);
+    setCoverAdjustFile(null);
+    setCoverAdjustOpen(false);
     setPartnerPreviewOpen(false);
     setAvatarViewerOpen(false);
     setPageError(null);
@@ -276,6 +312,10 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
     ? ownProfileGalleryLayout
     : displayedUser?.profile_gallery_layout === 'grid' ? 'grid' : 'dynamic';
 
+  useEffect(() => {
+    setCoverFraming(readCoverFraming(displayedUser));
+  }, [displayedUser?.cover_media_asset_id, displayedUser?.user_id]);
+
   const syncOwnProfile = useCallback(async () => {
     if (!userId) return;
     const next = await profiles.get(userId, true);
@@ -290,6 +330,9 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
     setBio(displayedUser.profile_bio ?? '');
     setAvatarFile(null);
     setCoverFile(null);
+    setCoverFramingDraft(null);
+    setCoverAdjustFile(null);
+    setCoverAdjustOpen(false);
     setPageError(null);
     setEditorOpen(true);
   };
@@ -339,7 +382,6 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
         offset: 0,
       }, cachedFeedPage);
     }
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     navigate(`${mode === 'self' ? '/app/profile/feed' : '/app/profile/partner/feed'}?${query}`, {
       state: { fromProfile: true, feedSeed, backgroundLocation: location },
     });
@@ -379,6 +421,9 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
       }
       if (uploadedCover) {
         updatedUser = await profiles.setImage(userId, 'cover', uploadedCover.assetId) ?? updatedUser;
+        const savedFraming = coverFramingDraft ?? DEFAULT_COVER_FRAMING;
+        writeCoverFraming(userId, uploadedCover.assetId, savedFraming);
+        setCoverFraming(savedFraming);
         if (coverUploadRef.current === uploadedCover.prepared) {
           coverUploadRef.current = null;
           coverUploadSequenceRef.current += 1;
@@ -391,6 +436,8 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
       profiles.invalidate(userId);
       setAvatarFile(null);
       setCoverFile(null);
+      setCoverFramingDraft(null);
+      setCoverAdjustFile(null);
       setEditorOpen(false);
       setFeedback('Perfil atualizado');
     } catch (reason) {
@@ -419,6 +466,9 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
       else {
         resetPreparedCoverUpload(true);
         setCoverFile(null);
+        setCoverFramingDraft(null);
+        clearCoverFraming(userId);
+        setCoverFraming(DEFAULT_COVER_FRAMING);
       }
       setFeedback(kind === 'avatar' ? 'Foto removida' : 'Capa removida');
     } catch (reason) {
@@ -448,16 +498,25 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
           ) : <span />}
           <div><span className="eyebrow">{isOwnProfile ? 'MEU ESPAÇO' : 'SEU AMOR'}</span><strong>Perfil</strong></div>
           {isOwnProfile ? (
-            <button className="user-profile-nav-button" type="button" onClick={() => navigate('/app/profile/settings')} aria-label="Abrir configurações"><Settings /></button>
+            <button
+              className="user-profile-nav-button"
+              type="button"
+              onClick={() => navigate('/app/profile/settings', {
+                state: { fromProfile: true, backgroundLocation: location }
+              })}
+              aria-label="Abrir configurações"
+            >
+              <Settings />
+            </button>
           ) : <span />}
         </header>
 
         {isLoading && !profile ? <ProfileSkeleton /> : displayedUser ? (
           <>
             <section className="user-profile-hero" aria-labelledby="user-profile-name">
-              <div className={`user-profile-cover${profileImage(displayedUser, 'cover') ? ' has-image' : ''}`}>
+              <div ref={coverElementRef} className={`user-profile-cover${profileImage(displayedUser, 'cover') ? ' has-image' : ''}`}>
                 {profileImage(displayedUser, 'cover') ? (
-                  <img src={getCloudinaryImageUrl(profileImage(displayedUser, 'cover')!, 'feed')} alt={`Capa do perfil de ${displayedUser.username ?? 'usuário'}`} />
+                  <img src={getCloudinaryImageUrl(profileImage(displayedUser, 'cover')!, 'feed')} style={coverFramingStyle(coverFraming)} alt={`Capa do perfil de ${displayedUser.username ?? 'usuário'}`} />
                 ) : <span aria-hidden="true"><Heart fill="currentColor" /></span>}
               </div>
 
@@ -533,19 +592,19 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
         {feedback ? <p className="user-profile-feedback is-success" role="status"><Check />{feedback}</p> : null}
 
         {displayedUser ? (
-          <BottomSheet isOpen={editorOpen} onClose={closeEditor} ariaLabel="Editar perfil" className="user-profile-editor">
+          <BottomSheet isOpen={editorOpen} onClose={closeEditor} ariaLabel="Editar perfil" className="user-profile-editor" motionPreset="profile">
             <span className="user-profile-editor__handle" aria-hidden="true" />
             <header><div><span className="eyebrow">SEU PERFIL</span><h2>Editar perfil</h2></div><button type="button" onClick={closeEditor} disabled={isSaving} aria-label="Fechar edição"><X /></button></header>
             <form onSubmit={saveProfile}>
               <div className="user-profile-editor__media">
                 <div className="user-profile-editor__cover">
-                  {coverPreview || profileImage(displayedUser, 'cover') ? <img src={coverPreview ?? getCloudinaryImageUrl(profileImage(displayedUser, 'cover')!, 'feed')} alt="Prévia da capa" /> : <span><Heart fill="currentColor" /></span>}
+                  {coverPreview || profileImage(displayedUser, 'cover') ? <img src={coverPreview ?? getCloudinaryImageUrl(profileImage(displayedUser, 'cover')!, 'feed')} style={coverFramingStyle(coverPreview ? coverFramingDraft ?? DEFAULT_COVER_FRAMING : coverFraming)} alt="Prévia da capa" /> : <span><Heart fill="currentColor" /></span>}
                   <label><Camera /><span>Trocar capa</span><input type="file" accept="image/*" onChange={chooseCover} disabled={isSaving} /></label>
                   {profileImage(displayedUser, 'cover') ? <button type="button" onClick={() => void removeImage('cover')} disabled={Boolean(imageAction) || isSaving} aria-label="Remover capa"><Trash2 /></button> : null}
                 </div>
                 <div className="user-profile-editor__avatar">
                   <Avatar src={avatarPreview ?? displayedAvatarThumbnail} name={name} size="xl" />
-                  <label aria-label="Trocar foto de perfil"><Camera /><input type="file" accept="image/*" onChange={(event) => setAvatarFile(event.target.files?.[0] ?? null)} disabled={isSaving} /></label>
+                  <label><Camera aria-hidden="true" /><input type="file" accept="image/*" aria-label="Trocar foto de perfil" onChange={(event) => setAvatarFile(event.target.files?.[0] ?? null)} disabled={isSaving} /></label>
                   {profileImage(displayedUser, 'avatar') ? <button type="button" onClick={() => void removeImage('avatar')} disabled={Boolean(imageAction) || isSaving}><Trash2 />Remover foto</button> : null}
                 </div>
               </div>
@@ -571,6 +630,16 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
             </form>
           </BottomSheet>
         ) : null}
+
+        <CoverAdjustSheet
+          isOpen={coverAdjustOpen}
+          previewUrl={coverAdjustPreview}
+          initialFrame={DEFAULT_COVER_FRAMING}
+          aspectRatio={coverAspectRatio}
+          onCancel={() => setCoverAdjustOpen(false)}
+          onConfirm={confirmCoverAdjustment}
+          onExited={() => setCoverAdjustFile(null)}
+        />
 
         {partner ? (
           <PartnerProfileSheet
