@@ -15,13 +15,15 @@ const LAST_ACCOUNT_KEY = 'love-jt/last-appearance-account-v1';
 const validModes = new Set(['light', 'dark', 'system']);
 const validDarkBackgrounds = new Set(['black', 'dark', 'gray']);
 const validThemes = new Set(['wine', 'pink', 'purple', 'blue', 'green', 'coral', 'lavender', 'red', 'deep-blue', 'custom']);
+const validProfileGalleryLayouts = new Set(['dynamic', 'grid']);
 const defaultPreferences: AccountAppearancePreferences = {
   appearanceMode: 'system',
   darkBackgroundStyle: 'dark',
   appBackgroundColor: '#FFFFFF',
   presetId: 'wine',
   customColor: '#A94262',
-  isHomeCardFilled: false
+  isHomeCardFilled: false,
+  profileGalleryLayout: 'dynamic'
 };
 
 function preferencesFromUser(user: AppUser): AccountAppearancePreferences | null {
@@ -42,7 +44,10 @@ function preferencesFromUser(user: AppUser): AccountAppearancePreferences | null
     appBackgroundColor,
     presetId: user.primary_theme!,
     customColor,
-    isHomeCardFilled: user.home_relationship_card_filled
+    isHomeCardFilled: user.home_relationship_card_filled,
+    profileGalleryLayout: validProfileGalleryLayouts.has(user.profile_gallery_layout ?? '')
+      ? user.profile_gallery_layout!
+      : 'dynamic'
   };
 }
 
@@ -53,7 +58,8 @@ function updateInput(preferences: AccountAppearancePreferences): UpdateProfileIn
     app_background_color: preferences.appBackgroundColor,
     primary_theme: preferences.presetId,
     custom_primary_color: preferences.presetId === 'custom' ? preferences.customColor : null,
-    home_relationship_card_filled: preferences.isHomeCardFilled
+    home_relationship_card_filled: preferences.isHomeCardFilled,
+    profile_gallery_layout: preferences.profileGalleryLayout
   };
 }
 

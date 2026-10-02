@@ -35,6 +35,9 @@ import { AgendaDayView, AgendaWeekView } from './AgendaTimelineViews';
 import { CalendarMonth } from './CalendarMonth';
 import { EventComposerModal } from './EventComposerModal';
 import { useAgendaReminders } from './useAgendaReminders';
+import { AgendaMemoriesSection, AgendaSpecialDatesSection } from './AgendaDomainSections';
+import { deriveAgendaSpecialDates, filterAgendaSpecialDates, groupAgendaMemories } from './agendaDomainSelectors';
+import { AGENDA_MEMORY_LIMIT, useAgendaMemories } from './useAgendaMemories';
 import {
   AGENDA_EVENT_QUERY_LIMIT,
   agendaEventCacheKey,
@@ -124,7 +127,7 @@ export function AgendaPage() {
   const openComposerFromNavigation = Boolean(navigationState?.openComposer);
   const openEventFromNavigation = navigationState?.openAgendaEvent ?? null;
   const { calendar } = useAppServices();
-  const { room, userId } = useSessionBootstrap();
+  const { room, userId, user, partner } = useSessionBootstrap();
   const [dataWindow] = useState(createAgendaPrimaryDataWindow);
   const cacheKey = agendaEventCacheKey(room?.room_id ?? '', userId ?? '');
   const cached = readSessionData<CalendarEvent[]>(cacheKey);
@@ -163,6 +166,34 @@ export function AgendaPage() {
     () => periodOccurrenceWindow(cursorDate, mode),
     [cursorDate, mode]
   );
+  const memoryRange = useMemo(() => {
+    if (mode === 'week') {
+      const start = startOfWeek(cursorDate);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 6);
+      return { from: localDateInputValue(start), to: localDateInputValue(end) };
+    }
+    if (mode === 'day') {
+      const day = localDateInputValue(cursorDate);
+      return { from: day, to: day };
+    }
+    return {
+      from: localDateInputValue(displayedMonth),
+      to: localDateInputValue(new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 0))
+    };
+  }, [cursorDate, displayedMonth, mode]);
+  const todayDateKey = localDateInputValue(new Date());
+  const yesterdayDateKey = useMemo(() => {
+    const yesterday = new Date(`${todayDateKey}T12:00:00`);
+    yesterday.setDate(yesterday.getDate() - 1);
+    return localDateInputValue(yesterday);
+  }, [todayDateKey]);
+  const domainMemories = useAgendaMemories(memoryRange.from, memoryRange.to < todayDateKey ? memoryRange.to : yesterdayDateKey,
+    mode !== 'list' && memoryRange.from < todayDateKey);
+  const memoriesByDate = useMemo(() => groupAgendaMemories(domainMemories.items, todayDateKey), [domainMemories.items, todayDateKey]);
+  const memoryDateKeys = useMemo(() => new Set(memoriesByDate.keys()), [memoriesByDate]);
+  const memoryFocusDate = mode === 'day' ? localDateInputValue(cursorDate) : mode === 'month' ? selectedDate : null;
+  const pastMemoryFocusDate = memoryFocusDate && memoryFocusDate < todayDateKey ? memoryFocusDate : null;
 
   useEffect(() => {
     if (!navigationState) return;
@@ -413,6 +444,28 @@ export function AgendaPage() {
     [agendaReferenceTime, listOccurrences, userId]
   );
   const upcomingEvents = upcomingSummaryBuckets[mode === 'list' ? 'list' : 'default'][activeFilter];
+  const specialDateOccurrences = mode === 'month' ? monthOccurrences : mode === 'list' ? listOccurrences : timelineOccurrences;
+  const specialDateStart = useMemo(() => mode === 'list' ? new Date(`${todayDateKey}T00:00:00`) : activePeriodWindow.start,
+    [activePeriodWindow, mode, todayDateKey]);
+  const specialDateEnd = mode === 'list' ? dataWindow.end : activePeriodWindow.end;
+  const derivedSpecialDates = useMemo(() => deriveAgendaSpecialDates({
+    room, user, partner, start: specialDateStart, end: specialDateEnd,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', events: specialDateOccurrences
+  }), [partner, room, specialDateOccurrences, specialDateStart, specialDateEnd, user]);
+  const filteredSpecialDates = useMemo(() => filterAgendaSpecialDates(derivedSpecialDates, activeFilter), [activeFilter, derivedSpecialDates]);
+  const visibleSpecialDates = useMemo(() => {
+    if (mode === 'month') return filteredSpecialDates.filter((item) => selectedDate
+      ? item.date === selectedDate : item.date.startsWith(currentMonthWindow.key));
+    if (mode === 'week') return filteredSpecialDates.filter((item) => visibleWeekDateKeys.has(item.date));
+    if (mode === 'day') return filteredSpecialDates.filter((item) => item.date === focusedDateKey);
+    const seen = new Set<string>();
+    return filteredSpecialDates.filter((item) => {
+      const sourceId = item.source.kind === 'relationship' ? item.source.roomId : item.source.userId;
+      if (item.date < todayDateKey || seen.has(sourceId)) return false;
+      seen.add(sourceId);
+      return true;
+    });
+  }, [currentMonthWindow.key, filteredSpecialDates, focusedDateKey, mode, selectedDate, todayDateKey, visibleWeekDateKeys]);
   const visibleEvents = selectedDate ? selectedDateEvents : upcomingEvents;
   const currentMonthStatus = currentMonthUsesPrimaryWindow
     ? status
@@ -458,10 +511,11 @@ export function AgendaPage() {
 
   const refreshAgenda = useCallback(() => {
     void load(true);
+    void domainMemories.refresh();
     if (mode !== 'list' && !activePeriodUsesPrimaryWindow) {
       void loadPeriodWindow(activePeriodWindow, true);
     }
-  }, [activePeriodUsesPrimaryWindow, activePeriodWindow, load, loadPeriodWindow, mode]);
+  }, [activePeriodUsesPrimaryWindow, activePeriodWindow, domainMemories.refresh, load, loadPeriodWindow, mode]);
 
   const openEvent = useCallback((event: CalendarEventOccurrence) => {
     setDeleteError(null);
@@ -555,6 +609,8 @@ export function AgendaPage() {
                 selectedDate={selectedDate}
                 onMonthChange={changeCalendarMonth}
                 onSelectDate={selectCalendarDate}
+                specialDates={filteredSpecialDates}
+                memoryDates={memoryDateKeys}
               />
             </>
           ) : mode === 'list' ? (
@@ -592,6 +648,11 @@ export function AgendaPage() {
             />
           )}
         </AgendaShell>
+
+        <AgendaSpecialDatesSection items={visibleSpecialDates} />
+        <AgendaMemoriesSection items={pastMemoryFocusDate ? memoriesByDate.get(pastMemoryFocusDate) ?? [] : []}
+          date={pastMemoryFocusDate} status={domainMemories.status} onRetry={() => void domainMemories.refresh()}
+          user={user} partner={partner} userId={userId} limited={domainMemories.items.length >= AGENDA_MEMORY_LIMIT} />
 
         {reminders.status === 'available' || reminders.status === 'activating' || reminders.status === 'error' ? (
           <section className="agenda-reminder-prompt" aria-labelledby="agenda-reminder-title">

@@ -3,31 +3,46 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
 import type { CouplePost, MonthlyGoal } from '../../types/domain';
-import { loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
+import { clearSessionDataByPrefix, loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
-export function useMemories() {
-  const { posts, monthlyGoals } = useAppServices();
+export function useMemories(requestedPostId?: string) {
+  const { posts, profiles, monthlyGoals } = useAppServices();
   const { room, userId } = useSessionBootstrap();
   const cacheKey = `memories:${room?.room_id ?? ''}:${userId ?? ''}`;
   const monthlyGoalCacheKey = `memory-monthly-goals:${room?.room_id ?? ''}:${userId ?? ''}`;
   const cached = readSessionData<CouplePost[]>(cacheKey);
   const cachedMonthlyGoals = readSessionData<MonthlyGoal[]>(monthlyGoalCacheKey);
   const hadCachedMonthlyGoalsRef = useRef(cachedMonthlyGoals.hit);
+  const requestVersion = useRef(0);
   const [items, setItems] = useState<CouplePost[]>(() => cached.hit ? cached.value : []);
+  const [resolvedRequestedId, setResolvedRequestedId] = useState<string | undefined>(() =>
+    cached.hit && cached.value.some((post) => post.id === requestedPostId) ? requestedPostId : undefined);
   const [monthlyGoalItems, setMonthlyGoalItems] = useState<MonthlyGoal[]>(() => cachedMonthlyGoals.hit ? cachedMonthlyGoals.value : []);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => cached.hit ? 'ready' : 'loading');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => cached.hit
+    && (!requestedPostId || cached.value.some((post) => post.id === requestedPostId)) ? 'ready' : 'loading');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (refreshing = false, silent = false) => {
     if (!room?.room_id || !userId) return;
+    const version = ++requestVersion.current;
     if (refreshing && !silent) setIsRefreshing(true);
-    else if (!readSessionData<CouplePost[]>(cacheKey).hit) setStatus('loading');
+    else if (!readSessionData<CouplePost[]>(cacheKey).hit || requestedPostId) setStatus('loading');
     setError(null);
     try {
-      const data = await loadSessionData(cacheKey, () => posts.list(room.room_id, userId, 100), refreshing);
+      let data = await loadSessionData(cacheKey, () => posts.list(room.room_id, userId, 100), refreshing);
+      if (requestedPostId && !data.some((post) => post.id === requestedPostId)) {
+        const target = await loadSessionData(
+          `memory-detail:${room.room_id}:${userId}:${requestedPostId}`,
+          () => posts.list(room.room_id, userId, 1, { postId: requestedPostId }),
+          refreshing
+        );
+        data = [...data, ...target];
+      }
+      if (requestVersion.current !== version) return;
       setItems(data);
+      setResolvedRequestedId(requestedPostId);
       try {
         const goals = await loadSessionData(monthlyGoalCacheKey, async () => {
           const [currentGoal, historicalGoals] = await Promise.all([
@@ -38,20 +53,23 @@ export function useMemories() {
             (entry) => Boolean(entry.completed_at && entry.completion_photos.length)
           );
         }, refreshing || hadCachedMonthlyGoalsRef.current);
+        if (requestVersion.current !== version) return;
         setMonthlyGoalItems(goals);
       } catch {
+        if (requestVersion.current !== version) return;
         if (!readSessionData<MonthlyGoal[]>(monthlyGoalCacheKey).hit) {
           setMonthlyGoalItems([]);
         }
       }
       setStatus('ready');
     } catch (reason) {
+      if (requestVersion.current !== version) return;
       setError(reason instanceof Error ? reason.message : 'Não foi possível carregar as memórias.');
       setStatus('error');
     } finally {
-      if (!silent) setIsRefreshing(false);
+      if (!silent && requestVersion.current === version) setIsRefreshing(false);
     }
-  }, [cacheKey, monthlyGoalCacheKey, monthlyGoals, posts, room?.room_id, userId]);
+  }, [cacheKey, monthlyGoalCacheKey, monthlyGoals, posts, requestedPostId, room?.room_id, userId]);
 
   const applyDeleteRequest = useCallback((request: NonNullable<CouplePost['delete_request']>) => {
     setItems((current) => {
@@ -64,8 +82,11 @@ export function useMemories() {
   }, [cacheKey]);
 
   const removePost = useCallback((postId: string) => {
+    if (room?.room_id && userId) clearSessionDataByPrefix(`memory-detail:${room.room_id}:${userId}:${postId}`);
     setItems((current) => {
-      if (!current.some((post) => post.id === postId)) return current;
+      const removed = current.find((post) => post.id === postId);
+      if (!removed) return current;
+      profiles.invalidate(removed.author_user_id);
       const next = current.filter((post) => post.id !== postId);
       writeSessionData(cacheKey, next);
       if (room?.room_id && userId) {
@@ -75,10 +96,11 @@ export function useMemories() {
       }
       return next;
     });
-  }, [cacheKey, room?.room_id, userId]);
+  }, [cacheKey, profiles, room?.room_id, userId]);
 
   useEffect(() => {
     void load();
+    return () => { requestVersion.current += 1; };
   }, [load]);
 
   useEffect(() => {
@@ -239,7 +261,7 @@ export function useMemories() {
   return {
     items,
     monthlyGoals: monthlyGoalItems,
-    status,
+    status: requestedPostId !== resolvedRequestedId && status !== 'error' ? 'loading' as const : status,
     error,
     isRefreshing,
     refresh: () => load(true),

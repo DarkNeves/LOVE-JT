@@ -58,6 +58,8 @@ export function EventDateTimePicker({
                 key={hour}
                 type="button"
                 className={hour === selectedHour ? 'is-selected' : ''}
+                aria-label={`${pad(hour)} horas`}
+                aria-pressed={hour === selectedHour}
                 onClick={() => onTimeChange(`${pad(hour)}:${pad(selectedMinute || 0)}`)}
               >{pad(hour)}</button>
             ))}
@@ -71,6 +73,8 @@ export function EventDateTimePicker({
                 key={minute}
                 type="button"
                 className={minute === selectedMinute ? 'is-selected' : ''}
+                aria-label={`${pad(minute)} minutos`}
+                aria-pressed={minute === selectedMinute}
                 onClick={() => onTimeChange(`${pad(selectedHour || 0)}:${pad(minute)}`)}
               >{pad(minute)}</button>
             ))}

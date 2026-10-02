@@ -74,6 +74,7 @@ export function updateUserProfile(input: {
   primary_theme?: 'wine' | 'pink' | 'purple' | 'blue' | 'green' | 'coral' | 'lavender' | 'red' | 'deep-blue' | 'custom';
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;
+  profile_gallery_layout?: 'dynamic' | 'grid';
 }) {
   return userModel.updateUserProfile(input);
 }

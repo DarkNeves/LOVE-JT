@@ -4,6 +4,10 @@ export interface AppUser {
   username?: string | null;
   birthdate?: string | null;
   photo_url?: string | null;
+  avatar_media_asset_id?: string | null;
+  cover_media_asset_id?: string | null;
+  avatar_url?: string | null;
+  cover_url?: string | null;
   timezone?: string | null;
   location_latitude?: number | null;
   location_longitude?: number | null;
@@ -21,10 +25,28 @@ export interface AppUser {
   primary_theme?: PrimaryThemePreference | null;
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean | null;
+  profile_gallery_layout?: ProfileGalleryLayout | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface ProfileGalleryPhoto {
+  id: string;
+  post_id: string;
+  media_asset_id: string | null;
+  media_url: string;
   created_at: string;
 }
 
+export interface UserProfileBundle {
+  user: AppUser;
+  gallery: ProfileGalleryPhoto[];
+  feed_posts?: CouplePost[];
+  stats: { memories: number; photos: number };
+}
+
 export type ProfileCardStyle = 'minimal' | 'romantic' | 'colorful';
+export type ProfileGalleryLayout = 'dynamic' | 'grid';
 export type AppearanceModePreference = 'light' | 'dark' | 'system';
 export type DarkBackgroundStylePreference = 'black' | 'dark' | 'gray';
 export type PrimaryThemePreference =
@@ -231,6 +253,7 @@ export interface UpdateProfileInput {
   primary_theme?: PrimaryThemePreference;
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;
+  profile_gallery_layout?: ProfileGalleryLayout;
 }
 
 export interface MonthlyGoalPhoto {

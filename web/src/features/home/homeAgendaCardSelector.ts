@@ -5,9 +5,10 @@ import {
 } from '../agenda/agendaOccurrenceSelectors';
 import { eventBlocksCoupleAvailability } from '../../utils/coupleAvailability';
 import { getEventCategory } from '../../utils/calendarEvent';
-import { dateKeyInTimeZone, formatEventDate } from '../../utils/date';
+import { dateKeyInTimeZone, formatDateOnly, formatEventDate } from '../../utils/date';
 import type { CoupleAvailabilityResult, SharedFreeWindow } from '../../utils/coupleAvailability';
 import type { CalendarEventOccurrence } from '../../utils/eventRecurrence';
+import type { AgendaSpecialDate } from '../agenda/agendaDomainSelectors';
 
 const IMMINENT_COUPLE_EVENT_MS = 6 * 60 * 60 * 1000;
 
@@ -24,6 +25,7 @@ export type HomeAgendaSmartCardKind =
 
 export type HomeAgendaSmartCardTarget =
   | { kind: 'event'; event: CalendarEventOccurrence }
+  | { kind: 'special-date'; item: AgendaSpecialDate }
   | { kind: 'day' | 'week'; localDate: string };
 
 export interface HomeAgendaSmartCard {
@@ -44,6 +46,7 @@ export interface HomeAgendaSmartCardInput {
   referenceTime: Date;
   timezone: string;
   maximumCards?: number;
+  specialDates?: readonly AgendaSpecialDate[];
 }
 
 function formatTime(value: string, timezone: string) {
@@ -170,12 +173,13 @@ function eventCard(
   };
 }
 
-/** Selects a stable maximum of three contextual cards from canonical data. */
+/** Selects ranked contextual cards from canonical data. */
 export function selectHomeAgendaSmartCards({
   occurrences,
   availability,
   referenceTime,
   timezone,
+  specialDates = [],
   maximumCards = 3
 }: HomeAgendaSmartCardInput): HomeAgendaSmartCard[] {
   const today = dateKeyInTimeZone(referenceTime.toISOString(), timezone);
@@ -215,12 +219,26 @@ export function selectHomeAgendaSmartCards({
     });
   }
 
-  const nextSpecialDate = upcoming.find((event) => (
+  const nextSpecialDate = uniqueOccurrences(occurrences).filter((event) => (
+    event.status !== 'cancelled' && event.status !== 'completed'
+    && isUpcomingAgendaOccurrence(event, referenceTime)
+  )).sort((left, right) => left.start_time.localeCompare(right.start_time)).find((event) => (
     SPECIAL_DATE_CATEGORY_IDS.has(event.category_id)
     && event.occurrence_id !== nextCoupleEvent?.occurrence_id
     && !grouped.today.some((todayEvent) => todayEvent.occurrence_id === event.occurrence_id)
   ));
-  if (nextSpecialDate) {
+  const nextDerivedSpecialDate = specialDates.find((item) => item.date >= today);
+  const realSpecialDateKey = nextSpecialDate ? dateKeyInTimeZone(nextSpecialDate.start_time, nextSpecialDate.start_timezone) : null;
+  const useDerivedSpecialDate = Boolean(nextDerivedSpecialDate && (!realSpecialDateKey || nextDerivedSpecialDate.date < realSpecialDateKey));
+  if (useDerivedSpecialDate && nextDerivedSpecialDate) {
+    candidates.push({
+      id: `special:${nextDerivedSpecialDate.id}`, kind: 'special-date', priority: 70,
+      eyebrow: 'PRÓXIMA DATA ESPECIAL', title: nextDerivedSpecialDate.title,
+      detail: formatDateOnly(nextDerivedSpecialDate.date) ?? nextDerivedSpecialDate.date,
+      support: getEventCategory(nextDerivedSpecialDate.categoryId).label,
+      target: { kind: 'special-date', item: nextDerivedSpecialDate }, representedOccurrenceIds: []
+    });
+  } else if (nextSpecialDate) {
     const formatted = formatEventDate(nextSpecialDate.start_time, nextSpecialDate.start_timezone);
     candidates.push({
       id: `special:${nextSpecialDate.occurrence_id}`,
@@ -276,7 +294,7 @@ export function selectHomeAgendaSmartCards({
     });
   }
 
-  const limit = Math.min(3, Math.max(1, Math.floor(maximumCards)));
+  const limit = Math.min(4, Math.max(1, Math.floor(maximumCards)));
   return candidates
     .sort((left, right) => right.priority - left.priority || left.id.localeCompare(right.id))
     .slice(0, limit);

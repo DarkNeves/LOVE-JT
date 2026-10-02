@@ -116,6 +116,9 @@ export function createCloudinaryService(api: ApiClient) {
       }
       return { assetId: completed.asset_id };
     },
+    async discardManagedUpload(assetId: string) {
+      await api.delete<void>(`/cloudinary-assets/${encodeURIComponent(assetId)}`);
+    },
     fetchExportImage(url: string) {
       return api.getBlob(`/export-image?url=${encodeURIComponent(url)}`);
     }

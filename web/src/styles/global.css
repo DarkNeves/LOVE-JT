@@ -78,8 +78,8 @@ ul {
 }
 
 :focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--color-primary) 34%, transparent);
-  outline-offset: 3px;
+  outline: 2px solid var(--control-foreground);
+  outline-offset: 2px;
 }
 
 ::selection {

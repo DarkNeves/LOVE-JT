@@ -147,7 +147,7 @@ function RecurrenceSelect({
   const choose = (option: RecurrenceSelection) => {
     onChange(option);
     setIsOpen(false);
-    window.requestAnimationFrame(() => triggerRef.current?.focus());
+    triggerRef.current?.focus({ preventScroll: true });
   };
 
   const handleTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -549,7 +549,7 @@ export function EventComposerModal({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={isSaving ? () => undefined : onClose}
+      onClose={isSaving ? () => undefined : picker ? () => setPicker(null) : onClose}
       backdropVariant="light-blur"
       motionPreset="fast"
       size="lg"
@@ -770,6 +770,7 @@ export function EventComposerModal({
                               type="button"
                               className={customWeekdays.includes(weekday.id) ? 'is-selected' : ''}
                               aria-pressed={customWeekdays.includes(weekday.id)}
+                              aria-label={['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'][weekday.id - 1]}
                               onClick={() => {
                                 setCustomWeekdays((current) => current.includes(weekday.id)
                                   ? current.filter((day) => day !== weekday.id)

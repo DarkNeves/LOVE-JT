@@ -132,3 +132,25 @@ export async function destroyAttachedAssets(input: {
   }
   await cloudinaryMediaModel.markDeleted(assets.map((asset) => asset.id));
 }
+
+export async function destroyDetachedOwnedAsset(assetId: string, userId: string) {
+  const asset = await cloudinaryMediaModel.getAsset(assetId);
+  if (
+    !asset
+    || asset.uploaded_by_user_id !== userId
+    || asset.status !== "ready"
+    || asset.owner_type !== null
+    || asset.owner_record_id !== null
+  ) {
+    throw new CloudinaryMediaError(404);
+  }
+  configureCloudinary();
+  const destroyed = await cloudinary.uploader.destroy(asset.cloudinary_public_id, {
+    resource_type: asset.resource_type,
+    invalidate: true,
+  });
+  if (!["ok", "not found"].includes(destroyed.result)) {
+    throw new CloudinaryMediaError(502, "Media storage did not confirm deletion");
+  }
+  await cloudinaryMediaModel.markDeleted([asset.id]);
+}

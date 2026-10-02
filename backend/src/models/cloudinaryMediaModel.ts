@@ -1,6 +1,11 @@
 import { getServiceRoleSupabaseClient } from "../../utils/supabase";
 
-export type CloudinaryMediaOwnerType = "post" | "monthly_goal";
+export type CloudinaryMediaOwnerType =
+  | "post"
+  | "monthly_goal"
+  | "profile_avatar"
+  | "profile_cover"
+  | "profile_gallery";
 export type CloudinaryMediaStatus = "pending" | "ready" | "attached" | "deleted";
 
 export interface CloudinaryMediaAsset {
@@ -78,6 +83,6 @@ export async function markDeleted(assetIds: string[]): Promise<void> {
     .from("cloudinary_media_assets")
     .update({ status: "deleted", deleted_at: new Date().toISOString() })
     .in("id", assetIds)
-    .eq("status", "attached");
+    .in("status", ["attached", "ready"]);
   if (error) throw error;
 }

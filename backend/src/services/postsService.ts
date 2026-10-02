@@ -26,9 +26,33 @@ export async function fetchPosts(input: {
   room_id: string;
   requester_user_id: string;
   limit: number;
+  from?: string;
+  to?: string;
+  postId?: string;
 }) {
   await assertRoomMember(input.room_id, input.requester_user_id);
-  return postsModel.getPosts(input.room_id, input.limit);
+  return postsModel.getPosts(input.room_id, input.limit, input);
+}
+
+export async function fetchProfileFeed(input: {
+  room_id: string;
+  requester_user_id: string;
+  author_user_id: string;
+  limit: number;
+  offset: number;
+  anchor_post_id?: string;
+}) {
+  const room = await assertRoomMember(input.room_id, input.requester_user_id);
+  if (room.user_1 !== input.author_user_id && room.user_2 !== input.author_user_id) {
+    throw new PostDeleteError(403, "Profile feed is limited to this room's members");
+  }
+  return postsModel.getProfileFeedPage({
+    room_id: input.room_id,
+    author_user_id: input.author_user_id,
+    limit: input.limit,
+    offset: input.offset,
+    anchor_post_id: input.anchor_post_id,
+  });
 }
 
 export async function createPost(input: {

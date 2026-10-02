@@ -2,7 +2,7 @@ import {
   Plus,
   SlidersHorizontal
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { Button } from '../../components/common/Button';
 
@@ -46,6 +46,21 @@ export function AgendaShell({
   children
 }: AgendaShellProps) {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
+  const filterTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isFilterOpen) return;
+    const frame = window.requestAnimationFrame(() => filterRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus());
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filterRef.current?.contains(event.target)) setIsFilterOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('pointerdown', closeOutside);
+    };
+  }, [isFilterOpen]);
 
   return (
     <div className="agenda-shell">
@@ -70,6 +85,16 @@ export function AgendaShell({
               role="tab"
               aria-selected={mode === item.id}
               aria-controls="agenda-view-panel"
+              tabIndex={mode === item.id ? 0 : -1}
+              onKeyDown={(event) => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                event.preventDefault();
+                const index = MODES.findIndex((entry) => entry.id === item.id);
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? MODES.length - 1
+                  : (index + (event.key === 'ArrowLeft' ? -1 : 1) + MODES.length) % MODES.length;
+                onModeChange(MODES[next].id);
+                document.getElementById(`agenda-mode-${MODES[next].id}`)?.focus({ preventScroll: true });
+              }}
               onClick={() => onModeChange(item.id)}
             >
               {item.label}
@@ -77,8 +102,18 @@ export function AgendaShell({
           ))}
         </div>
 
-        <div className="agenda-filter">
+        <div ref={filterRef} className="agenda-filter" onKeyDown={(event) => {
+          if (event.key === 'Escape' && isFilterOpen) {
+            event.preventDefault();
+            event.stopPropagation();
+            setIsFilterOpen(false);
+            filterTriggerRef.current?.focus({ preventScroll: true });
+          }
+        }} onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setIsFilterOpen(false);
+        }}>
           <button
+            ref={filterTriggerRef}
             className="agenda-filter__trigger"
             type="button"
             aria-expanded={isFilterOpen}
@@ -102,13 +137,14 @@ export function AgendaShell({
                     onClick={() => {
                       onFilterChange(filter.id);
                       setIsFilterOpen(false);
+                      filterTriggerRef.current?.focus({ preventScroll: true });
                     }}
                   >
                     {filter.label}
                   </button>
                 ))}
               </div>
-              <p>Importantes e Metas aguardam uma fonte canônica da Agenda.</p>
+              <p>Metas ainda não possuem prazo no módulo atual. Importantes aguarda classificação própria.</p>
             </section>
           ) : null}
         </div>
@@ -120,6 +156,7 @@ export function AgendaShell({
         data-mode={mode}
         role="tabpanel"
         aria-labelledby={`agenda-mode-${mode}`}
+        tabIndex={0}
       >
         <div className="agenda-workspace__transition" key={mode}>{children}</div>
       </section>

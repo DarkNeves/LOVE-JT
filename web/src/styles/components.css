@@ -391,7 +391,8 @@
 .field select:focus-visible,
 .invite-code input:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 12%, transparent);
+  outline: 2px solid var(--control-foreground);
+  outline-offset: 2px;
 }
 .field input::placeholder,
 .field textarea::placeholder,
@@ -489,10 +490,12 @@
 .modal-card--sm { max-width: 440px; }
 .modal-card--lg { max-width: 680px; }
 .modal-card__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 24px 24px 18px; border-bottom: 1px solid var(--border-soft); }
+.modal-card__header > div { min-width: 0; overflow-wrap: anywhere; }
+.modal-card__header > .icon-button { flex-shrink: 0; }
 .modal-card__header h2 { color: var(--text-strong); font-size: 1.18rem; letter-spacing: -0.035em; }
 .modal-card__header p { margin-top: 5px; color: var(--text-muted); font-size: 0.7rem; line-height: 1.55; }
 .modal-card__body { padding: 22px 24px; }
-.modal-card__footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 24px 22px; border-top: 1px solid var(--border-soft); }
+.modal-card__footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 24px 22px; border-top: 1px solid var(--border-soft); }
 .modal-card.has-local-overlay > :not(.modal-card__overlay) { filter: blur(1px); opacity: 0.48; pointer-events: none; }
 .modal-card__overlay { position: absolute; z-index: 5; inset: 10px; display: grid; overflow: auto; place-items: center; }
 .modal-warning { color: var(--text-muted); font-size: 0.78rem; line-height: 1.65; }

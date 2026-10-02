@@ -36,7 +36,7 @@ export async function fetchPosts(
     {},
     {},
     {},
-    { roomId?: string; userId?: string; limit?: string }
+    { roomId?: string; userId?: string; limit?: string; from?: string; to?: string; postId?: string }
   >,
   res: Response,
   next: NextFunction
@@ -45,6 +45,18 @@ export async function fetchPosts(
     const roomId = req.query.roomId?.trim();
     const userId = (req as AuthenticatedRequest).user?.id;
     const requestedLimit = Number(req.query.limit ?? 40);
+    const { from, to, postId } = req.query;
+    if (
+      ((from !== undefined || to !== undefined) && (
+        typeof from !== "string" || typeof to !== "string"
+        || !isValidDateOnly(from) || !isValidDateOnly(to) || from > to
+        || new Date(to).getTime() - new Date(from).getTime() > 62 * 86_400_000
+      ))
+      || (postId !== undefined && (typeof postId !== "string" || !uuidPattern.test(postId)))
+    ) {
+      res.status(400).json({ error: "Provide a valid memory ID or date range of at most 62 days" });
+      return;
+    }
 
     if (!roomId || !userId) {
       res
@@ -60,10 +72,59 @@ export async function fetchPosts(
       room_id: roomId,
       requester_user_id: userId,
       limit,
+      from,
+      to,
+      postId,
     });
 
     res.status(200).json({ data: posts });
   } catch (error) {
+    next(error);
+  }
+}
+
+export async function fetchProfileFeed(
+  req: Request<
+    {},
+    {},
+    {},
+    { roomId?: string; authorUserId?: string; anchorPostId?: string; limit?: string; offset?: string }
+  >,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const roomId = req.query.roomId?.trim() ?? "";
+    const authorUserId = req.query.authorUserId?.trim() ?? "";
+    const anchorPostId = req.query.anchorPostId?.trim() || undefined;
+    const requesterUserId = (req as AuthenticatedRequest).user?.id ?? "";
+    const requestedLimit = Number(req.query.limit ?? 12);
+    const requestedOffset = Number(req.query.offset ?? 0);
+
+    if (!roomId || !requesterUserId || !uuidPattern.test(authorUserId)
+      || (anchorPostId && !uuidPattern.test(anchorPostId))) {
+      res.status(400).json({ error: "Invalid profile feed request" });
+      return;
+    }
+
+    const page = await postsService.fetchProfileFeed({
+      room_id: roomId,
+      requester_user_id: requesterUserId,
+      author_user_id: authorUserId,
+      anchor_post_id: anchorPostId,
+      limit: Number.isFinite(requestedLimit)
+        ? Math.min(Math.max(Math.floor(requestedLimit), 4), 20)
+        : 12,
+      offset: Number.isFinite(requestedOffset)
+        ? Math.min(Math.max(Math.floor(requestedOffset), 0), 10_000)
+        : 0,
+    });
+    res.status(200).json({ data: page });
+  } catch (error) {
+    if (error instanceof postsService.PostDeleteError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 }

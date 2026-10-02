@@ -109,10 +109,10 @@ export function HomePage() {
   useEffect(() => {
     if (new URLSearchParams(location.search).get('focus') !== 'shared-note') return;
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById('shared-note')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById('shared-note')?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'center' });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [location.search, data.noteStatus]);
+  }, [location.search, data.noteStatus, reduceMotion]);
 
   const agendaPreviewEvents = useMemo(() => {
     const rangeEnd = new Date(data.eventsWindowEnd);
@@ -123,6 +123,20 @@ export function HomePage() {
   }, [agendaReferenceTime, data.events, data.eventsWindowEnd]);
 
   const sections = {
+    'smart-summary': (
+      <HomeSection
+        key="smart-summary"
+        id="home-smart-summary"
+        title="Resumo inteligente"
+        icon={Sparkles}
+        naturalHeight
+      >
+        <HomeAgendaSmartCards
+          events={data.events}
+          eventsWindowEnd={data.eventsWindowEnd}
+        />
+      </HomeSection>
+    ),
     memories: (
       <HomeSection
         key="memories"
@@ -148,6 +162,7 @@ export function HomePage() {
                 <button
                   key={post.id}
                   type="button"
+                  aria-label={post.caption?.trim() ? `Abrir memória: ${post.caption}` : `Abrir memória ${index + 1}`}
                   onClick={() => {
                     if (!iosWebKit) void preloadImage(getCloudinaryImageUrl(post.media_url, 'viewer'), 'high');
                     navigate('/app/memories', { state: { photoId: post.id } });
@@ -155,7 +170,7 @@ export function HomePage() {
                 >
                   <img
                     src={source}
-                    alt={post.caption}
+                    alt=""
                     loading={iosWebKit || memoriesAreFirst ? 'eager' : 'lazy'}
                     fetchPriority={iosWebKit ? (index === 0 ? 'high' : 'auto') : memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
                     decoding="async"
@@ -310,18 +325,6 @@ export function HomePage() {
           partner={partner}
           relationshipStartDate={room?.relationship_start_date}
         />
-
-        <HomeSection
-          id="home-smart-summary"
-          title="Resumo inteligente"
-          icon={Sparkles}
-          naturalHeight
-        >
-          <HomeAgendaSmartCards
-            events={data.events}
-            eventsWindowEnd={data.eventsWindowEnd}
-          />
-        </HomeSection>
 
         <div className="home-grid">
           {data.sectionOrder.map((section) => sections[section])}

@@ -456,7 +456,7 @@ function PublishingOverlay({
 
 export function MemoryComposerPage() {
   const navigate = useNavigate();
-  const { posts, cloudinary } = useAppServices();
+  const { posts, profiles, cloudinary } = useAppServices();
   const { room, userId } = useSessionBootstrap();
   const today = localDateInputValue(new Date());
   const [caption, setCaption] = useState('');
@@ -661,6 +661,7 @@ export function MemoryComposerPage() {
           frame_zoom: Math.round(photo.zoom * 100) / 100
         }))
       });
+      profiles.invalidate(userId);
       const cacheKey = `memories:${room.room_id}:${userId}`;
       const cached = readSessionData<CouplePost[]>(cacheKey);
       if (cached.hit) writeSessionData(cacheKey, [created, ...cached.value.filter((post) => post.id !== created.id)]);

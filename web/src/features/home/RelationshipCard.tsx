@@ -5,6 +5,10 @@ import { createPortal } from 'react-dom';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
 import { getRelationshipDetails, parseDateOnly } from '../../utils/date';
 
+interface RelationshipCardProps {
+  relationshipStartDate?: string | null;
+}
+
 interface CelebrationDetails {
   completedMonths: number;
   durationLabel: string;
@@ -45,7 +49,9 @@ function useCurrentLocalDay() {
   return today;
 }
 
-export const RelationshipCard = memo(function RelationshipCard({ relationshipStartDate }: { relationshipStartDate?: string | null }) {
+export const RelationshipCard = memo(function RelationshipCard({
+  relationshipStartDate
+}: RelationshipCardProps) {
   const relationship = getRelationshipDetails(relationshipStartDate);
   const { isHomeCardFilled } = useLoveTheme();
   const today = useCurrentLocalDay();
@@ -64,7 +70,6 @@ export const RelationshipCard = memo(function RelationshipCard({ relationshipSta
         `${celebration.durationLabel} de carinho, parceria e amor.`
       ]
     : [];
-
   return (
     <>
       <section
@@ -77,47 +82,49 @@ export const RelationshipCard = memo(function RelationshipCard({ relationshipSta
           <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
           <Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" /><Heart fill="currentColor" />
         </div>
-        <header>
-          <div>
-            <p className="eyebrow">NOSSA HISTÓRIA</p>
-            <h2 id="relationship-title">{relationship?.isFuture ? 'Nossa história começa em' : 'Juntos há'}</h2>
-          </div>
-          <span className="relationship-card__heart" aria-hidden="true">
-            <Heart size={18} fill="currentColor" />
-          </span>
-        </header>
-        {celebration ? (
-          <div className="relationship-card__celebration">
-            <p>Hoje celebramos</p>
-            <div
-              className="relationship-card__celebration-messages"
-              aria-label={`Hoje celebramos ${celebration.durationLabel} juntos.`}
-            >
-              {celebrationMessages.map((message, index) => (
-                <strong key={message} className={`celebration-message celebration-message--${index + 1}`} aria-hidden="true">
-                  {message}
-                </strong>
-              ))}
+        <div className="relationship-card__live-content" aria-live="polite">
+          <header>
+            <div>
+              <p className="eyebrow">NOSSA HISTÓRIA</p>
+              <h2 id="relationship-title">{relationship?.isFuture ? 'Nossa história começa em' : 'Juntos há'}</h2>
             </div>
-            <span className="relationship-card__date">
-              <CalendarDays size={14} aria-hidden="true" />
-              {relationship ? `Desde ${relationship.formattedDate}` : 'Celebração mensal'}
+            <span className="relationship-card__heart" aria-hidden="true">
+              <Heart size={18} fill="currentColor" />
             </span>
-          </div>
-        ) : relationship ? (
-          <div className="relationship-card__content">
-            <strong>{relationship.duration}</strong>
-            <span className="relationship-card__date">
-              <CalendarDays size={14} aria-hidden="true" />
-              {relationship.isFuture ? 'Começa em' : 'Desde'} {relationship.formattedDate}
-            </span>
-          </div>
-        ) : (
-          <div className="relationship-card__empty">
-            <strong>Nossa história começa aqui</strong>
-            <p>Quando a data do relacionamento for salva, o tempo de vocês aparecerá aqui.</p>
-          </div>
-        )}
+          </header>
+          {celebration ? (
+            <div className="relationship-card__celebration">
+              <p>Hoje celebramos</p>
+              <div
+                className="relationship-card__celebration-messages"
+                aria-label={`Hoje celebramos ${celebration.durationLabel} juntos.`}
+              >
+                {celebrationMessages.map((message, index) => (
+                  <strong key={message} className={`celebration-message celebration-message--${index + 1}`} aria-hidden="true">
+                    {message}
+                  </strong>
+                ))}
+              </div>
+              <span className="relationship-card__date">
+                <CalendarDays size={14} aria-hidden="true" />
+                {relationship ? `Desde ${relationship.formattedDate}` : 'Celebração mensal'}
+              </span>
+            </div>
+          ) : relationship ? (
+            <div className="relationship-card__content">
+              <strong>{relationship.duration}</strong>
+              <span className="relationship-card__date">
+                <CalendarDays size={14} aria-hidden="true" />
+                {relationship.isFuture ? 'Começa em' : 'Desde'} {relationship.formattedDate}
+              </span>
+            </div>
+          ) : (
+            <div className="relationship-card__empty">
+              <strong>Nossa história começa aqui</strong>
+              <p>Quando a data do relacionamento for salva, o tempo de vocês aparecerá aqui.</p>
+            </div>
+          )}
+        </div>
       </section>
       {celebration ? createPortal(
         <div className="home-celebration-ambient" aria-hidden="true">

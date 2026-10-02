@@ -3,7 +3,6 @@ import {
   ChevronRight,
   Clock,
   Heart,
-  HeartHandshake,
   Sparkles,
   type LucideIcon
 } from 'lucide-react';
@@ -34,6 +33,7 @@ import type { SharedAvailabilityBusyInterval } from '../../services/calendar';
 import { deriveBoundedAgendaOccurrenceDataset } from '../agenda/agendaOccurrenceSelectors';
 import { eventCategoryDetails } from '../agenda/AgendaEventVisual';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { agendaSpecialDatePath, deriveAgendaSpecialDates } from '../agenda/agendaDomainSelectors';
 import {
   selectHomeAgendaSmartCards,
   type HomeAgendaSmartCard,
@@ -44,6 +44,13 @@ interface HomeAgendaSmartCardsProps {
   events?: CalendarEvent[] | null;
   eventsWindowEnd: string;
 }
+
+const HIDDEN_AVAILABILITY_KINDS = new Set<HomeAgendaSmartCard['kind']>([
+  'free-now',
+  'free-later',
+  'no-free-window',
+  'outside-useful-hours'
+]);
 
 const EMPTY_EVENTS: CalendarEvent[] = [];
 type SharedAvailabilityState =
@@ -152,18 +159,21 @@ function useMinuteReferenceTime() {
 }
 
 function cardIcon(card: HomeAgendaSmartCard): { Icon: LucideIcon; color?: string } {
+  if (card.target.kind === 'special-date') {
+    const category = eventCategoryDetails(card.target.item.categoryId);
+    return { Icon: category.Icon, color: category.color };
+  }
   if (card.target.kind === 'event') {
     const category = eventCategoryDetails(card.target.event.category_id);
     return { Icon: category.Icon, color: category.color };
   }
-  if (card.kind === 'free-now') return { Icon: HeartHandshake };
-  if (card.kind === 'free-later' || card.kind === 'outside-useful-hours') return { Icon: Clock };
   if (card.kind === 'special-date') return { Icon: Sparkles };
   if (card.kind === 'plan-together') return { Icon: Heart };
   return { Icon: CalendarDays };
 }
 
 function cardNavigation(target: HomeAgendaSmartCardTarget) {
+  if (target.kind === 'special-date') return { to: agendaSpecialDatePath(target.item), state: undefined };
   if (target.kind === 'event') {
     const eventDate = dateKeyInTimeZone(target.event.start_time, target.event.start_timezone);
     return {
@@ -188,7 +198,7 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
   events,
   eventsWindowEnd
 }: HomeAgendaSmartCardsProps) {
-  const { room, user } = useSessionBootstrap();
+  const { room, user, partner } = useSessionBootstrap();
   const referenceTime = useMinuteReferenceTime();
   const timezone = user?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const today = dateKeyInTimeZone(referenceTime.toISOString(), timezone);
@@ -228,19 +238,31 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
       return null;
     }
   }, [dayRange, memberUserIds, referenceTime, sharedAvailability]);
-  const cards = useMemo(() => {
+  const specialDates = useMemo(() => deriveAgendaSpecialDates({
+    room, user, partner,
+    start: new Date(dayRange?.start ?? referenceTime.toISOString()),
+    end: new Date(eventsWindowEnd), timezone,
+    events: occurrenceDataset?.candidateOccurrences ?? []
+  }), [dayRange, eventsWindowEnd, occurrenceDataset, partner, referenceTime, room, timezone, user]);
+  const rankedCards = useMemo(() => {
     try {
       if (!availability) return [];
       return selectHomeAgendaSmartCards({
         occurrences: occurrenceDataset?.candidateOccurrences ?? [],
         availability,
         referenceTime,
-        timezone
+        timezone,
+        specialDates,
+        maximumCards: 4
       });
     } catch {
       return [];
     }
-  }, [availability, occurrenceDataset, referenceTime, timezone]);
+  }, [availability, occurrenceDataset, referenceTime, specialDates, timezone]);
+  const cards = useMemo(
+    () => rankedCards.filter((card) => !HIDDEN_AVAILABILITY_KINDS.has(card.kind)).slice(0, 3),
+    [rankedCards]
+  );
 
   if (sharedAvailability.status === 'loading') {
     return (
@@ -251,11 +273,20 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
     );
   }
 
-  if (!cards.length) {
+  if (!rankedCards.length) {
     return (
       <div className="home-agenda-smart-empty" role="status">
         <Sparkles size={19} aria-hidden="true" />
         <span>Resumo inteligente indisponível neste momento.</span>
+      </div>
+    );
+  }
+
+  if (!cards.length) {
+    return (
+      <div className="home-agenda-smart-empty" role="status">
+        <Sparkles size={19} aria-hidden="true" />
+        <span>Outros insights aparecerão aqui quando estiverem disponíveis.</span>
       </div>
     );
   }

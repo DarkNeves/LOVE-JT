@@ -28,6 +28,11 @@ export function PairingPage() {
     userId ? readPendingRoomCleanup(userId) : null
   );
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -113,7 +118,6 @@ export function PairingPage() {
     try {
       await navigator.clipboard.writeText(inviteCode);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setError('Não foi possível copiar automaticamente. Selecione o código e copie manualmente.');
     }

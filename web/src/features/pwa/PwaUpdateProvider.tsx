@@ -9,22 +9,17 @@ import {
   useRef,
   useState
 } from 'react';
-import { registerSW } from 'virtual:pwa-register';
-
-import { resolvePendingPwaVersion } from '../../services/pwaUpdate';
+import { resolvePendingPwaVersion, updatePwaAndReload } from '../../services/pwaUpdate';
 
 interface PwaUpdateValue {
   isCheckingUpdate: boolean;
   checkForUpdate: () => Promise<void>;
 }
 
-type UpdateServiceWorker = (reloadPage?: boolean) => Promise<void>;
-
 const PwaUpdateContext = createContext<PwaUpdateValue | null>(null);
 
 export function PwaUpdateProvider({ children }: PropsWithChildren) {
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
-  const updateServiceWorkerRef = useRef<UpdateServiceWorker | null>(null);
   const checkingUpdateRef = useRef(false);
   const applyingUpdateRef = useRef(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -41,18 +36,41 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
-    if (!import.meta.env.PROD) return;
-
-    updateServiceWorkerRef.current = registerSW({
-      immediate: true,
-      onNeedRefresh: revealUpdate,
-      onRegisteredSW(_serviceWorkerUrl, registration) {
-        registrationRef.current = registration ?? null;
-      },
-      onRegisterError(error) {
-        console.warn('Love JT service worker registration failed.', error);
-      }
+    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+    let cancelled = false;
+    let registration: ServiceWorkerRegistration | null = null;
+    let installing: ServiceWorker | null = null;
+    let announcedWorker: ServiceWorker | null = null;
+    const announceWaiting = () => {
+      const waiting = registration?.waiting;
+      if (!waiting || waiting === announcedWorker || !navigator.serviceWorker.controller) return;
+      announcedWorker = waiting;
+      revealUpdate();
+    };
+    const watchInstalling = () => {
+      installing?.removeEventListener('statechange', announceWaiting);
+      installing = registration?.installing ?? null;
+      installing?.addEventListener('statechange', announceWaiting);
+      announceWaiting();
+    };
+    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, {
+      scope: import.meta.env.BASE_URL,
+      updateViaCache: 'none'
+    }).then((next) => {
+      if (cancelled) return;
+      registration = next;
+      registrationRef.current = next;
+      next.addEventListener('updatefound', watchInstalling);
+      watchInstalling();
+    }).catch(() => {
+      if (!cancelled) console.warn('Love JT service worker registration failed.');
     });
+    return () => {
+      cancelled = true;
+      registration?.removeEventListener('updatefound', watchInstalling);
+      installing?.removeEventListener('statechange', announceWaiting);
+      registrationRef.current = null;
+    };
   }, [revealUpdate]);
 
   const checkForUpdate = useCallback(async () => {
@@ -64,8 +82,8 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
       const registration = registrationRef.current
         ?? await navigator.serviceWorker.getRegistration();
       await registration?.update();
-    } catch (error) {
-      console.warn('Love JT update check failed.', error);
+    } catch {
+      console.warn('Love JT update check failed.');
     } finally {
       checkingUpdateRef.current = false;
       setIsCheckingUpdate(false);
@@ -73,17 +91,16 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
   }, []);
 
   const applyUpdate = useCallback(async () => {
-    const updateServiceWorker = updateServiceWorkerRef.current;
-    if (!updateServiceWorker || applyingUpdateRef.current) return;
+    if (applyingUpdateRef.current) return;
 
     applyingUpdateRef.current = true;
     setIsApplyingUpdate(true);
     try {
-      await updateServiceWorker(true);
-    } catch (error) {
+      await updatePwaAndReload();
+    } catch {
       applyingUpdateRef.current = false;
       setIsApplyingUpdate(false);
-      console.warn('Love JT update activation failed.', error);
+      console.warn('Love JT update activation failed.');
     }
   }, []);
 

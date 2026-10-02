@@ -48,3 +48,22 @@ export async function completeUpload(
     respondWithMediaError(error, res, next);
   }
 }
+
+export async function discardUpload(
+  req: AuthenticatedRequest<{ assetId: string }>,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const assetId = req.params.assetId?.trim();
+    const userId = req.user?.id ?? "";
+    if (!assetId || !uuidPattern.test(assetId) || !userId) {
+      res.status(400).json({ error: "Invalid media resource" });
+      return;
+    }
+    await cloudinaryMediaService.destroyDetachedOwnedAsset(assetId, userId);
+    res.status(204).send();
+  } catch (error) {
+    respondWithMediaError(error, res, next);
+  }
+}

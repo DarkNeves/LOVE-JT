@@ -35,7 +35,12 @@ export default defineConfig({
         navigateFallback: '/index.html',
         importScripts: ['/push-sw.js'],
         // Keep private couple media out of persistent runtime caches.
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2,ttf}']
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2,ttf}'],
+        globIgnores: ['**/version.json'],
+        runtimeCaching: [{
+          urlPattern: /\/version\.json(?:\?.*)?$/,
+          handler: 'NetworkOnly'
+        }]
       },
       manifest: {
         name: 'Love JT',

@@ -92,6 +92,27 @@ function timelineOffset(minute: number, hourHeight: number) {
   return TIMELINE_TOP_GUTTER + (minute / 60) * hourHeight;
 }
 
+function positionTimelineAtCurrentTime(
+  scrollContainer: HTMLDivElement,
+  hourHeight: number,
+  timelineStartOffset = 0
+) {
+  const currentTime = new Date();
+  const currentMinute = currentTime.getHours() * 60 + currentTime.getMinutes();
+  const currentTimeOffset = timelineStartOffset + timelineOffset(currentMinute, hourHeight);
+  const contextAbove = scrollContainer.clientHeight / 3;
+  const maxScrollTop = Math.max(0, scrollContainer.scrollHeight - scrollContainer.clientHeight);
+  const targetScrollTop = Math.min(
+    Math.max(0, currentTimeOffset - contextAbove),
+    maxScrollTop
+  );
+  const previousScrollBehavior = scrollContainer.style.scrollBehavior;
+
+  scrollContainer.style.scrollBehavior = 'auto';
+  scrollContainer.scrollTop = targetScrollTop;
+  scrollContainer.style.scrollBehavior = previousScrollBehavior;
+}
+
 function positionStyle(position: PositionedTimelineEvent, hourHeight: number) {
   const columnWidth = 100 / position.columnCount;
   return {
@@ -203,19 +224,7 @@ export const AgendaDayView = memo(function AgendaDayView({
     const scrollContainer = scrollContainerRef.current;
     if (!scrollContainer) return;
 
-    const currentMinute = currentTime.getHours() * 60 + currentTime.getMinutes();
-    const currentTimeOffset = timelineOffset(currentMinute, DAY_HOUR_HEIGHT);
-    const contextAbove = scrollContainer.clientHeight / 3;
-    const maxScrollTop = Math.max(0, scrollContainer.scrollHeight - scrollContainer.clientHeight);
-    const targetScrollTop = Math.min(
-      Math.max(0, currentTimeOffset - contextAbove),
-      maxScrollTop
-    );
-    const previousScrollBehavior = scrollContainer.style.scrollBehavior;
-
-    scrollContainer.style.scrollBehavior = 'auto';
-    scrollContainer.scrollTop = targetScrollTop;
-    scrollContainer.style.scrollBehavior = previousScrollBehavior;
+    positionTimelineAtCurrentTime(scrollContainer, DAY_HOUR_HEIGHT);
   }, [date]);
 
   return (
@@ -238,7 +247,7 @@ export const AgendaDayView = memo(function AgendaDayView({
       ) : null}
 
       {events.length === 0 ? <p className="agenda-timeline-empty" role="status">Sem eventos neste dia.</p> : null}
-      <div ref={scrollContainerRef} className="agenda-day-view__scroll" data-tab-swipe-ignore>
+      <div ref={scrollContainerRef} className="agenda-day-view__scroll" tabIndex={0} role="region" aria-label="Linha do tempo do dia" data-tab-swipe-ignore>
         <div className="agenda-day-view__timeline" style={timelineStyle(DAY_HOUR_HEIGHT)}>
           <HourAxis hourHeight={DAY_HOUR_HEIGHT} />
           <div className="agenda-timeline-lane">
@@ -274,6 +283,8 @@ export const AgendaWeekView = memo(function AgendaWeekView({
 }: AgendaWeekViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const todayColumnRef = useRef<HTMLButtonElement>(null);
+  const timeGridRef = useRef<HTMLDivElement>(null);
+  const positionedWeekRef = useRef<string | null>(null);
   const days = useMemo(() => weekDates(anchorDate), [anchorDate]);
   const today = localDateInputValue(new Date());
   const eventsByDay = useMemo(() => {
@@ -293,23 +304,31 @@ export const AgendaWeekView = memo(function AgendaWeekView({
   const hasAllDay = days.some(({ key }) => (eventsByDay.get(key) ?? []).some((event) => event.all_day));
 
   useLayoutEffect(() => {
-    if (!days.some(({ key }) => key === today)) return;
+    const weekKey = days[0]?.key ?? null;
+    if (!weekKey || !days.some(({ key }) => key === today)) {
+      positionedWeekRef.current = null;
+      return;
+    }
+    if (positionedWeekRef.current === weekKey) return;
     const scrollContainer = scrollContainerRef.current;
     const todayColumn = todayColumnRef.current;
+    const timeGrid = timeGridRef.current;
     const leadingColumn = todayColumn?.parentElement?.firstElementChild;
-    if (!scrollContainer || !todayColumn || !(leadingColumn instanceof HTMLElement)) return;
+    if (!scrollContainer || !todayColumn || !timeGrid || !(leadingColumn instanceof HTMLElement)) return;
 
     const targetLeft = Math.min(
       Math.max(0, todayColumn.offsetLeft - leadingColumn.offsetWidth),
       Math.max(0, scrollContainer.scrollWidth - scrollContainer.clientWidth)
     );
     scrollContainer.scrollLeft = targetLeft;
+    positionTimelineAtCurrentTime(scrollContainer, WEEK_HOUR_HEIGHT, timeGrid.offsetTop);
+    positionedWeekRef.current = weekKey;
   }, [anchorDate, days, today]);
 
   return (
     <section className="agenda-week-view" aria-label="Agenda da semana">
       {events.length === 0 ? <p className="agenda-timeline-empty" role="status">Sem eventos nesta semana.</p> : null}
-      <div ref={scrollContainerRef} className="agenda-week-view__scroll" data-tab-swipe-ignore>
+      <div ref={scrollContainerRef} className="agenda-week-view__scroll" tabIndex={0} role="region" aria-label="Linha do tempo da semana" data-tab-swipe-ignore>
         <div className="agenda-week-view__canvas" style={timelineStyle(WEEK_HOUR_HEIGHT)}>
           <header className="agenda-week-view__header">
             <span aria-hidden="true" />
@@ -356,7 +375,7 @@ export const AgendaWeekView = memo(function AgendaWeekView({
             </div>
           ) : null}
 
-          <div className="agenda-week-view__time-grid">
+          <div ref={timeGridRef} className="agenda-week-view__time-grid">
             <HourAxis hourHeight={WEEK_HOUR_HEIGHT} />
             <div className="agenda-week-view__days">
               {days.map(({ key }) => (

@@ -65,7 +65,10 @@ export class ApiClient {
     }
 
     if (!response.ok) {
-      throw new ApiError(getMessage(payload, `Erro ${response.status} ao acessar o servidor.`), {
+      const fallback = response.status >= 500
+        ? 'O servidor não conseguiu concluir esta ação. Tente novamente em instantes.'
+        : `Erro ${response.status} ao acessar o servidor.`;
+      throw new ApiError(import.meta.env.PROD && response.status >= 500 ? fallback : getMessage(payload, fallback), {
         status: response.status,
         details: payload
       });
@@ -134,7 +137,8 @@ export class ApiClient {
     }
     if (!response.ok) {
       const payload = await response.json().catch(() => null);
-      throw new ApiError(getMessage(payload, 'Não foi possível carregar a imagem para exportação.'), {
+      const fallback = 'Não foi possível carregar a imagem para exportação.';
+      throw new ApiError(import.meta.env.PROD && response.status >= 500 ? fallback : getMessage(payload, fallback), {
         status: response.status,
         details: payload,
       });

@@ -1,4 +1,4 @@
-import supabase from '../../utils/supabase';
+import supabase, { getServiceRoleSupabaseClient } from '../../utils/supabase';
 import { safeErrorMetadata } from '../utils/safeLog';
 
 //ROLE: Database access layer
@@ -34,6 +34,29 @@ export async function updateUser(attrs: {
   return data;
 }
 
+async function withManagedProfileImages<T extends Record<string, any>>(user: T | null) {
+  if (!user) return null;
+  const assetIds = [user.avatar_media_asset_id, user.cover_media_asset_id]
+    .filter((value): value is string => typeof value === 'string' && Boolean(value));
+  if (!assetIds.length) return { ...user, avatar_url: null, cover_url: null };
+
+  const { data, error } = await getServiceRoleSupabaseClient()
+    .from('cloudinary_media_assets')
+    .select('id, uploaded_by_user_id, secure_url, status, owner_type')
+    .in('id', assetIds)
+    .eq('uploaded_by_user_id', user.user_id)
+    .eq('status', 'attached');
+  if (error) throw error;
+  const assets = new Map((data ?? []).map((asset) => [asset.id, asset]));
+  const avatar = user.avatar_media_asset_id ? assets.get(user.avatar_media_asset_id) : null;
+  const cover = user.cover_media_asset_id ? assets.get(user.cover_media_asset_id) : null;
+  return {
+    ...user,
+    avatar_url: avatar?.owner_type === 'profile_avatar' ? avatar.secure_url : null,
+    cover_url: cover?.owner_type === 'profile_cover' ? cover.secure_url : null,
+  };
+}
+
 export async function getUser(userId: string) {
   const { data, error } = await supabase
     .from('users')
@@ -51,7 +74,7 @@ export async function getUser(userId: string) {
     return null;
   }
 
-  return data;
+  return withManagedProfileImages(data);
 }
 
 export async function updateUserProfile(attrs: {
@@ -76,6 +99,7 @@ export async function updateUserProfile(attrs: {
   primary_theme?: 'wine' | 'pink' | 'purple' | 'blue' | 'green' | 'coral' | 'lavender' | 'red' | 'deep-blue' | 'custom';
   custom_primary_color?: string | null;
   home_relationship_card_filled?: boolean;
+  profile_gallery_layout?: 'dynamic' | 'grid';
 }) {
   const updateFields: any = {};
 
@@ -115,6 +139,7 @@ export async function updateUserProfile(attrs: {
   if (attrs.primary_theme !== undefined) updateFields.primary_theme = attrs.primary_theme;
   if (attrs.custom_primary_color !== undefined) updateFields.custom_primary_color = attrs.custom_primary_color?.toUpperCase() || null;
   if (attrs.home_relationship_card_filled !== undefined) updateFields.home_relationship_card_filled = attrs.home_relationship_card_filled;
+  if (attrs.profile_gallery_layout !== undefined) updateFields.profile_gallery_layout = attrs.profile_gallery_layout;
 
   console.log('user_profile_update_started', {
     userId: attrs.user_id,
@@ -141,5 +166,5 @@ export async function updateUserProfile(attrs: {
   }
 
   console.log('user_profile_updated', { userId: attrs.user_id });
-  return data;
+  return withManagedProfileImages(data);
 }

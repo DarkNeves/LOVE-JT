@@ -63,7 +63,11 @@ function storeCard(storageKey: string, index: number) {
   }
 }
 
-export function RelationshipCardsCarousel({ user, partner, relationshipStartDate }: RelationshipCardsCarouselProps) {
+export function RelationshipCardsCarousel({
+  user,
+  partner,
+  relationshipStartDate
+}: RelationshipCardsCarouselProps) {
   const storageKey = carouselStorageKey(user?.user_id);
   const iosWebKit = isIOSWebKit();
   const [activeIndex, setActiveIndex] = useState(() => readStoredCard(storageKey));
