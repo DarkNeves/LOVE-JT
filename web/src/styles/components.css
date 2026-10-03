@@ -346,6 +346,13 @@
 .pwa-update-notice__later { color: var(--text-muted); background: var(--surface-muted); border: 1px solid var(--border-soft); }
 .pwa-update-notice__apply { color: var(--color-on-primary); background: var(--color-primary); border: 1px solid var(--color-primary-border); box-shadow: 0 5px 13px color-mix(in srgb, var(--color-primary) 18%, transparent); }
 @keyframes pwa-update-enter { from { opacity: 0; transform: translate3d(-50%, 8px, 0) scale(0.985); } }
+.pwa-update-overlay { position: fixed; z-index: 2100; inset: 0; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 24px; color: var(--text-strong); background: var(--background); text-align: center; }
+.pwa-update-overlay__heart { display: grid; width: 76px; height: 76px; margin-bottom: 8px; color: var(--color-primary); background: var(--color-primary-soft); border-radius: 26px; place-items: center; animation: pwa-update-heart 1200ms ease-in-out infinite; }
+.pwa-update-overlay__heart svg { width: 34px; height: 34px; }
+.pwa-update-overlay > strong { font-size: 1.1rem; letter-spacing: -0.03em; }
+.pwa-update-overlay > span[role="status"] { color: var(--text-muted); font-size: 0.8rem; }
+@keyframes pwa-update-heart { 50% { opacity: 0.72; transform: scale(0.94); } }
+@media (prefers-reduced-motion: reduce) { .pwa-update-overlay__heart { animation: none; } }
 
 .form-stack { display: grid; gap: 17px; }
 .form-stack--compact { gap: 12px; }

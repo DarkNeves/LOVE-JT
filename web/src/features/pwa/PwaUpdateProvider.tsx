@@ -1,4 +1,4 @@
-import { RefreshCw } from 'lucide-react';
+import { Heart, RefreshCw } from 'lucide-react';
 import {
   createContext,
   type PropsWithChildren,
@@ -9,7 +9,17 @@ import {
   useRef,
   useState
 } from 'react';
-import { resolvePendingPwaVersion, updatePwaAndReload } from '../../services/pwaUpdate';
+import { createPortal } from 'react-dom';
+import { useDialogFocus } from '../../components/common/useDialogFocus';
+import type { AppBuildManifest } from '../../config/appVersion';
+import {
+  dismissPwaUpdateNotice,
+  isPwaUpdateNoticeDismissed,
+  PWA_UPDATE_ERROR,
+  registerPwaOnce,
+  resolvePendingPwaBuild,
+  updatePwaAndReload
+} from '../../services/pwaUpdate';
 
 interface PwaUpdateValue {
   isCheckingUpdate: boolean;
@@ -19,97 +29,55 @@ interface PwaUpdateValue {
 const PwaUpdateContext = createContext<PwaUpdateValue | null>(null);
 
 export function PwaUpdateProvider({ children }: PropsWithChildren) {
-  const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
-  const checkingUpdateRef = useRef(false);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const applyingUpdateRef = useRef(false);
-  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(import.meta.env.PROD);
   const [isApplyingUpdate, setIsApplyingUpdate] = useState(false);
-  const [updateAvailable, setUpdateAvailable] = useState(false);
-  const [noticeDismissed, setNoticeDismissed] = useState(false);
-  const [pendingVersion, setPendingVersion] = useState<string | null>(null);
-
-  const revealUpdate = useCallback(() => {
-    setUpdateAvailable(true);
-    setNoticeDismissed(false);
-    setPendingVersion(null);
-    void resolvePendingPwaVersion().then(setPendingVersion);
-  }, []);
+  const [noticeDismissed, setNoticeDismissed] = useState(isPwaUpdateNoticeDismissed);
+  const [pendingBuild, setPendingBuild] = useState<AppBuildManifest | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  useDialogFocus(overlayRef, isApplyingUpdate, () => undefined);
 
   useEffect(() => {
-    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+    if (!import.meta.env.PROD) return;
     let cancelled = false;
-    let registration: ServiceWorkerRegistration | null = null;
-    let installing: ServiceWorker | null = null;
-    let announcedWorker: ServiceWorker | null = null;
-    const announceWaiting = () => {
-      const waiting = registration?.waiting;
-      if (!waiting || waiting === announcedWorker || !navigator.serviceWorker.controller) return;
-      announcedWorker = waiting;
-      revealUpdate();
-    };
-    const watchInstalling = () => {
-      installing?.removeEventListener('statechange', announceWaiting);
-      installing = registration?.installing ?? null;
-      installing?.addEventListener('statechange', announceWaiting);
-      announceWaiting();
-    };
-    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, {
-      scope: import.meta.env.BASE_URL,
-      updateViaCache: 'none'
-    }).then((next) => {
-      if (cancelled) return;
-      registration = next;
-      registrationRef.current = next;
-      next.addEventListener('updatefound', watchInstalling);
-      watchInstalling();
-    }).catch(() => {
-      if (!cancelled) console.warn('Love JT service worker registration failed.');
+    void registerPwaOnce();
+    // Only this boot snapshot can show the notice. Background SW installations
+    // never announce a newer deployment halfway through the document's lifetime.
+    void resolvePendingPwaBuild().then((build) => {
+      if (!cancelled) setPendingBuild(build);
+    }).finally(() => {
+      if (!cancelled) setIsCheckingUpdate(false);
     });
-    return () => {
-      cancelled = true;
-      registration?.removeEventListener('updatefound', watchInstalling);
-      installing?.removeEventListener('statechange', announceWaiting);
-      registrationRef.current = null;
-    };
-  }, [revealUpdate]);
+    return () => { cancelled = true; };
+  }, []);
 
   const checkForUpdate = useCallback(async () => {
-    if (checkingUpdateRef.current || !('serviceWorker' in navigator)) return;
-    checkingUpdateRef.current = true;
-    setIsCheckingUpdate(true);
-
-    try {
-      const registration = registrationRef.current
-        ?? await navigator.serviceWorker.getRegistration();
-      await registration?.update();
-    } catch {
-      console.warn('Love JT update check failed.');
-    } finally {
-      checkingUpdateRef.current = false;
-      setIsCheckingUpdate(false);
-    }
+    // Preserve the context API without issuing a second manifest request.
+    await resolvePendingPwaBuild();
   }, []);
 
   const applyUpdate = useCallback(async () => {
-    if (applyingUpdateRef.current) return;
+    if (applyingUpdateRef.current || !pendingBuild) return;
 
     applyingUpdateRef.current = true;
     setIsApplyingUpdate(true);
+    setUpdateError(null);
     try {
-      await updatePwaAndReload();
+      await updatePwaAndReload(pendingBuild.buildId);
     } catch {
       applyingUpdateRef.current = false;
       setIsApplyingUpdate(false);
-      console.warn('Love JT update activation failed.');
+      setUpdateError(PWA_UPDATE_ERROR);
     }
-  }, []);
+  }, [pendingBuild]);
 
   const value = useMemo<PwaUpdateValue>(() => ({
     isCheckingUpdate,
     checkForUpdate
   }), [checkForUpdate, isCheckingUpdate]);
 
-  const showNotice = updateAvailable && !noticeDismissed;
+  const showNotice = Boolean(pendingBuild) && !noticeDismissed && !isApplyingUpdate;
 
   return (
     <PwaUpdateContext.Provider value={value}>
@@ -119,10 +87,14 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
           <span className="pwa-update-notice__icon" aria-hidden="true"><RefreshCw /></span>
           <div className="pwa-update-notice__copy">
             <strong>Nova atualização disponível</strong>
-            <span>{pendingVersion ? `Versão ${pendingVersion}` : 'Versão mais recente'}</span>
+            <span>Uma versão mais recente do Love JT está pronta.</span>
+            {updateError ? <span role="alert">{updateError}</span> : null}
           </div>
           <div className="pwa-update-notice__actions">
-            <button type="button" className="pwa-update-notice__later" disabled={isApplyingUpdate} onClick={() => setNoticeDismissed(true)}>
+            <button type="button" className="pwa-update-notice__later" disabled={isApplyingUpdate} onClick={() => {
+              dismissPwaUpdateNotice();
+              setNoticeDismissed(true);
+            }}>
               Depois
             </button>
             <button type="button" className="pwa-update-notice__apply" disabled={isApplyingUpdate} onClick={() => void applyUpdate()}>
@@ -130,6 +102,14 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
             </button>
           </div>
         </aside>
+      ) : null}
+      {isApplyingUpdate ? createPortal(
+        <div ref={overlayRef} className="pwa-update-overlay" role="dialog" aria-modal="true" aria-label="Atualizando o Love JT" tabIndex={-1}>
+          <span className="pwa-update-overlay__heart" aria-hidden="true"><Heart fill="currentColor" /></span>
+          <strong>Atualizando o Love JT</strong>
+          <span role="status">Preparando a nova versão…</span>
+        </div>,
+        document.body
       ) : null}
     </PwaUpdateContext.Provider>
   );
