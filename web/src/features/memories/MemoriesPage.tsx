@@ -90,14 +90,13 @@ function galleryPhotosForPosts(posts: CouplePost[]): GalleryPhoto[] {
     });
 }
 
-function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterName, priority = false, onOpen, onShare, onInteraction, onRequestDeletion, onRespondDeletion, onOpenAuthor }: {
+function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterName, priority = false, onShare, onInteraction, onRequestDeletion, onRespondDeletion, onOpenAuthor }: {
   post: CouplePost;
   authorName: string;
   authorPhoto?: string | null;
   currentUserId?: string | null;
   requesterName: string;
   priority?: boolean;
-  onOpen: (photoIndex: number) => void;
   onShare: () => void;
   onInteraction: (postId: string, liked: boolean, favorited: boolean) => void;
   onRequestDeletion: () => Promise<void>;
@@ -117,7 +116,7 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
         authorPhoto={authorPhoto}
         currentUserId={currentUserId}
         priority={priority}
-        onOpen={onOpen}
+        interactiveMode="memories-feed"
         onOpenAuthor={onOpenAuthor}
         onInteraction={onInteraction}
         onShare={onShare}
@@ -280,11 +279,10 @@ function galleryPhotosForGoals(goals: MonthlyGoal[]): GalleryPhoto[] {
   });
 }
 
-function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, onShare, onEditPhotos, onInteraction, onDelete }: {
+function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onShare, onEditPhotos, onInteraction, onDelete }: {
   goal: MonthlyGoal;
   currentUserId?: string | null;
   priority?: boolean;
-  onOpen: (index: number) => void;
   onShare: () => void;
   onEditPhotos: () => void;
   onInteraction: (liked: boolean, favorited: boolean) => void;
@@ -333,7 +331,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, 
         currentUserId={currentUserId}
         priority={priority}
         moreExpanded={menuOpen}
-        onOpen={onOpen}
+        interactiveMode="memories-feed"
         onShare={onShare}
         onInteraction={onInteraction}
         onMore={() => { setMenuError(null); setConfirmingDelete(false); setMenuOpen(true); }}
@@ -866,7 +864,6 @@ export function MemoriesPage() {
                       goal={entry.goal}
                       currentUserId={userId}
                       priority={index === 0}
-                      onOpen={(index) => setSelectedPhotoId(entry.goal.completion_photos[index]?.id ?? null)}
                       onShare={() => openGoalShareStudio(entry.goal)}
                       onEditPhotos={() => setEditingGoalId(entry.goal.id)}
                       onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(entry.goal.id, liked, favorited)}
@@ -887,7 +884,6 @@ export function MemoriesPage() {
                       currentUserId={userId}
                       priority={index === 0}
                       requesterName={authors.get(post.delete_request?.requested_by)?.name ?? 'Seu amor'}
-                      onOpen={(photoIndex) => setSelectedPhotoId(postMediaItems(post)[photoIndex]?.id ?? `${post.id}:primary`)}
                       onShare={() => openPostShareStudio(post)}
                       onInteraction={(postId, liked, favorited) => void memories.setInteraction(postId, liked, favorited)}
                       onRequestDeletion={() => memories.requestDeletion(post.id)}

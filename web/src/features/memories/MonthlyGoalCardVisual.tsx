@@ -5,6 +5,7 @@ import { decodeImageElement } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { MonthlyGoal } from '../../types/domain';
 import { formatDateOnly } from '../../utils/date';
+import { ProfileFeedPinchZoom } from '../profile/ProfileFeedPinchZoom';
 import { MemoryExportBrand } from './MemoryCardVisual';
 import { MemoryMediaLayout } from './MemoryMediaLayout';
 
@@ -16,6 +17,7 @@ export function MonthlyGoalCardVisual({
   mediaHeightPercent = 100,
   priority = false,
   moreExpanded = false,
+  interactiveMode = 'default',
   onOpen,
   onInteraction,
   onShare,
@@ -28,6 +30,7 @@ export function MonthlyGoalCardVisual({
   mediaHeightPercent?: number;
   priority?: boolean;
   moreExpanded?: boolean;
+  interactiveMode?: 'default' | 'memories-feed';
   onOpen?: (index: number) => void;
   onInteraction?: (liked: boolean, favorited: boolean) => void;
   onShare?: () => void;
@@ -58,6 +61,24 @@ export function MonthlyGoalCardVisual({
       : mediaItems.length === 4 ? 'grid' : 'mosaic';
   const passiveProps = staticVisual ? { tabIndex: -1 } : {};
   const singlePhotoSource = mediaItems[0] ? getCloudinaryImageUrl(mediaItems[0].url) : '';
+  const singlePhotoContent = mediaItems.length === 1 ? (
+    <img
+      src={singlePhotoSource}
+      data-export-src={getCloudinaryImageUrl(mediaItems[0].url, 'viewer')}
+      crossOrigin={staticVisual ? 'anonymous' : undefined}
+      alt={goal.chosen_option ?? 'Conquista do mês'}
+      loading={staticVisual || priority ? 'eager' : 'lazy'}
+      fetchPriority={staticVisual || priority ? 'high' : 'low'}
+      decoding="async"
+      onLoad={(event) => {
+        const image = event.currentTarget;
+        if (staticVisual && image.naturalWidth && image.naturalHeight) {
+          setSinglePhotoAspect(Math.max(image.naturalWidth / image.naturalHeight, 520 / 620));
+        }
+        void decodeImageElement(image, singlePhotoSource);
+      }}
+    />
+  ) : null;
 
   return (
     <article>
@@ -67,31 +88,23 @@ export function MonthlyGoalCardVisual({
         <time dateTime={goal.completion_date ?? goal.completed_at ?? undefined}>{date}</time>
       </header>
       {mediaItems.length === 1 ? (
-        <button
-          className={`monthly-goal-memory__single${staticVisual ? ' has-share-media-height' : ''}`}
-          type="button"
-          onClick={() => onOpen?.(0)}
-          aria-label="Abrir foto da conquista"
-          tabIndex={staticVisual ? -1 : undefined}
-          style={staticVisual ? { aspectRatio: singlePhotoAspect / (mediaHeightPercent / 100) } : undefined}
-        >
-          <img
-            src={singlePhotoSource}
-            data-export-src={getCloudinaryImageUrl(mediaItems[0].url, 'viewer')}
-            crossOrigin={staticVisual ? 'anonymous' : undefined}
-            alt={goal.chosen_option ?? 'Conquista do mês'}
-            loading={staticVisual || priority ? 'eager' : 'lazy'}
-            fetchPriority={staticVisual || priority ? 'high' : 'low'}
-            decoding="async"
-            onLoad={(event) => {
-              const image = event.currentTarget;
-              if (staticVisual && image.naturalWidth && image.naturalHeight) {
-                setSinglePhotoAspect(Math.max(image.naturalWidth / image.naturalHeight, 520 / 620));
-              }
-              void decodeImageElement(image, singlePhotoSource);
-            }}
-          />
-        </button>
+        interactiveMode === 'memories-feed' && !staticVisual ? (
+          <ProfileFeedPinchZoom
+            mediaKey={`${goal.id}:${mediaItems[0].id}:${singlePhotoSource}`}
+            className="monthly-goal-memory__single"
+          >{singlePhotoContent}</ProfileFeedPinchZoom>
+        ) : (
+          <button
+            className={`monthly-goal-memory__single${staticVisual ? ' has-share-media-height' : ''}`}
+            type="button"
+            onClick={() => onOpen?.(0)}
+            aria-label="Abrir foto da conquista"
+            tabIndex={staticVisual ? -1 : undefined}
+            style={staticVisual ? { aspectRatio: singlePhotoAspect / (mediaHeightPercent / 100) } : undefined}
+          >
+            {singlePhotoContent}
+          </button>
+        )
       ) : (
         <div className="monthly-goal-memory__collage">
           <MemoryMediaLayout
@@ -102,7 +115,8 @@ export function MonthlyGoalCardVisual({
             staticVisual={staticVisual}
             priority={priority}
             mediaHeightPercent={mediaHeightPercent}
-            onSelect={staticVisual ? undefined : (_, index) => onOpen?.(index)}
+            interactiveMode={interactiveMode}
+            onSelect={staticVisual || interactiveMode === 'memories-feed' ? undefined : (_, index) => onOpen?.(index)}
           />
         </div>
       )}

@@ -123,7 +123,7 @@ export function MemoryMediaLayout({
   staticVisual?: boolean;
   priority?: boolean;
   mediaHeightPercent?: number;
-  interactiveMode?: 'default' | 'profile-feed';
+  interactiveMode?: 'default' | 'profile-feed' | 'memories-feed';
   onSelect?: (item: MemoryMediaItem, index: number) => void;
   onNaturalAspect?: (aspectRatio: number, index: number) => void;
 }) {
@@ -148,7 +148,7 @@ export function MemoryMediaLayout({
         const variant = memoryFeedImageVariant(layout, items.length, index, item.zoom);
         const isSelected = selectedId === item.id;
         const content = <MemoryMediaImage item={item} variant={variant} previewSource={isSelected ? selectedPreviewSource : undefined} alt={`${alt}${items.length > 1 ? ` — foto ${index + 1}` : ''}`} staticVisual={staticVisual} priority={priority && (selectedId ? isSelected : index === 0)} onNaturalAspect={onNaturalAspect ? (aspectRatio) => onNaturalAspect(aspectRatio, index) : undefined} />;
-        if (interactiveMode === 'profile-feed' && !staticVisual) {
+        if ((interactiveMode === 'profile-feed' || interactiveMode === 'memories-feed') && !staticVisual) {
           return (
             <ProfileFeedPinchZoom
               key={item.id}

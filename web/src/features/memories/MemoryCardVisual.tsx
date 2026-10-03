@@ -32,7 +32,7 @@ export interface MemoryCardVisualProps {
   showShareAction?: boolean;
   showMoreAction?: boolean;
   showActions?: boolean;
-  interactiveMode?: 'default' | 'profile-feed';
+  interactiveMode?: 'default' | 'profile-feed' | 'memories-feed';
   onOpen?: (photoIndex: number) => void;
   onOpenAuthor?: () => void;
   onInteraction?: (postId: string, liked: boolean, favorited: boolean) => void;
@@ -68,6 +68,7 @@ export function MemoryCardVisual({
   onShare,
   onMore
 }: MemoryCardVisualProps) {
+  const isFeedPinch = interactiveMode === 'profile-feed' || interactiveMode === 'memories-feed';
   const legacySource = getCloudinaryImageUrl(post.media_url);
   const legacyImageRef = useRef<HTMLImageElement>(null);
   const [legacyLoadState, setLegacyLoadState] = useState<{
@@ -180,16 +181,16 @@ export function MemoryCardVisual({
             priority={priority}
             mediaHeightPercent={mediaHeightPercent}
             interactiveMode={interactiveMode}
-            onSelect={interactiveMode === 'profile-feed' ? undefined : (_, index) => onOpen?.(index)}
+            onSelect={isFeedPinch ? undefined : (_, index) => onOpen?.(index)}
           />
         </div>
       ) : (
-        interactiveMode === 'profile-feed' && !staticVisual ? (
+        isFeedPinch && !staticVisual ? (
           <ProfileFeedPinchZoom
             mediaKey={`${post.id}:${legacySource}:${selectedMediaPreviewSource ?? ''}`}
             className="memory-card__photo is-legacy-aspect"
           >{legacyMediaContent}</ProfileFeedPinchZoom>
-        ) : onOpen && interactiveMode !== 'profile-feed' ? (
+        ) : onOpen && !isFeedPinch ? (
           <button
             className={`memory-card__photo is-legacy-aspect${staticVisual ? ' has-share-media-height' : ''}`}
             type="button"
