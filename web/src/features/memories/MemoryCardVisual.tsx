@@ -13,6 +13,7 @@ import type { CouplePost } from '../../types/domain';
 import { formatDateOnly } from '../../utils/date';
 import { normalizeHexColor, readableForegroundFor } from '../../utils/colorContrast';
 import { postMediaItems } from '../../utils/memoryDisplay';
+import { ProfileFeedPinchZoom } from '../profile/ProfileFeedPinchZoom';
 import { MemoryMediaLayout } from './MemoryMediaLayout';
 
 export interface MemoryCardVisualProps {
@@ -31,6 +32,7 @@ export interface MemoryCardVisualProps {
   showShareAction?: boolean;
   showMoreAction?: boolean;
   showActions?: boolean;
+  interactiveMode?: 'default' | 'profile-feed';
   onOpen?: (photoIndex: number) => void;
   onOpenAuthor?: () => void;
   onInteraction?: (postId: string, liked: boolean, favorited: boolean) => void;
@@ -59,6 +61,7 @@ export function MemoryCardVisual({
   showShareAction = true,
   showMoreAction = true,
   showActions = true,
+  interactiveMode = 'default',
   onOpen,
   onOpenAuthor,
   onInteraction,
@@ -176,11 +179,17 @@ export function MemoryCardVisual({
             staticVisual={staticVisual}
             priority={priority}
             mediaHeightPercent={mediaHeightPercent}
-            onSelect={(_, index) => onOpen?.(index)}
+            interactiveMode={interactiveMode}
+            onSelect={interactiveMode === 'profile-feed' ? undefined : (_, index) => onOpen?.(index)}
           />
         </div>
       ) : (
-        onOpen ? (
+        interactiveMode === 'profile-feed' && !staticVisual ? (
+          <ProfileFeedPinchZoom
+            mediaKey={`${post.id}:${legacySource}:${selectedMediaPreviewSource ?? ''}`}
+            className="memory-card__photo is-legacy-aspect"
+          >{legacyMediaContent}</ProfileFeedPinchZoom>
+        ) : onOpen && interactiveMode !== 'profile-feed' ? (
           <button
             className={`memory-card__photo is-legacy-aspect${staticVisual ? ' has-share-media-height' : ''}`}
             type="button"

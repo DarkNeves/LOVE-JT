@@ -405,6 +405,7 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
                   >
                     <MemoryCardVisual
                       post={post}
+                      interactiveMode="profile-feed"
                       authorName={authorName}
                       authorPhoto={authorPhoto}
                       currentUserId={userId}

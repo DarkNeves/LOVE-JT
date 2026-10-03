@@ -9,6 +9,7 @@ import {
 } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { MemoryAspectRatio, MemoryLayout } from '../../types/domain';
+import { ProfileFeedPinchZoom } from '../profile/ProfileFeedPinchZoom';
 import {
   type MemoryMediaItem,
   fivePhotoFeaturedIndex,
@@ -109,6 +110,7 @@ export function MemoryMediaLayout({
   staticVisual = false,
   priority = false,
   mediaHeightPercent = 100,
+  interactiveMode = 'default',
   onSelect,
   onNaturalAspect
 }: {
@@ -121,6 +123,7 @@ export function MemoryMediaLayout({
   staticVisual?: boolean;
   priority?: boolean;
   mediaHeightPercent?: number;
+  interactiveMode?: 'default' | 'profile-feed';
   onSelect?: (item: MemoryMediaItem, index: number) => void;
   onNaturalAspect?: (aspectRatio: number, index: number) => void;
 }) {
@@ -145,6 +148,17 @@ export function MemoryMediaLayout({
         const variant = memoryFeedImageVariant(layout, items.length, index, item.zoom);
         const isSelected = selectedId === item.id;
         const content = <MemoryMediaImage item={item} variant={variant} previewSource={isSelected ? selectedPreviewSource : undefined} alt={`${alt}${items.length > 1 ? ` — foto ${index + 1}` : ''}`} staticVisual={staticVisual} priority={priority && (selectedId ? isSelected : index === 0)} onNaturalAspect={onNaturalAspect ? (aspectRatio) => onNaturalAspect(aspectRatio, index) : undefined} />;
+        if (interactiveMode === 'profile-feed' && !staticVisual) {
+          return (
+            <ProfileFeedPinchZoom
+              key={item.id}
+              mediaKey={`${item.id}:${item.url}:${variant}:${item.x}:${item.y}:${item.zoom}:${layout}:${aspectRatio}:${items.length}:${mediaHeightPercent}:${isSelected ? selectedPreviewSource ?? '' : ''}`}
+              className={className}
+            >
+              {content}
+            </ProfileFeedPinchZoom>
+          );
+        }
         return onSelect ? (
           <button
             key={item.id}

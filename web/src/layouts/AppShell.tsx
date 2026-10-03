@@ -2,12 +2,13 @@ import { CalendarDays, Heart, Images, UserRound, type LucideIcon } from 'lucide-
 import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useState
 } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Outlet, UNSAFE_LocationContext, useLocation, useNavigate } from 'react-router-dom';
 
 import { BottomNavigation } from '../components/navigation/BottomNavigation';
 import {
@@ -45,6 +46,18 @@ interface ElasticPullGesture {
   elasticStartY: number | null;
   verticalScrollOwners: Element[];
   isActive: boolean;
+}
+
+type QuickCreateExit =
+  | { kind: 'back' }
+  | { kind: 'pop' }
+  | { kind: 'action'; action: QuickCreateAction };
+
+function captureQuickCreatePosition(phase: 'enter' | 'exit') {
+  const sheet = document.querySelector<HTMLElement>('.quick-create-sheet');
+  if (!sheet) return;
+  const transform = window.getComputedStyle(sheet).transform;
+  sheet.style.setProperty(`--quick-create-${phase}-start`, transform === 'none' ? 'translate3d(0, 0, 0)' : transform);
 }
 
 const ELASTIC_PULL_INTENT_THRESHOLD = 4;
@@ -166,6 +179,10 @@ function TabPreview({ tab, side }: { tab: MainTab; side: 'previous' | 'next' }) 
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
+  // Keep the sheet's query-only navigation out of the existing page's location
+  // context, preserving its scroll effects, requests and component state.
+  const routeLocationContext = useContext(UNSAFE_LocationContext);
+  const quickCreateBackgroundRef = useRef(routeLocationContext);
   const contentRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const currentPageRef = useRef<HTMLDivElement>(null);
@@ -178,17 +195,32 @@ export function AppShell() {
   const elasticSettleTimerRef = useRef(0);
   const handoffActiveRef = useRef(false);
   const pendingDestinationRef = useRef<MainTab | null>(null);
-  const pendingQuickCreateActionRef = useRef<QuickCreateAction | null>(null);
+  const quickCreateExitRef = useRef<QuickCreateExit | null>(null);
+  const quickCreateExitCompletedRef = useRef(false);
   const [handoff, setHandoff] = useState<SwipeHandoff | null>(null);
-  const [isQuickCreateActionPending, setIsQuickCreateActionPending] = useState(false);
+  const [isQuickCreateClosing, setIsQuickCreateClosing] = useState(false);
   handoffActiveRef.current = Boolean(handoff);
   const tabIndex = MAIN_TABS.findIndex((tab) => tab.path === location.pathname);
   const previousTab = tabIndex > 0 ? MAIN_TABS[tabIndex - 1] : null;
   const nextTab = tabIndex >= 0 && tabIndex < MAIN_TABS.length - 1 ? MAIN_TABS[tabIndex + 1] : null;
   const isQuickCreateOpen = new URLSearchParams(location.search).get('quick-create') === '1';
 
+  useLayoutEffect(() => {
+    if (!isQuickCreateOpen || quickCreateBackgroundRef.current.location.pathname !== location.pathname) {
+      quickCreateBackgroundRef.current = routeLocationContext;
+    }
+  }, [isQuickCreateOpen, location.pathname, routeLocationContext]);
+
+  const beginQuickCreateExit = useCallback((exit: QuickCreateExit) => {
+    // Capture once so closing during entry starts at the current rendered
+    // position instead of jumping to the fully open keyframe.
+    if (!quickCreateExitRef.current) captureQuickCreatePosition('exit');
+    quickCreateExitRef.current = exit;
+    setIsQuickCreateClosing(true);
+  }, []);
+
   const openQuickCreate = useCallback(() => {
-    if (isQuickCreateOpen) return;
+    if (isQuickCreateOpen || quickCreateExitRef.current) return;
     const searchParams = new URLSearchParams(location.search);
     searchParams.set('quick-create', '1');
     navigate({
@@ -199,22 +231,64 @@ export function AppShell() {
   }, [isQuickCreateOpen, location.hash, location.pathname, location.search, location.state, navigate]);
 
   const closeQuickCreate = useCallback(() => {
-    if (isQuickCreateOpen) navigate(-1);
-  }, [isQuickCreateOpen, navigate]);
+    if (!isQuickCreateOpen || quickCreateExitRef.current) return;
+    beginQuickCreateExit({ kind: 'back' });
+  }, [beginQuickCreateExit, isQuickCreateOpen]);
 
   const selectQuickCreateAction = useCallback((action: QuickCreateAction) => {
-    if (pendingQuickCreateActionRef.current) return;
-    pendingQuickCreateActionRef.current = action;
-    setIsQuickCreateActionPending(true);
-    if (action === 'memory') navigate('/app/memories/new', { replace: true });
-    else if (action === 'agenda') navigate('/app/agenda', { replace: true, state: { openComposer: true } });
-    else navigate('/app/note', { replace: true });
-  }, [navigate]);
+    if (!isQuickCreateOpen || quickCreateExitRef.current) return;
+    beginQuickCreateExit({ kind: 'action', action });
+  }, [beginQuickCreateExit, isQuickCreateOpen]);
 
   const finishQuickCreateExit = useCallback(() => {
-    pendingQuickCreateActionRef.current = null;
-    setIsQuickCreateActionPending(false);
-  }, []);
+    const exit = quickCreateExitRef.current;
+    if (!exit || quickCreateExitCompletedRef.current) return;
+    quickCreateExitCompletedRef.current = true;
+    if (exit.kind === 'pop') {
+      // The browser already traversed history. Notify BrowserRouter only after
+      // the sheet has left; do not traverse again or add a replacement entry.
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+    } else if (exit.kind === 'back') {
+      navigate(-1);
+    } else if (exit.action === 'memory') {
+      navigate('/app/memories/new', { replace: true });
+    } else if (exit.action === 'agenda') {
+      navigate('/app/agenda', { replace: true, state: { openComposer: true } });
+    } else {
+      navigate('/app/note', { replace: true });
+    }
+  }, [navigate]);
+
+  useLayoutEffect(() => {
+    quickCreateExitRef.current = null;
+    quickCreateExitCompletedRef.current = false;
+    setIsQuickCreateClosing(false);
+    if (!isQuickCreateOpen) return;
+
+    const previousScrollRestoration = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    const deferBrowserBack = (event: PopStateEvent) => {
+      if (quickCreateExitCompletedRef.current) return;
+      window.history.scrollRestoration = 'manual';
+      if (event.state?.key === location.key) {
+        // Forward can return to the open entry while its exit is still running.
+        // Cancel that exit instead of replaying a stale back navigation.
+        captureQuickCreatePosition('enter');
+        quickCreateExitRef.current = null;
+        setIsQuickCreateClosing(false);
+        return;
+      }
+      event.stopImmediatePropagation();
+      beginQuickCreateExit({ kind: 'pop' });
+    };
+    // BrowserRouter listens in the bubble phase. Capture keeps its current
+    // Outlet (and the underlying page state) mounted throughout the exit.
+    window.addEventListener('popstate', deferBrowserBack, true);
+    return () => {
+      window.removeEventListener('popstate', deferBrowserBack, true);
+      window.history.scrollRestoration = previousScrollRestoration;
+    };
+  }, [beginQuickCreateExit, isQuickCreateOpen, location.key]);
 
   const clearElasticPullStyles = useCallback(() => {
     if (elasticSettleTimerRef.current) {
@@ -596,7 +670,11 @@ export function AppShell() {
               }
             }}
           >
-            <Outlet />
+            <UNSAFE_LocationContext.Provider value={isQuickCreateOpen && quickCreateBackgroundRef.current.location.pathname === location.pathname
+              ? quickCreateBackgroundRef.current
+              : routeLocationContext}>
+              <Outlet />
+            </UNSAFE_LocationContext.Provider>
           </div>
           {nextTab ? <TabPreview tab={nextTab} side="next" /> : null}
         </div>
@@ -618,7 +696,7 @@ export function AppShell() {
       <BottomNavigation isQuickCreateOpen={isQuickCreateOpen} onQuickCreate={openQuickCreate} />
       <QuickCreateSheet
         isOpen={isQuickCreateOpen}
-        isActionPending={isQuickCreateActionPending}
+        isClosing={isQuickCreateClosing}
         onClose={closeQuickCreate}
         onExitComplete={finishQuickCreateExit}
         onAction={selectQuickCreateAction}

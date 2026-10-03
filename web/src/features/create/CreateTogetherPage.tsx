@@ -1,9 +1,11 @@
 import { CalendarPlus, Camera, Heart, ImagePlus, NotebookPen, Send, X } from 'lucide-react';
-import { useState } from 'react';
+import { useReducedMotion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { PageHeader } from '../../components/common/PageHeader';
-import { BottomSheet } from '../../components/common/BottomSheet';
+import { useDialogFocus } from '../../components/common/useDialogFocus';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
 import type { CalendarEvent } from '../../types/domain';
 import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
@@ -64,7 +66,7 @@ function CreateActionsIllustration() {
 
 interface QuickCreateSheetProps {
   isOpen: boolean;
-  isActionPending: boolean;
+  isClosing: boolean;
   onClose: () => void;
   onExitComplete: () => void;
   onAction: (action: QuickCreateAction) => void;
@@ -72,49 +74,77 @@ interface QuickCreateSheetProps {
 
 export function QuickCreateSheet({
   isOpen,
-  isActionPending,
+  isClosing,
   onClose,
   onExitComplete,
   onAction
 }: QuickCreateSheetProps) {
+  const sheetRef = useRef<HTMLElement>(null);
+  const reduceMotion = useReducedMotion();
   const requestClose = () => {
-    if (!isActionPending) onClose();
+    if (!isClosing) onClose();
   };
+  // Keep focus ownership and the existing scroll lock until the exit finishes.
+  useDialogFocus(sheetRef, isOpen, requestClose);
 
-  return (
-    <BottomSheet
-      isOpen={isOpen}
-      onClose={requestClose}
-      onExitComplete={onExitComplete}
-      ariaLabel="Criar juntos"
-      className="quick-create-sheet"
-      backdropClassName="quick-create-backdrop"
-      motionPreset="quick-create"
+  useEffect(() => {
+    if (!isOpen || !isClosing) return;
+    if (reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      onExitComplete();
+      return;
+    }
+    // animationend owns normal completion; one fallback covers interrupted CSS.
+    const timer = window.setTimeout(onExitComplete, 440);
+    return () => window.clearTimeout(timer);
+  }, [isClosing, isOpen, onExitComplete, reduceMotion]);
+
+  if (!isOpen) return null;
+
+  return createPortal(
+    <div
+      className={`bottom-sheet-backdrop quick-create-backdrop${isClosing ? ' is-closing' : ''}`}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) requestClose();
+      }}
     >
-      <span className="quick-create-sheet__handle" aria-hidden="true" />
-      <header className="quick-create-sheet__header">
-        <div>
-          <span className="eyebrow">CRIAR JUNTOS</span>
-          <h2>Crie algo especial</h2>
-        </div>
-        <button type="button" disabled={isActionPending} onClick={requestClose} aria-label="Fechar ações de criação">
-          <X size={19} />
-        </button>
-      </header>
-      <section className="create-actions-block quick-create-sheet__actions" aria-label="Ações rápidas">
-        <CreateActionsIllustration />
-        <div className="create-card-list">
-          {cards.map(({ id, title, description, icon: Icon, accent }) => (
-            <TapCard key={id} className={`create-action-card create-action-card--${accent}`}>
-              <button type="button" disabled={isActionPending} onClick={() => onAction(id)}>
-                <span className="create-action-card__icon"><Icon /></span>
-                <span><strong>{title}</strong><small>{description}</small></span>
-              </button>
-            </TapCard>
-          ))}
-        </div>
+      <section
+        ref={sheetRef}
+        className="bottom-sheet quick-create-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Criar juntos"
+        aria-busy={isClosing}
+        tabIndex={-1}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget && event.animationName === 'quick-create-sheet-exit' && isClosing) onExitComplete();
+        }}
+      >
+        <span className="quick-create-sheet__handle" aria-hidden="true" />
+        <header className="quick-create-sheet__header">
+          <div>
+            <span className="eyebrow">CRIAR JUNTOS</span>
+            <h2>Crie algo especial</h2>
+          </div>
+          <button type="button" disabled={isClosing} onClick={requestClose} aria-label="Fechar ações de criação">
+            <X size={19} />
+          </button>
+        </header>
+        <section className="create-actions-block quick-create-sheet__actions" aria-label="Ações rápidas">
+          <CreateActionsIllustration />
+          <div className="create-card-list">
+            {cards.map(({ id, title, description, icon: Icon, accent }) => (
+              <TapCard key={id} className={`create-action-card create-action-card--${accent}`}>
+                <button type="button" disabled={isClosing} onClick={() => onAction(id)}>
+                  <span className="create-action-card__icon"><Icon /></span>
+                  <span><strong>{title}</strong><small>{description}</small></span>
+                </button>
+              </TapCard>
+            ))}
+          </div>
+        </section>
       </section>
-    </BottomSheet>
+    </div>,
+    document.body
   );
 }
 
