@@ -21,6 +21,7 @@ import { getCloudinaryImageUrl } from '../../services/posts';
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
 import type { CouplePost, MonthlyGoal } from '../../types/domain';
 import { postMediaItems } from '../../utils/memoryDisplay';
+import { canShareFile, isCanceledShare, isUnsupportedShare, shareImageFile } from '../../utils/imageFileShare';
 import { MemoryCardVisual } from './MemoryCardVisual';
 import { MonthlyGoalCardVisual } from './MonthlyGoalCardVisual';
 import {
@@ -40,34 +41,6 @@ import {
 type ExportAction = 'download' | 'share';
 
 const unsupportedShareMessage = "Este dispositivo não permite compartilhar a imagem diretamente. Use 'Baixar imagem' para salvá-la.";
-
-function canShareFile(file: File) {
-  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
-  if (typeof navigator.canShare !== 'function') return true;
-  return navigator.canShare({ files: [file] });
-}
-
-function isIOSWebKit() {
-  if (typeof navigator === 'undefined') return false;
-  return /iPad|iPhone|iPod/.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-}
-
-function shareErrorName(reason: unknown) {
-  if (!reason || typeof reason !== 'object') return '';
-  const name = (reason as { name?: unknown }).name;
-  return typeof name === 'string' ? name : '';
-}
-
-function isCanceledShare(reason: unknown) {
-  return shareErrorName(reason) === 'AbortError';
-}
-
-function isUnsupportedShare(reason: unknown) {
-  return reason instanceof TypeError
-    || shareErrorName(reason) === 'NotSupportedError'
-    || shareErrorName(reason) === 'DataError';
-}
 
 function ColorControl({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   const customSelected = !LOVE_COLOR_PRESETS.some((option) => option.value === value.toUpperCase());
@@ -211,14 +184,7 @@ export function MemoryShareStudio({
     }
 
     try {
-      const shareData: ShareData = { files: [file] };
-      // On iOS the file-only payload is the most reliable way to keep the
-      // item classified as an image instead of a generic attachment.
-      if (!isIOSWebKit()) {
-        shareData.title = 'Nossa memória no Love JT';
-        shareData.text = 'Um momento nosso, guardado no Love JT 💙';
-      }
-      await navigator.share(shareData);
+      await shareImageFile(file);
       setFeedback({ type: 'success', message: 'Memória pronta para compartilhar.' });
       return true;
     } catch (reason) {

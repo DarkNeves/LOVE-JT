@@ -1,5 +1,5 @@
 import { ArrowLeft, Bookmark, Download, Grid2X2, Heart, Images, Pencil, Plus, RefreshCw, Send, Trash2, Trophy } from 'lucide-react';
-import { Component, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
+import { Component, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { BottomSheet } from '../../components/common/BottomSheet';
@@ -18,6 +18,8 @@ import { ConquestPhotoEditor, type ConquestPhotoUpdate } from './ConquestPhotoEd
 import { useMemories } from './useMemories';
 import { MemoryCardVisual } from './MemoryCardVisual';
 import { MonthlyGoalCardVisual } from './MonthlyGoalCardVisual';
+import { MemoryPhotoViewer, type MemoryViewerPhoto } from './MemoryPhotoViewer';
+import { downloadImage, prepareImageDownload, triggerImageDownload } from './memoryImageActions';
 
 const MemoryShareStudio = lazy(() => import('./MemoryShareStudio').then((module) => ({ default: module.MemoryShareStudio })));
 
@@ -90,13 +92,14 @@ function galleryPhotosForPosts(posts: CouplePost[]): GalleryPhoto[] {
     });
 }
 
-function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterName, priority = false, onShare, onInteraction, onRequestDeletion, onRespondDeletion, onOpenAuthor }: {
+function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterName, priority = false, onOpen, onShare, onInteraction, onRequestDeletion, onRespondDeletion, onOpenAuthor }: {
   post: CouplePost;
   authorName: string;
   authorPhoto?: string | null;
   currentUserId?: string | null;
   requesterName: string;
   priority?: boolean;
+  onOpen: (photoIndex: number, source?: string) => void;
   onShare: () => void;
   onInteraction: (postId: string, liked: boolean, favorited: boolean) => void;
   onRequestDeletion: () => Promise<void>;
@@ -117,6 +120,7 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
         currentUserId={currentUserId}
         priority={priority}
         interactiveMode="memories-feed"
+        onOpen={onOpen}
         onOpenAuthor={onOpenAuthor}
         onInteraction={onInteraction}
         onShare={onShare}
@@ -233,28 +237,6 @@ function MemoryDeleteControls({ post, currentUserId, requesterName, onRequest, o
   );
 }
 
-const extensionByMime: Record<string, string> = {
-  'image/avif': 'avif',
-  'image/gif': 'gif',
-  'image/heic': 'heic',
-  'image/heif': 'heif',
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp'
-};
-
-function downloadExtension(url: string, mime: string) {
-  const fromMime = extensionByMime[mime.toLowerCase()];
-  if (fromMime) return fromMime;
-  try {
-    const match = new URL(url).pathname.match(/\.([a-z0-9]{2,5})$/i);
-    if (match) return match[1].toLowerCase();
-  } catch {
-    // The fetch below will surface an invalid URL to the user.
-  }
-  return 'jpg';
-}
-
 function monthlyGoalDate(goal: MonthlyGoal) {
   const value = goal.completion_date ? `${goal.completion_date}T12:00:00` : goal.completed_at ?? goal.updated_at;
   const date = new Date(value);
@@ -279,10 +261,11 @@ function galleryPhotosForGoals(goals: MonthlyGoal[]): GalleryPhoto[] {
   });
 }
 
-function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onShare, onEditPhotos, onInteraction, onDelete }: {
+function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, onShare, onEditPhotos, onInteraction, onDelete }: {
   goal: MonthlyGoal;
   currentUserId?: string | null;
   priority?: boolean;
+  onOpen: (photoIndex: number, source?: string) => void;
   onShare: () => void;
   onEditPhotos: () => void;
   onInteraction: (liked: boolean, favorited: boolean) => void;
@@ -332,6 +315,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onShare,
         priority={priority}
         moreExpanded={menuOpen}
         interactiveMode="memories-feed"
+        onOpen={onOpen}
         onShare={onShare}
         onInteraction={onInteraction}
         onMore={() => { setMenuError(null); setConfirmingDelete(false); setMenuOpen(true); }}
@@ -368,56 +352,6 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onShare,
       </BottomSheet>
     </TapCard>
   );
-}
-
-async function downloadImage(imageUrl: string, dateValue: string, kind: 'memoria' | 'conquista' = 'memoria') {
-  const image = await prepareImageDownload(imageUrl, dateValue, kind);
-  triggerImageDownload(image);
-}
-
-interface PreparedImageDownload {
-  blob: Blob;
-  filename: string;
-  mime: string;
-}
-
-function downloadDate(value: string) {
-  const created = new Date(value);
-  return Number.isNaN(created.getTime()) ? 'foto' : created.toISOString().slice(0, 10);
-}
-
-async function prepareImageDownload(
-  imageUrl: string,
-  dateValue: string,
-  kind: 'memoria' | 'conquista',
-  position?: number
-): Promise<PreparedImageDownload> {
-  const response = await fetch(imageUrl);
-  if (!response.ok) throw new Error('download-failed');
-  const blob = await response.blob();
-  if (!blob.size) throw new Error('empty-download');
-  const extension = downloadExtension(imageUrl, blob.type);
-  const mime = Object.entries(extensionByMime).find(([, value]) => value === extension)?.[0]
-    ?? (blob.type.startsWith('image/') ? blob.type : 'image/jpeg');
-  const suffix = position === undefined ? '' : `-${String(position + 1).padStart(2, '0')}`;
-  return {
-    blob: blob.type === mime ? blob : new Blob([blob], { type: mime }),
-    filename: `${kind}-love-jt-${downloadDate(dateValue)}${suffix}.${extension}`,
-    mime
-  };
-}
-
-function triggerImageDownload({ blob, filename, mime }: PreparedImageDownload) {
-  const objectUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = objectUrl;
-  anchor.download = filename;
-  anchor.type = mime;
-  anchor.rel = 'noopener';
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
 }
 
 function isIOSDevice() {
@@ -598,6 +532,9 @@ export function MemoriesPage() {
   const memories = useMemories(detailPostId);
   const [requestedMemoryMissing, setRequestedMemoryMissing] = useState(false);
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
+  const [feedViewerPhoto, setFeedViewerPhoto] = useState<MemoryViewerPhoto | null>(null);
+  const [isFeedViewerOpen, setIsFeedViewerOpen] = useState(false);
+  const feedViewerHistoryRef = useRef<{ token: string; url: string; previousState: unknown; requestedBack: boolean } | null>(null);
   const [filter, setFilter] = useState<'all' | 'favorites'>('all');
   const [view, setView] = useState<'feed' | 'gallery'>('feed');
   const [profileSheetUser, setProfileSheetUser] = useState<AppUser | null>(null);
@@ -605,6 +542,55 @@ export function MemoriesPage() {
   const [shareGoal, setShareGoal] = useState<MonthlyGoal | null>(null);
   const [isShareStudioOpen, setIsShareStudioOpen] = useState(false);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+
+  const openFeedViewer = (photo: MemoryViewerPhoto) => {
+    if (feedViewerHistoryRef.current) return;
+    const token = `memory-photo:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+    const url = window.location.href;
+    const previousState: unknown = window.history.state;
+    feedViewerHistoryRef.current = { token, url, previousState, requestedBack: false };
+    window.history.pushState({ ...window.history.state, memoryPhotoViewer: token }, '', url);
+    setFeedViewerPhoto(photo);
+    setIsFeedViewerOpen(true);
+  };
+
+  const closeFeedViewer = useCallback(() => {
+    setIsFeedViewerOpen(false);
+    const entry = feedViewerHistoryRef.current;
+    if (entry && !entry.requestedBack && window.history.state?.memoryPhotoViewer === entry.token) {
+      entry.requestedBack = true;
+      window.history.back();
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleViewerBack = (event: PopStateEvent) => {
+      const entry = feedViewerHistoryRef.current;
+      if (!entry || window.location.href !== entry.url || window.history.state?.memoryPhotoViewer === entry.token) return;
+      // Consume only the viewer's same-URL entry before BrowserRouter sees it.
+      // The feed, its scroll position and its current data remain mounted.
+      event.stopImmediatePropagation();
+      feedViewerHistoryRef.current = null;
+      setIsFeedViewerOpen(false);
+    };
+    window.addEventListener('popstate', handleViewerBack, true);
+    return () => {
+      window.removeEventListener('popstate', handleViewerBack, true);
+      const entry = feedViewerHistoryRef.current;
+      if (entry && window.history.state?.memoryPhotoViewer === entry.token) {
+        window.history.replaceState(entry.previousState, '', entry.url);
+      }
+      feedViewerHistoryRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!feedViewerPhoto || !isFeedViewerOpen || memories.status !== 'ready') return;
+    const exists = feedViewerPhoto.kind === 'memoria'
+      ? memories.items.some((post) => postMediaItems(post).some((media) => media.id === feedViewerPhoto.id))
+      : memories.monthlyGoals.some((goal) => goal.completion_photos.some((photo) => photo.id === feedViewerPhoto.id));
+    if (!exists) closeFeedViewer();
+  }, [closeFeedViewer, feedViewerPhoto, isFeedViewerOpen, memories.items, memories.monthlyGoals, memories.status]);
 
   const openPostShareStudio = (post: CouplePost) => {
     setShareGoal(null);
@@ -864,6 +850,15 @@ export function MemoriesPage() {
                       goal={entry.goal}
                       currentUserId={userId}
                       priority={index === 0}
+                      onOpen={(photoIndex, source) => {
+                        const photo = entry.goal.completion_photos[photoIndex];
+                        if (photo) openFeedViewer({
+                          id: photo.id, imageUrl: photo.media_url, source: source ?? getCloudinaryImageUrl(photo.media_url),
+                          alt: entry.goal.chosen_option ?? 'Conquista do mês',
+                          dateValue: entry.goal.completion_date ?? entry.goal.completed_at ?? entry.goal.created_at,
+                          kind: 'conquista', position: photoIndex,
+                        });
+                      }}
                       onShare={() => openGoalShareStudio(entry.goal)}
                       onEditPhotos={() => setEditingGoalId(entry.goal.id)}
                       onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(entry.goal.id, liked, favorited)}
@@ -884,6 +879,14 @@ export function MemoriesPage() {
                       currentUserId={userId}
                       priority={index === 0}
                       requesterName={authors.get(post.delete_request?.requested_by)?.name ?? 'Seu amor'}
+                      onOpen={(photoIndex, source) => {
+                        const media = postMediaItems(post)[photoIndex];
+                        if (media) openFeedViewer({
+                          id: media.id, imageUrl: media.url, source: source ?? getCloudinaryImageUrl(media.url),
+                          alt: `${post.caption} — foto ${photoIndex + 1}`,
+                          dateValue: post.created_at, kind: 'memoria', position: photoIndex,
+                        });
+                      }}
                       onShare={() => openPostShareStudio(post)}
                       onInteraction={(postId, liked, favorited) => void memories.setInteraction(postId, liked, favorited)}
                       onRequestDeletion={() => memories.requestDeletion(post.id)}
@@ -904,6 +907,12 @@ export function MemoriesPage() {
           </button>
         ) : null}
 
+        <MemoryPhotoViewer
+          photo={feedViewerPhoto}
+          isOpen={isFeedViewerOpen}
+          onClose={closeFeedViewer}
+          onExitComplete={() => setFeedViewerPhoto(null)}
+        />
         <PhotoViewer
           isOpen={!sharePost && !shareGoal && !editingGoal && Boolean(selected || selectedGoal)}
           imageKey={selectedPhoto?.id ?? ''}

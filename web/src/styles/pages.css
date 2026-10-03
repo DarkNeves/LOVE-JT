@@ -1313,6 +1313,19 @@
 .memory-delete-confirm button:disabled,
 .memory-delete-decision button:disabled { opacity: 0.55; }
 .memory-viewer-actions { display: flex; width: 100%; align-items: flex-end; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.memory-photo-viewer { position: fixed; z-index: 1500; inset: 0; display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; color: #fff; background: #09090b; overscroll-behavior: none; touch-action: none; }
+.memory-photo-viewer__close { position: absolute; z-index: 2; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); display: grid; width: 44px; height: 44px; padding: 0; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 50%; cursor: pointer; place-items: center; }
+.memory-photo-viewer__viewport { display: grid; min-width: 0; min-height: 0; flex: 1; overflow: hidden; margin: max(72px, calc(env(safe-area-inset-top) + 58px)) max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left)); touch-action: none; place-items: center; }
+.memory-photo-viewer__viewport img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; user-select: none; -webkit-user-drag: none; }
+.memory-photo-viewer__viewport.is-zoomed { cursor: grab; }
+.memory-photo-viewer__viewport.is-zoomed:active { cursor: grabbing; }
+.memory-photo-viewer__footer { display: grid; flex: 0 0 auto; justify-items: center; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.memory-photo-viewer__footer > p { max-width: 440px; margin: 0; color: #f2c7cd; font-size: 0.75rem; text-align: center; }
+.memory-photo-viewer__footer > p[role="status"] { color: #ddd; }
+.memory-photo-viewer__actions { display: grid; width: min(100%, 400px); grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.memory-photo-viewer__actions button { display: flex; min-height: 46px; align-items: center; justify-content: center; gap: 8px; padding: 10px; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 14px; cursor: pointer; font-size: 0.78rem; }
+.memory-photo-viewer button:disabled { opacity: 0.55; cursor: default; }
+.memory-photo-viewer :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 .memory-viewer-actions > .memory-delete-confirm,
 .memory-viewer-actions > .memory-delete-decision,
 .memory-viewer-actions > .memory-delete-status { flex: 1 1 260px; }
@@ -2220,6 +2233,8 @@ html.has-profile-feed-overlay body { overflow: hidden; overscroll-behavior: none
 .memories-feed .memory-media > .profile-feed-pinch-target,
 .memories-feed .memory-card__photo,
 .memories-feed .monthly-goal-memory__single.profile-feed-pinch-target { cursor: default; }
+.memories-feed .profile-feed-pinch-target[role="button"] { cursor: zoom-in; }
+.memories-feed .profile-feed-pinch-target:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -3px; }
 .profile-feed-pinch-target { touch-action: pan-y; }
 .profile-feed-pinch-target.is-pinching > img { visibility: hidden; }
 .profile-feed-pinch-presentation { position: fixed; z-index: 1600; overflow: hidden; pointer-events: none; transform: translate3d(0, 0, 0) scale(1); transform-origin: 0 0; will-change: transform; }

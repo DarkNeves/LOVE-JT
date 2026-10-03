@@ -31,7 +31,7 @@ export function MonthlyGoalCardVisual({
   priority?: boolean;
   moreExpanded?: boolean;
   interactiveMode?: 'default' | 'memories-feed';
-  onOpen?: (index: number) => void;
+  onOpen?: (index: number, source?: string) => void;
   onInteraction?: (liked: boolean, favorited: boolean) => void;
   onShare?: () => void;
   onMore?: () => void;
@@ -92,6 +92,8 @@ export function MonthlyGoalCardVisual({
           <ProfileFeedPinchZoom
             mediaKey={`${goal.id}:${mediaItems[0].id}:${singlePhotoSource}`}
             className="monthly-goal-memory__single"
+            onOpen={onOpen ? (source) => onOpen(0, source ?? singlePhotoSource) : undefined}
+            ariaLabel="Abrir foto da conquista"
           >{singlePhotoContent}</ProfileFeedPinchZoom>
         ) : (
           <button
@@ -116,7 +118,7 @@ export function MonthlyGoalCardVisual({
             priority={priority}
             mediaHeightPercent={mediaHeightPercent}
             interactiveMode={interactiveMode}
-            onSelect={staticVisual || interactiveMode === 'memories-feed' ? undefined : (_, index) => onOpen?.(index)}
+            onSelect={staticVisual ? undefined : (_, index, source) => onOpen?.(index, source)}
           />
         </div>
       )}

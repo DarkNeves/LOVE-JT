@@ -1,17 +1,11 @@
 import { type ReactNode, useEffect, useRef } from 'react';
+import { focalPinchTransform, touchGeometry } from '../../utils/pinchGeometry';
 
-const MIN_SCALE = 1;
-const MAX_SCALE = 4;
 const RETURN_MS = 280;
 const CLICK_GUARD_MS = 450;
 
-function touchGeometry(first: Touch, second: Touch) {
-  return {
-    distance: Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY),
-    x: (first.clientX + second.clientX) / 2,
-    y: (first.clientY + second.clientY) / 2,
-  };
-}
+export const FEED_PINCH_EVENT = 'love-jt:feed-pinch';
+export type FeedPinchDetail = { tile: HTMLElement; active: boolean };
 
 type Pinch = {
   ids: [number, number];
@@ -22,10 +16,12 @@ type Pinch = {
 // This div is the existing media tile, not an extra wrapper around the grid cell.
 // Touch events retain both contacts on Safari even when the browser cancels
 // pointer events to hand a one-finger pan to the native scroll container.
-export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
+export function ProfileFeedPinchZoom({ children, className = '', mediaKey, onOpen, ariaLabel }: {
   children: ReactNode;
   className?: string;
   mediaKey: string;
+  onOpen?: (source?: string) => void;
+  ariaLabel?: string;
 }) {
   const tileRef = useRef<HTMLDivElement>(null);
 
@@ -34,6 +30,9 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
     if (!tile) return;
 
     let pinch: Pinch | null = null;
+    let pinchActive = false;
+    let restoreScrollStyles: (() => void) | null = null;
+    let scrollPositions: Array<{ element: HTMLElement; left: number; top: number }> = [];
     let presentation: HTMLDivElement | null = null;
     let frame = 0;
     let returnTimer = 0;
@@ -41,6 +40,63 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
     let guardedContacts: number[] = [];
     let nextTransform = '';
     const nonPassiveCapture = { passive: false, capture: true };
+
+    function lockBackground() {
+      pinchActive = true;
+      // Cancel the parent's one-finger animations before measuring the tile.
+      document.dispatchEvent(new CustomEvent<FeedPinchDetail>(FEED_PINCH_EVENT, {
+        detail: { tile: tile!, active: true },
+      }));
+      const owners = new Set<HTMLElement>([document.documentElement, document.body]);
+      for (let parent = tile!.parentElement; parent; parent = parent.parentElement) {
+        const style = window.getComputedStyle(parent);
+        if (/(auto|scroll|overlay)/.test(`${style.overflowX} ${style.overflowY}`)) owners.add(parent);
+      }
+      scrollPositions = Array.from(owners, (element) => ({
+        element, left: element.scrollLeft, top: element.scrollTop,
+      }));
+      const saved: Array<{ style: CSSStyleDeclaration; property: string; value: string; priority: string }> = [];
+      function override(element: HTMLElement, property: string, value: string) {
+        const { style } = element;
+        saved.push({ style, property, value: style.getPropertyValue(property), priority: style.getPropertyPriority(property) });
+        style.setProperty(property, value, 'important');
+      }
+      override(tile!, 'touch-action', 'none');
+      for (const { element, left, top } of scrollPositions) {
+        const style = window.getComputedStyle(element);
+        const scrollbarWidth = element === document.documentElement
+          ? window.innerWidth - element.clientWidth
+          : element.offsetWidth - element.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+        // Keep a classic scrollbar's occupied width so hiding overflow does
+        // not resize the feed. Mobile overlay scrollbars need no gutter.
+        if (scrollbarWidth > 0) {
+          override(element, 'scrollbar-gutter', style.getPropertyValue('scrollbar-gutter').includes('both-edges') ? 'stable both-edges' : 'stable');
+        }
+        override(element, 'overflow-x', 'hidden');
+        override(element, 'overflow-y', 'hidden');
+        override(element, 'overscroll-behavior-x', 'none');
+        override(element, 'overscroll-behavior-y', 'none');
+        // Stop any native smooth scroll/momentum at the captured position.
+        element.scrollTo({ left, top, behavior: 'instant' });
+      }
+      restoreScrollStyles = () => {
+        for (const { style, property, value, priority } of saved.reverse()) {
+          if (value) style.setProperty(property, value, priority);
+          else style.removeProperty(property);
+        }
+      };
+    }
+
+    function unlockBackground() {
+      restoreScrollStyles?.();
+      restoreScrollStyles = null;
+      scrollPositions = [];
+      if (!pinchActive) return;
+      pinchActive = false;
+      document.dispatchEvent(new CustomEvent<FeedPinchDetail>(FEED_PINCH_EVENT, {
+        detail: { tile: tile!, active: false },
+      }));
+    }
 
     function cancelFrame() {
       if (frame) window.cancelAnimationFrame(frame);
@@ -88,6 +144,7 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
 
     function disposeSession() {
       pinch = null;
+      unlockBackground();
       guardedContacts = [];
       window.clearTimeout(clickTimer);
       clickTimer = 0;
@@ -109,6 +166,7 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
     function finishPinch() {
       if (!pinch) return;
       pinch = null;
+      unlockBackground();
       detachGestureListeners(); // Release native scrolling immediately.
       cancelFrame();
       if (!presentation) return;
@@ -122,7 +180,11 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
       expireClickGuard();
     }
 
-    function onViewportChange() {
+    function onViewportChange(event: Event) {
+      // Freezing an in-flight scroll can queue its final scroll event even
+      // though the saved position has not changed. That is not a new viewport.
+      if (pinchActive && event.type === 'scroll' && event.target !== window.visualViewport
+        && scrollPositions.every(({ element, left, top }) => element.scrollLeft === left && element.scrollTop === top)) return;
       // A scroll/resize invalidates the saved viewport rect. Restore the source
       // instead of reading layout on every frame or blocking a resumed scroll.
       finishPinch();
@@ -155,14 +217,11 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
         return;
       }
       if (event.cancelable) event.preventDefault();
-      // Let existing ancestor touch handlers observe the two-contact move and
-      // abandon any one-finger gesture they were tracking before the pinch.
+      event.stopPropagation();
       const current = touchGeometry(first, second);
-      const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, current.distance / active.initial.distance));
       // With origin at the tile's top-left, keep the original midpoint's image
       // pixel under the current midpoint, combining focal zoom and two-finger pan.
-      const x = current.x - active.initial.x + (1 - scale) * (active.initial.x - active.rect.left);
-      const y = current.y - active.initial.y + (1 - scale) * (active.initial.y - active.rect.top);
+      const { x, y, scale } = focalPinchTransform(active.initial, current, { x: active.rect.left, y: active.rect.top });
       nextTransform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
       if (!frame) {
         frame = window.requestAnimationFrame(() => {
@@ -173,6 +232,7 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
     }
 
     function onEnd(event: TouchEvent) {
+      if (pinchActive) event.stopPropagation();
       const remaining = Array.from(event.touches).map((touch) => touch.identifier);
       guardedContacts = guardedContacts.filter((id) => remaining.includes(id));
       if (pinch && !pinch.ids.every((id) => remaining.includes(id))) finishPinch();
@@ -199,8 +259,15 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
         .find((candidate) => candidate.complete && candidate.naturalWidth > 0
           && Number(window.getComputedStyle(candidate).opacity) > 0);
       if (!image) return;
+      disposeSession();
+      event.preventDefault();
+      event.stopPropagation();
+      lockBackground();
       const rect = tile!.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
+      if (rect.width <= 0 || rect.height <= 0) {
+        disposeSession();
+        return;
+      }
       const imageStyle = window.getComputedStyle(image);
       const tileStyle = window.getComputedStyle(tile!);
       const clone = image.cloneNode(false) as HTMLImageElement;
@@ -216,7 +283,6 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
         transform: imageStyle.transform, transformOrigin: imageStyle.transformOrigin,
         opacity: '1', visibility: 'visible', transition: 'none',
       });
-      disposeSession();
       presentation = document.createElement('div');
       presentation.className = 'profile-feed-pinch-presentation';
       presentation.setAttribute('aria-hidden', 'true');
@@ -229,7 +295,6 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
       tile!.classList.add('is-pinching');
       pinch = { ids: [first.identifier, second.identifier], initial, rect };
       guardedContacts = [...pinch.ids];
-      event.preventDefault();
       document.addEventListener('touchstart', onAdditionalTouch, nonPassiveCapture);
       document.addEventListener('touchmove', onMove, nonPassiveCapture);
       document.addEventListener('touchend', onEnd, nonPassiveCapture);
@@ -255,5 +320,24 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey }: {
     };
   }, [mediaKey]);
 
-  return <div ref={tileRef} className={`profile-feed-pinch-target ${className}`.trim()}>{children}</div>;
+  return (
+    <div
+      ref={tileRef}
+      className={`profile-feed-pinch-target ${className}`.trim()}
+      role={onOpen ? 'button' : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      aria-label={onOpen ? ariaLabel : undefined}
+      onClick={onOpen ? () => {
+        tileRef.current!.focus({ preventScroll: true });
+        const renderedImage = Array.from(tileRef.current!.querySelectorAll<HTMLImageElement>(':scope > img')).reverse()
+          .find((image) => image.complete && image.naturalWidth > 0 && Number(window.getComputedStyle(image).opacity) > 0);
+        onOpen(renderedImage?.currentSrc || renderedImage?.src);
+      } : undefined}
+      onKeyDown={onOpen ? (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        if (!event.repeat) event.currentTarget.click();
+      } : undefined}
+    >{children}</div>
+  );
 }

@@ -15,6 +15,7 @@ import {
   QuickCreateSheet,
   type QuickCreateAction
 } from '../features/create/CreateTogetherPage';
+import { FEED_PINCH_EVENT, type FeedPinchDetail } from '../features/profile/ProfileFeedPinchZoom';
 
 interface MainTab {
   path: string;
@@ -193,6 +194,8 @@ export function AppShell() {
   const revealFrameRef = useRef(0);
   const elasticGestureRef = useRef<ElasticPullGesture | null>(null);
   const elasticSettleTimerRef = useRef(0);
+  const pinchTileRef = useRef<HTMLElement | null>(null);
+  const cancelElasticTouchRef = useRef<(() => void) | null>(null);
   const handoffActiveRef = useRef(false);
   const pendingDestinationRef = useRef<MainTab | null>(null);
   const quickCreateExitRef = useRef<QuickCreateExit | null>(null);
@@ -306,6 +309,37 @@ export function AppShell() {
     clearElasticPullStyles();
   }, [clearElasticPullStyles]);
 
+  useEffect(() => {
+    const handleFeedPinch = (event: Event) => {
+      const { tile, active } = (event as CustomEvent<FeedPinchDetail>).detail;
+      if (!active) {
+        if (pinchTileRef.current === tile) pinchTileRef.current = null;
+        return;
+      }
+      if (!contentRef.current?.contains(tile)) return;
+      pinchTileRef.current = tile;
+      cancelElasticTouchRef.current?.();
+      resetElasticPull();
+      const gesture = gestureRef.current;
+      gestureRef.current = null;
+      if (gesture && contentRef.current.hasPointerCapture(gesture.pointerId)) {
+        contentRef.current.releasePointerCapture(gesture.pointerId);
+      }
+      if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = 0;
+      const stage = stageRef.current;
+      if (stage) {
+        stage.classList.remove('is-dragging', 'is-settling');
+        stage.style.transform = 'translate3d(0, 0, 0)';
+      }
+    };
+    document.addEventListener(FEED_PINCH_EVENT, handleFeedPinch);
+    return () => {
+      document.removeEventListener(FEED_PINCH_EVENT, handleFeedPinch);
+      pinchTileRef.current = null;
+    };
+  }, [resetElasticPull]);
+
   const settleElasticPull = useCallback(() => {
     const gesture = elasticGestureRef.current;
     elasticGestureRef.current = null;
@@ -374,6 +408,9 @@ export function AppShell() {
       touchSurface.removeEventListener('touchend', handleTouchEnd);
       touchSurface.removeEventListener('touchcancel', handleTouchCancel);
     }
+    // A valid media pinch owns the gesture before its captured touchmove
+    // reaches this surface; discard rather than animate the old pull back.
+    cancelElasticTouchRef.current = removeTrackedTouchListeners;
 
     function abandonElasticPull() {
       elasticGestureRef.current = null;
@@ -412,6 +449,7 @@ export function AppShell() {
     }
 
     function handleTouchMove(event: TouchEvent) {
+      if (pinchTileRef.current) return;
       const gesture = elasticGestureRef.current;
       if (!gesture) return;
       if (event.touches.length !== 1) {
@@ -476,6 +514,7 @@ export function AppShell() {
     const handleTouchStart = (event: TouchEvent) => {
       if (
         reducedMotion.matches
+        || pinchTileRef.current
         || event.touches.length !== 1
         || elasticGestureRef.current
         || pendingDestinationRef.current
@@ -521,6 +560,7 @@ export function AppShell() {
     window.addEventListener('orientationchange', handleOrientationChange);
 
     return () => {
+      cancelElasticTouchRef.current = null;
       touchSurface.removeEventListener('touchstart', handleTouchStart);
       removeTrackedTouchListeners();
       reducedMotion.removeEventListener('change', handleReducedMotionChange);
@@ -571,6 +611,7 @@ export function AppShell() {
   }, []);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (pinchTileRef.current) return;
     if (tabIndex < 0 || event.button !== 0 || shouldIgnoreSwipe(event.target, contentRef.current)) return;
     if (pendingDestinationRef.current || handoff) return;
     stageRef.current?.classList.remove('is-settling');
@@ -587,6 +628,7 @@ export function AppShell() {
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    if (pinchTileRef.current) return;
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     const deltaX = event.clientX - gesture.startX;

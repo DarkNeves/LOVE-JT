@@ -124,7 +124,7 @@ export function MemoryMediaLayout({
   priority?: boolean;
   mediaHeightPercent?: number;
   interactiveMode?: 'default' | 'profile-feed' | 'memories-feed';
-  onSelect?: (item: MemoryMediaItem, index: number) => void;
+  onSelect?: (item: MemoryMediaItem, index: number, source?: string) => void;
   onNaturalAspect?: (aspectRatio: number, index: number) => void;
 }) {
   const featuredIndex = fivePhotoFeaturedIndex(layout, items.length);
@@ -154,6 +154,8 @@ export function MemoryMediaLayout({
               key={item.id}
               mediaKey={`${item.id}:${item.url}:${variant}:${item.x}:${item.y}:${item.zoom}:${layout}:${aspectRatio}:${items.length}:${mediaHeightPercent}:${isSelected ? selectedPreviewSource ?? '' : ''}`}
               className={className}
+              onOpen={interactiveMode === 'memories-feed' && onSelect ? (source) => onSelect(item, index, source ?? getCloudinaryImageUrl(item.url, variant)) : undefined}
+              ariaLabel={`Abrir foto ${index + 1} de ${items.length}: ${alt}`}
             >
               {content}
             </ProfileFeedPinchZoom>
