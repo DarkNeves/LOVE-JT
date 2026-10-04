@@ -21,6 +21,7 @@ import { FEED_PINCH_EVENT, type FeedPinchDetail } from '../features/profile/Prof
 interface TabSlot { path: string; location: Location; }
 
 interface SwipeGesture {
+  source: 'touch' | 'pointer';
   pointerId: number;
   startX: number;
   startY: number;
@@ -57,14 +58,25 @@ const ELASTIC_PULL_INTENT_THRESHOLD = 4;
 const ELASTIC_PULL_MAX_OFFSET = 96;
 const ELASTIC_PULL_SETTLE_MS = 320;
 const ROOT_SCROLL_TOP_TOLERANCE = 1;
+const SWIPE_INTENT_THRESHOLD = 8;
+const SWIPE_AXIS_RATIO = 1.15;
+const SWIPE_SETTLE_MS = 220;
+
+interface SwipeContact {
+  id: number;
+  x: number;
+  y: number;
+  time: number;
+}
 
 function shouldIgnoreSwipe(target: EventTarget | null, root: HTMLElement | null) {
-  if (!(target instanceof HTMLElement) || !root) return true;
-  if (target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="dialog"], [inert], [data-tab-swipe-ignore], .profile-feed-pinch-target, .calendar-month, .agenda-week-view, .agenda-day-view, .relationship-cards-carousel')) {
+  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (!element || !root || !root.contains(element)) return true;
+  if (element.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="dialog"], [inert], [data-tab-swipe-ignore], [data-custom-pinch="true"], .profile-feed-pinch-target, .calendar-month, .agenda-week-view, .agenda-day-view, .relationship-cards-carousel')) {
     return true;
   }
 
-  let current: HTMLElement | null = target;
+  let current: Element | null = element;
   while (current && current !== root) {
     const overflowX = window.getComputedStyle(current).overflowX;
     if ((overflowX === 'auto' || overflowX === 'scroll') && current.scrollWidth > current.clientWidth + 1) {
@@ -155,6 +167,11 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const currentPageRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<SwipeGesture | null>(null);
+  const touchSwipeHandlersRef = useRef<{
+    start: (event: TouchEvent) => void;
+    move: (event: TouchEvent) => void;
+    end: (event: TouchEvent, cancelled: boolean) => void;
+  } | null>(null);
   const animationFrameRef = useRef(0);
   const elasticGestureRef = useRef<ElasticPullGesture | null>(null);
   const elasticSettleTimerRef = useRef(0);
@@ -171,6 +188,8 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const slotCanvasesRef = useRef(new Map<string, HTMLDivElement>());
   const previewPathRef = useRef<string | null>(null);
   const settlingRef = useRef(false);
+  const promotingRef = useRef(false);
+  const stageOffsetRef = useRef(0);
   const settleTimerRef = useRef(0);
   const [isQuickCreateClosing, setIsQuickCreateClosing] = useState(false);
   const tabIndex = MAIN_TABS.findIndex((tab) => tab.path === location.pathname);
@@ -190,11 +209,13 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const cancelSwipe = useCallback(() => {
     const gesture = gestureRef.current;
     gestureRef.current = null;
-    if (gesture && contentRef.current?.hasPointerCapture(gesture.pointerId)) contentRef.current.releasePointerCapture(gesture.pointerId);
+    if (gesture?.source === 'pointer' && contentRef.current?.hasPointerCapture(gesture.pointerId)) contentRef.current.releasePointerCapture(gesture.pointerId);
     if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
     animationFrameRef.current = 0;
     window.clearTimeout(settleTimerRef.current);
     settlingRef.current = false;
+    promotingRef.current = false;
+    stageOffsetRef.current = 0;
     pendingDestinationRef.current = null;
     previewPathRef.current = null;
     const stage = stageRef.current;
@@ -357,26 +378,41 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     );
   }, [clearElasticPullStyles]);
 
-  const setStageOffset = useCallback((offset: number, shouldSettle = false) => {
+  const setStageOffset = useCallback((offset: number, shouldSettle = false, onApplied?: () => void) => {
     const stage = stageRef.current;
     if (!stage) return;
     if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
+    if (shouldSettle) {
+      // Establish the final drag sample once at release, so adding transition
+      // and its endpoint cannot collapse into a single unanimated style update.
+      stage.style.transform = `translate3d(${stageOffsetRef.current}px, 0, 0)`;
+      stage.getBoundingClientRect();
+    }
+    stageOffsetRef.current = offset;
     stage.classList.toggle('is-settling', shouldSettle);
-    stage.classList.toggle('is-dragging', !shouldSettle && offset !== 0);
+    stage.classList.toggle('is-dragging', !shouldSettle);
     animationFrameRef.current = window.requestAnimationFrame(() => {
       if (stageRef.current) stageRef.current.style.transform = `translate3d(${offset}px, 0, 0)`;
       animationFrameRef.current = 0;
+      onApplied?.();
     });
   }, []);
 
   const finishSettling = useCallback(() => {
     if (!settlingRef.current) return;
+    // A descendant's transition, or an obsolete transitioncancel/end, cannot
+    // promote a new destination before the requested snap has been applied.
+    if (animationFrameRef.current) return;
+    if (promotingRef.current) return;
     window.clearTimeout(settleTimerRef.current);
-    settlingRef.current = false;
     const destination = pendingDestinationRef.current;
-    pendingDestinationRef.current = null;
-    if (destination) navigate(destination.path);
-    else {
+    if (destination) {
+      // Leave the snapped pair visible until the router's layout effect promotes
+      // the existing keyed neighbor and resets the stage before the next paint.
+      promotingRef.current = true;
+      navigate(destination.path);
+    } else {
+      settlingRef.current = false;
       previewPathRef.current = null;
       stageRef.current?.classList.remove('is-dragging', 'is-settling');
     }
@@ -385,7 +421,6 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   // A URL promotion changes position/context, never the page's key or component.
   useLayoutEffect(() => {
     resetElasticPull();
-    cancelSwipe();
     const previousPath = activePathRef.current;
     const previousLocation = lastLocationRef.current;
     activePathRef.current = location.pathname;
@@ -400,22 +435,34 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     } else {
       setTabSlots([]);
     }
+    // React has already changed the same slot's class from neighbor to current.
+    // Reset its parent translation synchronously, with CSS transition removed.
+    cancelSwipe();
     lastLocationRef.current = location;
   }, [location.pathname, cancelSwipe, resetElasticPull]);
 
   useLayoutEffect(() => { lastLocationRef.current = location; }, [location]);
 
   useEffect(() => {
+    let surfaceWidth = contentRef.current?.clientWidth ?? window.innerWidth;
     const rememberScroll = () => {
       scrollPositionsRef.current.set(activePathRef.current, window.scrollY);
     };
     const abortGesture = () => cancelSwipe();
+    const resizeSurface = () => {
+      const nextWidth = contentRef.current?.clientWidth ?? window.innerWidth;
+      // Mobile browser bars/keyboard can resize height during an ordinary drag.
+      // Only a width change invalidates the horizontal snap geometry.
+      if (Math.abs(nextWidth - surfaceWidth) <= 1) return;
+      surfaceWidth = nextWidth;
+      cancelSwipe();
+    };
     window.addEventListener('scroll', rememberScroll, { passive: true });
-    window.addEventListener('resize', abortGesture);
+    window.addEventListener('resize', resizeSurface);
     window.addEventListener('blur', abortGesture);
     return () => {
       window.removeEventListener('scroll', rememberScroll);
-      window.removeEventListener('resize', abortGesture);
+      window.removeEventListener('resize', resizeSurface);
       window.removeEventListener('blur', abortGesture);
       cancelSwipe();
     };
@@ -479,6 +526,15 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
       if (pinchTileRef.current) return;
       const gesture = elasticGestureRef.current;
       if (!gesture) return;
+      const swipe = gestureRef.current;
+      if (swipe?.source === 'touch') {
+        if (swipe.axis === 'x') {
+          abandonElasticPull();
+          return;
+        }
+        // Share the swipe's intent decision instead of stealing a 4px prelude.
+        if (swipe.axis === null) return;
+      }
       if (event.touches.length !== 1) {
         settleElasticPull();
         removeTrackedTouchListeners();
@@ -597,87 +653,160 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     };
   }, [location.pathname, resetElasticPull, settleElasticPull]);
 
-  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!event.isPrimary) { cancelSwipe(); return; }
-    if (pinchTileRef.current || swipeBlocked() || event.defaultPrevented) return;
-    if (tabIndex < 0 || event.button !== 0 || shouldIgnoreSwipe(event.target, contentRef.current)) return;
-    if (settlingRef.current) return;
+  const startSwipe = (contact: SwipeContact, source: SwipeGesture['source'], target: EventTarget | null) => {
+    if (pinchTileRef.current || swipeBlocked() || tabIndex < 0 || settlingRef.current
+      || gestureRef.current || shouldIgnoreSwipe(target, contentRef.current)) return;
     stageRef.current?.classList.remove('is-settling');
     scrollPositionsRef.current.set(location.pathname, window.scrollY);
     gestureRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      lastX: event.clientX,
-      lastTime: event.timeStamp,
-      velocityX: 0,
-      axis: null
+      source, pointerId: contact.id,
+      startX: contact.x, startY: contact.y,
+      lastX: contact.x, lastTime: contact.time,
+      velocityX: 0, axis: null
     };
   };
 
-  const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    if (pinchTileRef.current || swipeBlocked() || event.defaultPrevented) { cancelSwipe(); return; }
+  const moveSwipe = (contact: SwipeContact, preventDefault: () => void) => {
     const gesture = gestureRef.current;
-    if (!gesture || gesture.pointerId !== event.pointerId) return;
-    const deltaX = event.clientX - gesture.startX;
-    const deltaY = event.clientY - gesture.startY;
-    if (!gesture.axis && Math.hypot(deltaX, deltaY) >= 8) {
-      if (Math.abs(deltaY) > Math.abs(deltaX)) { gestureRef.current = null; return; }
-      if (Math.abs(deltaX) <= Math.abs(deltaY) * 1.15) return;
-      gesture.axis = 'x';
-      event.currentTarget.setPointerCapture(event.pointerId);
+    if (!gesture || gesture.pointerId !== contact.id) return;
+    if (pinchTileRef.current || swipeBlocked()) { cancelSwipe(); return; }
+    const deltaX = contact.x - gesture.startX;
+    const deltaY = contact.y - gesture.startY;
+    if (!gesture.axis && Math.hypot(deltaX, deltaY) >= SWIPE_INTENT_THRESHOLD) {
+      if (Math.abs(deltaY) > Math.abs(deltaX) * SWIPE_AXIS_RATIO) gesture.axis = 'y';
+      else if (Math.abs(deltaX) > Math.abs(deltaY) * SWIPE_AXIS_RATIO) {
+        gesture.axis = 'x';
+        if (gesture.source === 'pointer') contentRef.current?.setPointerCapture(contact.id);
+        cancelElasticTouchRef.current?.();
+        resetElasticPull();
+      }
     }
     if (gesture.axis !== 'x') return;
-    event.preventDefault();
-    const elapsed = Math.max(1, event.timeStamp - gesture.lastTime);
-    const instantVelocity = (event.clientX - gesture.lastX) / elapsed;
+    preventDefault();
+    const elapsed = Math.max(1, contact.time - gesture.lastTime);
+    const instantVelocity = (contact.x - gesture.lastX) / elapsed;
     gesture.velocityX = gesture.velocityX * 0.35 + instantVelocity * 0.65;
-    gesture.lastX = event.clientX;
-    gesture.lastTime = event.timeStamp;
+    gesture.lastX = contact.x;
+    gesture.lastTime = contact.time;
     const destination = deltaX < 0 ? nextTab : previousTab;
     if (destination) prepareNeighbor(destination);
     const width = stageRef.current?.clientWidth ?? window.innerWidth;
     setStageOffset(destination ? Math.max(-width, Math.min(width, deltaX)) : deltaX * 0.18);
   };
 
-  const finishGesture = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
-    const gesture = gestureRef.current;
-    if (!gesture || gesture.pointerId !== event.pointerId) return;
-    gestureRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+  const settleSwipe = (offset: number, destination: MainTab | null) => {
+    pendingDestinationRef.current = destination;
+    settlingRef.current = true;
+    promotingRef.current = false;
+    window.clearTimeout(settleTimerRef.current);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = 0;
+      const stage = stageRef.current;
+      if (stage) {
+        stage.classList.remove('is-dragging');
+        stage.classList.add('is-settling');
+        stage.style.transform = `translate3d(${offset}px, 0, 0)`;
+      }
+      finishSettling();
+    } else {
+      setStageOffset(offset, true, () => {
+        // Start the fallback with the snap's paint, including after a hidden tab.
+        settleTimerRef.current = window.setTimeout(finishSettling, SWIPE_SETTLE_MS + 80);
+      });
     }
-    if (cancelled || gesture.axis !== 'x') {
-      if (gesture.axis === 'x') settleSwipe(0, null);
-      return;
-    }
+  };
 
-    const deltaX = event.clientX - gesture.startX;
+  const endSwipe = (contact: SwipeContact, cancelled = false) => {
+    const gesture = gestureRef.current;
+    if (!gesture || gesture.pointerId !== contact.id) return;
+    gestureRef.current = null;
+    if (gesture.source === 'pointer' && contentRef.current?.hasPointerCapture(contact.id)) {
+      contentRef.current.releasePointerCapture(contact.id);
+    }
+    if (gesture.axis !== 'x') return;
+    if (cancelled) { settleSwipe(0, null); return; }
+    const deltaX = contact.x - gesture.startX;
     const destination = deltaX < 0 ? nextTab : previousTab;
     const width = stageRef.current?.clientWidth ?? contentRef.current?.clientWidth ?? window.innerWidth;
-    const distanceThreshold = Math.min(128, Math.max(72, width * 0.22));
-    const releaseVelocity = gesture.velocityX * Math.exp(-Math.max(0, event.timeStamp - gesture.lastTime) / 80);
+    const distanceThreshold = Math.min(180, Math.max(56, width * 0.27));
+    const releaseVelocity = gesture.velocityX * Math.exp(-Math.max(0, contact.time - gesture.lastTime) / 80);
     const shouldNavigate = Boolean(destination)
-      && (Math.abs(deltaX) >= distanceThreshold || (Math.abs(deltaX) >= 24 && Math.sign(releaseVelocity) === Math.sign(deltaX) && Math.abs(releaseVelocity) >= 0.55));
-    if (!shouldNavigate || !destination) {
-      settleSwipe(0, null);
-      return;
-    }
-
+      && (Math.abs(deltaX) >= distanceThreshold || (Math.abs(deltaX) >= 32
+        && Math.sign(releaseVelocity) === Math.sign(deltaX) && Math.abs(releaseVelocity) >= 0.55));
+    if (!shouldNavigate || !destination) { settleSwipe(0, null); return; }
     prepareNeighbor(destination);
     settleSwipe(deltaX < 0 ? -width : width, destination);
   };
 
-  const settleSwipe = (offset: number, destination: MainTab | null) => {
-    pendingDestinationRef.current = destination;
-    settlingRef.current = true;
-    setStageOffset(offset, true);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) finishSettling();
-    else {
-      // transitionend is primary; cover interrupted or zero-distance transitions.
-      settleTimerRef.current = window.setTimeout(finishSettling, 300);
+  const pointerContact = (event: ReactPointerEvent<HTMLElement>): SwipeContact => ({
+    id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp
+  });
+  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    // Touch owns its native touch stream. Browsers may cancel its pointer stream
+    // when a nested overflow container takes a pan, even with capture on main.
+    if (event.pointerType === 'touch') return;
+    if (!event.isPrimary) { cancelSwipe(); return; }
+    if (event.button !== 0 || event.defaultPrevented) return;
+    startSwipe(pointerContact(event), 'pointer', event.target);
+  };
+  const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'touch' || gestureRef.current?.source !== 'pointer') return;
+    if (event.defaultPrevented) return;
+    moveSwipe(pointerContact(event), () => event.preventDefault());
+  };
+  const finishGesture = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
+    if (event.pointerType === 'touch' || gestureRef.current?.source !== 'pointer') return;
+    endSwipe(pointerContact(event), cancelled);
+  };
+
+  touchSwipeHandlersRef.current = {
+    start: (event) => {
+      if (event.touches.length !== 1) { cancelSwipe(); return; }
+      if (event.defaultPrevented) return;
+      const touch = event.touches.item(0);
+      if (touch) startSwipe({ id: touch.identifier, x: touch.clientX, y: touch.clientY, time: event.timeStamp }, 'touch', event.target);
+    },
+    move: (event) => {
+      const gesture = gestureRef.current;
+      if (gesture?.source !== 'touch') return;
+      if (event.touches.length !== 1) { cancelSwipe(); return; }
+      const touch = findTouch(event.touches, gesture.pointerId);
+      if (!touch || event.defaultPrevented) return;
+      moveSwipe({ id: touch.identifier, x: touch.clientX, y: touch.clientY, time: event.timeStamp }, () => {
+        if (event.cancelable) event.preventDefault();
+      });
+    },
+    end: (event, cancelled) => {
+      const gesture = gestureRef.current;
+      if (gesture?.source !== 'touch') return;
+      const touch = findTouch(event.changedTouches, gesture.pointerId);
+      if (!touch && !cancelled) return;
+      endSwipe({ id: gesture.pointerId, x: touch?.clientX ?? gesture.lastX,
+        y: touch?.clientY ?? gesture.startY, time: event.timeStamp }, cancelled);
     }
   };
+
+  useEffect(() => {
+    const surface = contentRef.current;
+    if (!surface) return;
+    const start = (event: TouchEvent) => touchSwipeHandlersRef.current?.start(event);
+    const move = (event: TouchEvent) => touchSwipeHandlersRef.current?.move(event);
+    const end = (event: TouchEvent) => touchSwipeHandlersRef.current?.end(event, false);
+    const cancel = (event: TouchEvent) => touchSwipeHandlersRef.current?.end(event, true);
+    // Capture arbitrates before the Android elastic listener. A non-passive
+    // touchmove can retain horizontal intent while vertical scrolling stays native.
+    surface.addEventListener('touchstart', start, { capture: true, passive: true });
+    surface.addEventListener('touchmove', move, { capture: true, passive: false });
+    surface.addEventListener('touchend', end, { capture: true, passive: true });
+    surface.addEventListener('touchcancel', cancel, { capture: true, passive: true });
+    return () => {
+      surface.removeEventListener('touchstart', start, true);
+      surface.removeEventListener('touchmove', move, true);
+      surface.removeEventListener('touchend', end, true);
+      surface.removeEventListener('touchcancel', cancel, true);
+    };
+  }, []);
 
   return (
     <div className="app-shell">
@@ -692,10 +821,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
         onPointerUp={(event) => finishGesture(event)}
         onPointerCancel={(event) => finishGesture(event, true)}
         onLostPointerCapture={(event) => {
-          if (gestureRef.current?.pointerId === event.pointerId) cancelSwipe();
-        }}
-        onTouchStartCapture={(event) => {
-          if (event.touches.length > 1) cancelSwipe();
+          if (gestureRef.current?.source === 'pointer' && gestureRef.current.pointerId === event.pointerId) finishGesture(event, true);
         }}
       >
         <div
