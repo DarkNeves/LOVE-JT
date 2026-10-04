@@ -1,18 +1,17 @@
-import { CalendarDays, CirclePlus, Home, Images, UserRound } from 'lucide-react';
+import { CirclePlus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { MAIN_TABS } from './mainTabs';
 
 type NavigationItem =
   | { to: string; label: string; icon: LucideIcon }
   | { action: 'quick-create'; label: string; icon: LucideIcon };
 
 const items: readonly NavigationItem[] = [
-  { to: '/app/home', label: 'Início', icon: Home },
-  { to: '/app/memories', label: 'Memórias', icon: Images },
+  ...MAIN_TABS.slice(0, 2).map(({ path, label, icon }) => ({ to: path, label, icon })),
   { action: 'quick-create', label: 'Adicionar', icon: CirclePlus },
-  { to: '/app/agenda', label: 'Agenda', icon: CalendarDays },
-  { to: '/app/profile', label: 'Perfil', icon: UserRound }
+  ...MAIN_TABS.slice(2).map(({ path, label, icon }) => ({ to: path, label, icon }))
 ] as const;
 
 interface BottomNavigationProps {

@@ -181,7 +181,7 @@ export function MemoryCardVisual({
             priority={priority}
             mediaHeightPercent={mediaHeightPercent}
             interactiveMode={interactiveMode}
-            onSelect={interactiveMode === 'profile-feed' ? undefined : (_, index, source) => onOpen?.(index, source)}
+            onSelect={interactiveMode === 'profile-feed' && !onOpen ? undefined : (_, index, source) => onOpen?.(index, source)}
           />
         </div>
       ) : (
@@ -189,7 +189,7 @@ export function MemoryCardVisual({
           <ProfileFeedPinchZoom
             mediaKey={`${post.id}:${legacySource}:${selectedMediaPreviewSource ?? ''}`}
             className="memory-card__photo is-legacy-aspect"
-            onOpen={interactiveMode === 'memories-feed' && onOpen ? (source) => onOpen(0, source ?? legacySource) : undefined}
+            onOpen={onOpen ? (source) => onOpen(0, source ?? legacySource) : undefined}
             ariaLabel={`Abrir foto: ${post.caption}`}
           >{legacyMediaContent}</ProfileFeedPinchZoom>
         ) : onOpen && !isFeedPinch ? (

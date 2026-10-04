@@ -112,7 +112,7 @@ function MemoryPhotoViewerPanel({ photo, onClose }: {
       className="memory-photo-viewer"
       role="dialog"
       aria-modal="true"
-      aria-label="Visualizador individual de memória"
+      aria-label="Visualizador individual de foto"
       tabIndex={-1}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}

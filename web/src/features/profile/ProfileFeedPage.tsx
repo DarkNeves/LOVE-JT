@@ -11,6 +11,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
 import { useRouteLayerFocus } from '../../components/common/useDialogFocus';
+import { usePhotoMediaViewer } from '../../components/common/usePhotoMediaViewer';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import {
@@ -20,8 +21,10 @@ import {
 } from '../../services/posts';
 import type { CouplePost } from '../../types/domain';
 import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
+import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { MemoryCardVisual } from '../memories/MemoryCardVisual';
+import { MemoryPhotoViewer, type MemoryViewerPhoto } from '../memories/MemoryPhotoViewer';
 
 type ProfileMode = 'self' | 'partner';
 type FeedStatus = 'loading' | 'ready' | 'error';
@@ -111,6 +114,13 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
   const closingRef = useRef(false);
   const closedRef = useRef(false);
   const closeTimerRef = useRef(0);
+  const viewer = usePhotoMediaViewer<MemoryViewerPhoto>();
+
+  useEffect(() => {
+    const photo = viewer.photo;
+    if (!viewer.isOpen || !photo || status !== 'ready') return;
+    if (!items.some((post) => postMediaItems(post).some((media) => media.id === photo.id))) viewer.close();
+  }, [items, status, viewer.close, viewer.isOpen, viewer.photo]);
 
   useEffect(() => () => {
     if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
@@ -416,6 +426,23 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
                         : undefined}
                       showShareAction={false}
                       showMoreAction={false}
+                      onOpen={(photoIndex, source) => {
+                        const mediaItems = postMediaItems(post);
+                        const media = mediaItems[photoIndex];
+                        if (!media) return;
+                        // The gallery handoff can still show its cropped thumbnail.
+                        // Use the existing feed URL in that case, never its crop.
+                        const variant = post.display_aspect_ratio
+                          ? memoryFeedImageVariant(post.memory_layout ?? (mediaItems.length > 1 ? 'mosaic' : 'single'), mediaItems.length, photoIndex, media.zoom)
+                          : 'feed';
+                        const viewerSource = source && source !== navigationSeed?.previewSource
+                          ? source : getCloudinaryImageUrl(media.url, variant);
+                        viewer.open({
+                          id: media.id, imageUrl: media.url, source: viewerSource,
+                          alt: `${post.caption} — foto ${photoIndex + 1}`,
+                          dateValue: post.created_at, kind: 'memoria', position: photoIndex,
+                        });
+                      }}
                       onInteraction={updateInteraction}
                     />
                   </div>
@@ -431,6 +458,8 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
     </PageTransition>
   );
 
+  const photoViewer = <MemoryPhotoViewer photo={viewer.photo} isOpen={viewer.isOpen} onClose={viewer.close} onExitComplete={viewer.clear} />;
+
   return overlay ? (
     <div
       ref={scrollViewportRef}
@@ -444,6 +473,7 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
       }}
     >
       {content}
+      {photoViewer}
     </div>
-  ) : content;
+  ) : <>{content}{photoViewer}</>;
 }

@@ -1,4 +1,3 @@
-import { CalendarDays, Heart, Images, UserRound, type LucideIcon } from 'lucide-react';
 import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
@@ -8,20 +7,18 @@ import {
   useRef,
   useState
 } from 'react';
-import { Outlet, UNSAFE_LocationContext, useLocation, useNavigate } from 'react-router-dom';
+import { Outlet, UNSAFE_LocationContext, useLocation, useNavigate, type Location } from 'react-router-dom';
 
 import { BottomNavigation } from '../components/navigation/BottomNavigation';
+import { MAIN_TABS, type MainTab } from '../components/navigation/mainTabs';
+import { MainTabPage } from './MainTabPage';
 import {
   QuickCreateSheet,
   type QuickCreateAction
 } from '../features/create/CreateTogetherPage';
 import { FEED_PINCH_EVENT, type FeedPinchDetail } from '../features/profile/ProfileFeedPinchZoom';
 
-interface MainTab {
-  path: string;
-  label: string;
-  icon: LucideIcon;
-}
+interface TabSlot { path: string; location: Location; }
 
 interface SwipeGesture {
   pointerId: number;
@@ -31,11 +28,6 @@ interface SwipeGesture {
   lastTime: number;
   velocityX: number;
   axis: 'x' | 'y' | null;
-}
-
-interface SwipeHandoff {
-  tab: MainTab;
-  isRevealing: boolean;
 }
 
 interface ElasticPullGesture {
@@ -66,16 +58,9 @@ const ELASTIC_PULL_MAX_OFFSET = 96;
 const ELASTIC_PULL_SETTLE_MS = 320;
 const ROOT_SCROLL_TOP_TOLERANCE = 1;
 
-const MAIN_TABS: readonly MainTab[] = [
-  { path: '/app/home', label: 'Início', icon: Heart },
-  { path: '/app/memories', label: 'Memórias', icon: Images },
-  { path: '/app/agenda', label: 'Agenda', icon: CalendarDays },
-  { path: '/app/profile', label: 'Perfil', icon: UserRound }
-];
-
 function shouldIgnoreSwipe(target: EventTarget | null, root: HTMLElement | null) {
   if (!(target instanceof HTMLElement) || !root) return true;
-  if (target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="dialog"], [data-tab-swipe-ignore]')) {
+  if (target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="dialog"], [inert], [data-tab-swipe-ignore], .profile-feed-pinch-target, .calendar-month, .agenda-week-view, .agenda-day-view, .relationship-cards-carousel')) {
     return true;
   }
 
@@ -159,25 +144,7 @@ function getRenderedTranslateY(element: HTMLElement) {
   }
 }
 
-function TabDestination({ tab }: { tab: MainTab }) {
-  const Icon = tab.icon;
-  return (
-    <div className="app-tab-swipe__destination">
-      <span><Icon size={22} /></span>
-      <strong>{tab.label}</strong>
-    </div>
-  );
-}
-
-function TabPreview({ tab, side }: { tab: MainTab; side: 'previous' | 'next' }) {
-  return (
-    <div className={`app-tab-swipe__preview app-tab-swipe__preview--${side}`} aria-hidden="true">
-      <TabDestination tab={tab} />
-    </div>
-  );
-}
-
-export function AppShell() {
+export function AppShell({ bootReady }: { bootReady: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   // Keep the sheet's query-only navigation out of the existing page's location
@@ -187,26 +154,71 @@ export function AppShell() {
   const contentRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const currentPageRef = useRef<HTMLDivElement>(null);
-  const sourcePageElementRef = useRef<Element | null>(null);
   const gestureRef = useRef<SwipeGesture | null>(null);
   const animationFrameRef = useRef(0);
-  const handoffFrameRef = useRef(0);
-  const revealFrameRef = useRef(0);
   const elasticGestureRef = useRef<ElasticPullGesture | null>(null);
   const elasticSettleTimerRef = useRef(0);
   const pinchTileRef = useRef<HTMLElement | null>(null);
   const cancelElasticTouchRef = useRef<(() => void) | null>(null);
-  const handoffActiveRef = useRef(false);
   const pendingDestinationRef = useRef<MainTab | null>(null);
   const quickCreateExitRef = useRef<QuickCreateExit | null>(null);
   const quickCreateExitCompletedRef = useRef(false);
-  const [handoff, setHandoff] = useState<SwipeHandoff | null>(null);
+  const [tabSlots, setTabSlots] = useState<TabSlot[]>(() => MAIN_TABS.some((tab) => tab.path === location.pathname)
+    ? [{ path: location.pathname, location }] : []);
+  const activePathRef = useRef(location.pathname);
+  const lastLocationRef = useRef(location);
+  const scrollPositionsRef = useRef(new Map<string, number>());
+  const slotCanvasesRef = useRef(new Map<string, HTMLDivElement>());
+  const previewPathRef = useRef<string | null>(null);
+  const settlingRef = useRef(false);
+  const settleTimerRef = useRef(0);
   const [isQuickCreateClosing, setIsQuickCreateClosing] = useState(false);
-  handoffActiveRef.current = Boolean(handoff);
   const tabIndex = MAIN_TABS.findIndex((tab) => tab.path === location.pathname);
   const previousTab = tabIndex > 0 ? MAIN_TABS[tabIndex - 1] : null;
   const nextTab = tabIndex >= 0 && tabIndex < MAIN_TABS.length - 1 ? MAIN_TABS[tabIndex + 1] : null;
   const isQuickCreateOpen = new URLSearchParams(location.search).get('quick-create') === '1';
+  const pageLocationContext = isQuickCreateOpen && quickCreateBackgroundRef.current.location.pathname === location.pathname
+    ? quickCreateBackgroundRef.current : routeLocationContext;
+  // A bounded pair: the active page and the last adjacent page, reused on return.
+  const renderedSlots = tabIndex < 0 ? [] : tabSlots.some((slot) => slot.path === location.pathname)
+    ? tabSlots : [{ path: location.pathname, location }, ...tabSlots.filter((slot) => slot.path === activePathRef.current).slice(0, 1)];
+
+  const swipeBlocked = () => isQuickCreateOpen || isQuickCreateClosing || Boolean(
+    document.querySelector('[role="dialog"], [aria-modal="true"], .profile-feed-route-layer, .settings-subpage-route-layer')
+  );
+
+  const cancelSwipe = useCallback(() => {
+    const gesture = gestureRef.current;
+    gestureRef.current = null;
+    if (gesture && contentRef.current?.hasPointerCapture(gesture.pointerId)) contentRef.current.releasePointerCapture(gesture.pointerId);
+    if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
+    animationFrameRef.current = 0;
+    window.clearTimeout(settleTimerRef.current);
+    settlingRef.current = false;
+    pendingDestinationRef.current = null;
+    previewPathRef.current = null;
+    const stage = stageRef.current;
+    if (stage) {
+      stage.classList.remove('is-dragging', 'is-settling');
+      stage.style.transform = 'translate3d(0, 0, 0)';
+    }
+  }, []);
+
+  const prepareNeighbor = (destination: MainTab) => {
+    if (previewPathRef.current === destination.path) return;
+    previewPathRef.current = destination.path;
+    scrollPositionsRef.current.set(location.pathname, window.scrollY);
+    setTabSlots((current) => {
+      const active = current.find((slot) => slot.path === location.pathname) ?? { path: location.pathname, location };
+      const neighbor = current.find((slot) => slot.path === destination.path) ?? {
+        path: destination.path,
+        location: { pathname: destination.path, search: '', hash: '', state: null, key: `swipe:${destination.path}` },
+      };
+      return [active, neighbor];
+    });
+    const canvas = slotCanvasesRef.current.get(destination.path);
+    if (canvas) canvas.style.transform = `translate3d(0, ${window.scrollY - (scrollPositionsRef.current.get(destination.path) ?? 0)}px, 0)`;
+  };
 
   useLayoutEffect(() => {
     if (!isQuickCreateOpen || quickCreateBackgroundRef.current.location.pathname !== location.pathname) {
@@ -320,25 +332,14 @@ export function AppShell() {
       pinchTileRef.current = tile;
       cancelElasticTouchRef.current?.();
       resetElasticPull();
-      const gesture = gestureRef.current;
-      gestureRef.current = null;
-      if (gesture && contentRef.current.hasPointerCapture(gesture.pointerId)) {
-        contentRef.current.releasePointerCapture(gesture.pointerId);
-      }
-      if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
-      animationFrameRef.current = 0;
-      const stage = stageRef.current;
-      if (stage) {
-        stage.classList.remove('is-dragging', 'is-settling');
-        stage.style.transform = 'translate3d(0, 0, 0)';
-      }
+      cancelSwipe();
     };
     document.addEventListener(FEED_PINCH_EVENT, handleFeedPinch);
     return () => {
       document.removeEventListener(FEED_PINCH_EVENT, handleFeedPinch);
       pinchTileRef.current = null;
     };
-  }, [resetElasticPull]);
+  }, [cancelSwipe, resetElasticPull]);
 
   const settleElasticPull = useCallback(() => {
     const gesture = elasticGestureRef.current;
@@ -368,31 +369,57 @@ export function AppShell() {
     });
   }, []);
 
-  const beginRouteHandoff = useCallback((destination: MainTab) => {
+  const finishSettling = useCallback(() => {
+    if (!settlingRef.current) return;
+    window.clearTimeout(settleTimerRef.current);
+    settlingRef.current = false;
+    const destination = pendingDestinationRef.current;
     pendingDestinationRef.current = null;
-    sourcePageElementRef.current = currentPageRef.current?.firstElementChild ?? null;
-    setHandoff({ tab: destination, isRevealing: false });
-    handoffFrameRef.current = window.requestAnimationFrame(() => {
-      handoffFrameRef.current = window.requestAnimationFrame(() => {
-        handoffFrameRef.current = 0;
-        navigate(destination.path);
-      });
-    });
+    if (destination) navigate(destination.path);
+    else {
+      previewPathRef.current = null;
+      stageRef.current?.classList.remove('is-dragging', 'is-settling');
+    }
   }, [navigate]);
 
+  // A URL promotion changes position/context, never the page's key or component.
   useLayoutEffect(() => {
     resetElasticPull();
-    if (animationFrameRef.current) {
-      window.cancelAnimationFrame(animationFrameRef.current);
-      animationFrameRef.current = 0;
+    cancelSwipe();
+    const previousPath = activePathRef.current;
+    const previousLocation = lastLocationRef.current;
+    activePathRef.current = location.pathname;
+    if (tabIndex >= 0) {
+      const previousIndex = MAIN_TABS.findIndex((tab) => tab.path === previousPath);
+      setTabSlots((current) => {
+        const active = current.find((slot) => slot.path === location.pathname) ?? { path: location.pathname, location };
+        const retained = current.find((slot) => slot.path === previousPath && Math.abs(previousIndex - tabIndex) === 1);
+        return [active, ...(retained ? [{ ...retained, location: previousLocation }] : [])];
+      });
+      if (previousPath !== location.pathname) window.scrollTo({ top: scrollPositionsRef.current.get(location.pathname) ?? 0, behavior: 'instant' });
+    } else {
+      setTabSlots([]);
     }
-    gestureRef.current = null;
-    const stage = stageRef.current;
-    if (stage) {
-      stage.classList.remove('is-dragging', 'is-settling');
-      stage.style.transform = 'translate3d(0, 0, 0)';
-    }
-  }, [location.pathname, resetElasticPull]);
+    lastLocationRef.current = location;
+  }, [location.pathname, cancelSwipe, resetElasticPull]);
+
+  useLayoutEffect(() => { lastLocationRef.current = location; }, [location]);
+
+  useEffect(() => {
+    const rememberScroll = () => {
+      scrollPositionsRef.current.set(activePathRef.current, window.scrollY);
+    };
+    const abortGesture = () => cancelSwipe();
+    window.addEventListener('scroll', rememberScroll, { passive: true });
+    window.addEventListener('resize', abortGesture);
+    window.addEventListener('blur', abortGesture);
+    return () => {
+      window.removeEventListener('scroll', rememberScroll);
+      window.removeEventListener('resize', abortGesture);
+      window.removeEventListener('blur', abortGesture);
+      cancelSwipe();
+    };
+  }, [cancelSwipe]);
 
   useEffect(() => {
     const touchSurfaceCandidate = contentRef.current;
@@ -518,7 +545,7 @@ export function AppShell() {
         || event.touches.length !== 1
         || elasticGestureRef.current
         || pendingDestinationRef.current
-        || handoffActiveRef.current
+        || settlingRef.current
         || document.querySelector('[role="dialog"][aria-modal="true"]')
       ) {
         return;
@@ -570,52 +597,13 @@ export function AppShell() {
     };
   }, [location.pathname, resetElasticPull, settleElasticPull]);
 
-  useEffect(() => {
-    if (!handoff || handoff.tab.path !== location.pathname || handoff.isRevealing) return;
-    const revealWhenPainted = () => {
-      revealFrameRef.current = window.requestAnimationFrame(() => {
-        revealFrameRef.current = window.requestAnimationFrame(() => {
-          revealFrameRef.current = 0;
-          setHandoff((current) => {
-            if (!current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-              sourcePageElementRef.current = null;
-              return null;
-            }
-            return { ...current, isRevealing: true };
-          });
-        });
-      });
-    };
-    const destinationIsMounted = () => {
-      const currentPage = currentPageRef.current?.firstElementChild;
-      return Boolean(currentPage && currentPage !== sourcePageElementRef.current);
-    };
-    const observer = new MutationObserver(() => {
-      if (!destinationIsMounted()) return;
-      observer.disconnect();
-      revealWhenPainted();
-    });
-    if (destinationIsMounted()) revealWhenPainted();
-    else if (currentPageRef.current) observer.observe(currentPageRef.current, { childList: true });
-    return () => {
-      observer.disconnect();
-      if (revealFrameRef.current) window.cancelAnimationFrame(revealFrameRef.current);
-      revealFrameRef.current = 0;
-    };
-  }, [handoff, location.pathname]);
-
-  useEffect(() => () => {
-    if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
-    if (handoffFrameRef.current) window.cancelAnimationFrame(handoffFrameRef.current);
-    if (revealFrameRef.current) window.cancelAnimationFrame(revealFrameRef.current);
-  }, []);
-
   const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (pinchTileRef.current) return;
+    if (!event.isPrimary) { cancelSwipe(); return; }
+    if (pinchTileRef.current || swipeBlocked() || event.defaultPrevented) return;
     if (tabIndex < 0 || event.button !== 0 || shouldIgnoreSwipe(event.target, contentRef.current)) return;
-    if (pendingDestinationRef.current || handoff) return;
+    if (settlingRef.current) return;
     stageRef.current?.classList.remove('is-settling');
-    event.currentTarget.setPointerCapture(event.pointerId);
+    scrollPositionsRef.current.set(location.pathname, window.scrollY);
     gestureRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -628,13 +616,16 @@ export function AppShell() {
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    if (pinchTileRef.current) return;
+    if (pinchTileRef.current || swipeBlocked() || event.defaultPrevented) { cancelSwipe(); return; }
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     const deltaX = event.clientX - gesture.startX;
     const deltaY = event.clientY - gesture.startY;
     if (!gesture.axis && Math.hypot(deltaX, deltaY) >= 8) {
-      gesture.axis = Math.abs(deltaX) > Math.abs(deltaY) * 1.15 ? 'x' : 'y';
+      if (Math.abs(deltaY) > Math.abs(deltaX)) { gestureRef.current = null; return; }
+      if (Math.abs(deltaX) <= Math.abs(deltaY) * 1.15) return;
+      gesture.axis = 'x';
+      event.currentTarget.setPointerCapture(event.pointerId);
     }
     if (gesture.axis !== 'x') return;
     event.preventDefault();
@@ -643,8 +634,10 @@ export function AppShell() {
     gesture.velocityX = gesture.velocityX * 0.35 + instantVelocity * 0.65;
     gesture.lastX = event.clientX;
     gesture.lastTime = event.timeStamp;
-    const hasDestination = deltaX < 0 ? Boolean(nextTab) : Boolean(previousTab);
-    setStageOffset(hasDestination ? deltaX : deltaX * 0.18);
+    const destination = deltaX < 0 ? nextTab : previousTab;
+    if (destination) prepareNeighbor(destination);
+    const width = stageRef.current?.clientWidth ?? window.innerWidth;
+    setStageOffset(destination ? Math.max(-width, Math.min(width, deltaX)) : deltaX * 0.18);
   };
 
   const finishGesture = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
@@ -655,7 +648,7 @@ export function AppShell() {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     if (cancelled || gesture.axis !== 'x') {
-      setStageOffset(0, true);
+      if (gesture.axis === 'x') settleSwipe(0, null);
       return;
     }
 
@@ -663,17 +656,27 @@ export function AppShell() {
     const destination = deltaX < 0 ? nextTab : previousTab;
     const width = stageRef.current?.clientWidth ?? contentRef.current?.clientWidth ?? window.innerWidth;
     const distanceThreshold = Math.min(128, Math.max(72, width * 0.22));
+    const releaseVelocity = gesture.velocityX * Math.exp(-Math.max(0, event.timeStamp - gesture.lastTime) / 80);
     const shouldNavigate = Boolean(destination)
-      && (Math.abs(deltaX) >= distanceThreshold || Math.abs(gesture.velocityX) >= 0.55);
+      && (Math.abs(deltaX) >= distanceThreshold || (Math.abs(deltaX) >= 24 && Math.sign(releaseVelocity) === Math.sign(deltaX) && Math.abs(releaseVelocity) >= 0.55));
     if (!shouldNavigate || !destination) {
-      setStageOffset(0, true);
+      settleSwipe(0, null);
       return;
     }
 
-    setStageOffset(deltaX < 0 ? -width : width, true);
+    prepareNeighbor(destination);
+    settleSwipe(deltaX < 0 ? -width : width, destination);
+  };
+
+  const settleSwipe = (offset: number, destination: MainTab | null) => {
     pendingDestinationRef.current = destination;
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion || Math.abs(deltaX) >= width - 2) beginRouteHandoff(destination);
+    settlingRef.current = true;
+    setStageOffset(offset, true);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) finishSettling();
+    else {
+      // transitionend is primary; cover interrupted or zero-distance transitions.
+      settleTimerRef.current = window.setTimeout(finishSettling, 300);
+    }
   };
 
   return (
@@ -688,18 +691,55 @@ export function AppShell() {
         onPointerMove={handlePointerMove}
         onPointerUp={(event) => finishGesture(event)}
         onPointerCancel={(event) => finishGesture(event, true)}
+        onLostPointerCapture={(event) => {
+          if (gestureRef.current?.pointerId === event.pointerId) cancelSwipe();
+        }}
+        onTouchStartCapture={(event) => {
+          if (event.touches.length > 1) cancelSwipe();
+        }}
       >
         <div
           ref={stageRef}
           className="app-tab-swipe__stage"
           onTransitionEnd={(event) => {
             if (event.target !== event.currentTarget || event.propertyName !== 'transform') return;
-            const destination = pendingDestinationRef.current;
-            if (destination) beginRouteHandoff(destination);
+            finishSettling();
           }}
         >
-          {previousTab ? <TabPreview tab={previousTab} side="previous" /> : null}
-          <div
+          {tabIndex >= 0 ? renderedSlots.map((slot) => {
+            const active = slot.path === location.pathname;
+            const slotIndex = MAIN_TABS.findIndex((tab) => tab.path === slot.path);
+            const slotLocationContext = active ? pageLocationContext : {
+              ...routeLocationContext!, location: slot.location,
+            };
+            return (
+              <div
+                key={slot.path}
+                ref={(element) => {
+                  if (active) currentPageRef.current = element;
+                }}
+                className={active ? 'app-tab-swipe__current' : `app-tab-swipe__neighbor app-tab-swipe__neighbor--${slotIndex < tabIndex ? 'previous' : 'next'}`}
+                aria-hidden={active ? undefined : true}
+                inert={active ? undefined : true}
+                onTransitionEnd={(event) => {
+                  if (active && event.target === event.currentTarget && event.propertyName === 'transform') clearElasticPullStyles();
+                }}
+              >
+                <div
+                  ref={(element) => {
+                    if (element) slotCanvasesRef.current.set(slot.path, element);
+                    else slotCanvasesRef.current.delete(slot.path);
+                  }}
+                  className="app-tab-swipe__page-content"
+                  style={{ transform: active ? undefined : `translate3d(0, ${(scrollPositionsRef.current.get(location.pathname) ?? window.scrollY) - (scrollPositionsRef.current.get(slot.path) ?? 0)}px, 0)` }}
+                >
+                  <UNSAFE_LocationContext.Provider value={slotLocationContext}>
+                    <MainTabPage path={slot.path} homeReady={active && bootReady} />
+                  </UNSAFE_LocationContext.Provider>
+                </div>
+              </div>
+            );
+          }) : <div
             ref={currentPageRef}
             className="app-tab-swipe__current"
             onTransitionEnd={(event) => {
@@ -712,28 +752,11 @@ export function AppShell() {
               }
             }}
           >
-            <UNSAFE_LocationContext.Provider value={isQuickCreateOpen && quickCreateBackgroundRef.current.location.pathname === location.pathname
-              ? quickCreateBackgroundRef.current
-              : routeLocationContext}>
+            <UNSAFE_LocationContext.Provider value={pageLocationContext}>
               <Outlet />
             </UNSAFE_LocationContext.Provider>
-          </div>
-          {nextTab ? <TabPreview tab={nextTab} side="next" /> : null}
+          </div>}
         </div>
-        {handoff ? (
-          <div
-            className={`app-tab-swipe__handoff${handoff.isRevealing ? ' is-revealing' : ''}`}
-            aria-hidden="true"
-            onTransitionEnd={(event) => {
-              if (event.target === event.currentTarget && event.propertyName === 'opacity' && handoff.isRevealing) {
-                sourcePageElementRef.current = null;
-                setHandoff(null);
-              }
-            }}
-          >
-            <TabDestination tab={handoff.tab} />
-          </div>
-        ) : null}
       </main>
       <BottomNavigation isQuickCreateOpen={isQuickCreateOpen} onQuickCreate={openQuickCreate} />
       <QuickCreateSheet

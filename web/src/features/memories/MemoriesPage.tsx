@@ -1,8 +1,9 @@
 import { ArrowLeft, Bookmark, Download, Grid2X2, Heart, Images, Pencil, Plus, RefreshCw, Send, Trash2, Trophy } from 'lucide-react';
-import { Component, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { BottomSheet } from '../../components/common/BottomSheet';
+import { usePhotoMediaViewer } from '../../components/common/usePhotoMediaViewer';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -532,9 +533,7 @@ export function MemoriesPage() {
   const memories = useMemories(detailPostId);
   const [requestedMemoryMissing, setRequestedMemoryMissing] = useState(false);
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
-  const [feedViewerPhoto, setFeedViewerPhoto] = useState<MemoryViewerPhoto | null>(null);
-  const [isFeedViewerOpen, setIsFeedViewerOpen] = useState(false);
-  const feedViewerHistoryRef = useRef<{ token: string; url: string; previousState: unknown; requestedBack: boolean } | null>(null);
+  const { photo: feedViewerPhoto, isOpen: isFeedViewerOpen, open: openFeedViewer, close: closeFeedViewer, clear: clearFeedViewer } = usePhotoMediaViewer<MemoryViewerPhoto>();
   const [filter, setFilter] = useState<'all' | 'favorites'>('all');
   const [view, setView] = useState<'feed' | 'gallery'>('feed');
   const [profileSheetUser, setProfileSheetUser] = useState<AppUser | null>(null);
@@ -542,47 +541,6 @@ export function MemoriesPage() {
   const [shareGoal, setShareGoal] = useState<MonthlyGoal | null>(null);
   const [isShareStudioOpen, setIsShareStudioOpen] = useState(false);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
-
-  const openFeedViewer = (photo: MemoryViewerPhoto) => {
-    if (feedViewerHistoryRef.current) return;
-    const token = `memory-photo:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-    const url = window.location.href;
-    const previousState: unknown = window.history.state;
-    feedViewerHistoryRef.current = { token, url, previousState, requestedBack: false };
-    window.history.pushState({ ...window.history.state, memoryPhotoViewer: token }, '', url);
-    setFeedViewerPhoto(photo);
-    setIsFeedViewerOpen(true);
-  };
-
-  const closeFeedViewer = useCallback(() => {
-    setIsFeedViewerOpen(false);
-    const entry = feedViewerHistoryRef.current;
-    if (entry && !entry.requestedBack && window.history.state?.memoryPhotoViewer === entry.token) {
-      entry.requestedBack = true;
-      window.history.back();
-    }
-  }, []);
-
-  useEffect(() => {
-    const handleViewerBack = (event: PopStateEvent) => {
-      const entry = feedViewerHistoryRef.current;
-      if (!entry || window.location.href !== entry.url || window.history.state?.memoryPhotoViewer === entry.token) return;
-      // Consume only the viewer's same-URL entry before BrowserRouter sees it.
-      // The feed, its scroll position and its current data remain mounted.
-      event.stopImmediatePropagation();
-      feedViewerHistoryRef.current = null;
-      setIsFeedViewerOpen(false);
-    };
-    window.addEventListener('popstate', handleViewerBack, true);
-    return () => {
-      window.removeEventListener('popstate', handleViewerBack, true);
-      const entry = feedViewerHistoryRef.current;
-      if (entry && window.history.state?.memoryPhotoViewer === entry.token) {
-        window.history.replaceState(entry.previousState, '', entry.url);
-      }
-      feedViewerHistoryRef.current = null;
-    };
-  }, []);
 
   useEffect(() => {
     if (!feedViewerPhoto || !isFeedViewerOpen || memories.status !== 'ready') return;
@@ -911,7 +869,7 @@ export function MemoriesPage() {
           photo={feedViewerPhoto}
           isOpen={isFeedViewerOpen}
           onClose={closeFeedViewer}
-          onExitComplete={() => setFeedViewerPhoto(null)}
+          onExitComplete={clearFeedViewer}
         />
         <PhotoViewer
           isOpen={!sharePost && !shareGoal && !editingGoal && Boolean(selected || selectedGoal)}

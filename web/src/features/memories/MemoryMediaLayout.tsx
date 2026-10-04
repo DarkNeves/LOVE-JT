@@ -154,7 +154,7 @@ export function MemoryMediaLayout({
               key={item.id}
               mediaKey={`${item.id}:${item.url}:${variant}:${item.x}:${item.y}:${item.zoom}:${layout}:${aspectRatio}:${items.length}:${mediaHeightPercent}:${isSelected ? selectedPreviewSource ?? '' : ''}`}
               className={className}
-              onOpen={interactiveMode === 'memories-feed' && onSelect ? (source) => onSelect(item, index, source ?? getCloudinaryImageUrl(item.url, variant)) : undefined}
+              onOpen={onSelect ? (source) => onSelect(item, index, source ?? getCloudinaryImageUrl(item.url, variant)) : undefined}
               ariaLabel={`Abrir foto ${index + 1} de ${items.length}: ${alt}`}
             >
               {content}
