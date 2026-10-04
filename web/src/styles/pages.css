@@ -332,20 +332,75 @@
 .home-section__body--natural { min-height: 0; }
 .home-section__body--natural .page-status--compact { min-height: 0; padding-block: 12px; }
 
-.memory-preview-grid {
-  display: grid;
+.memory-preview-collage {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  width: min(100%, 440px);
   height: 205px;
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-  gap: 7px;
+  margin-inline: auto;
 }
 
-.memory-preview-grid--1 { height: 185px; grid-template-columns: 1fr; grid-template-rows: 1fr; }
-.memory-preview-grid--2 { height: 165px; grid-template-rows: 1fr; }
-.memory-preview-grid--3 button:first-child { grid-row: span 2; }
-.memory-preview-grid button { overflow: hidden; padding: 0; background: var(--color-primary-soft); border-radius: 14px; cursor: zoom-in; }
-.memory-preview-grid img { width: 100%; height: 100%; object-fit: cover; transition: transform 220ms ease; }
-.memory-preview-grid button:hover img { transform: scale(1.025); }
+.memory-preview-collage > button {
+  position: absolute;
+  z-index: var(--photo-layer);
+  top: var(--photo-y);
+  left: var(--photo-x);
+  width: var(--photo-width);
+  height: var(--photo-height);
+  padding: 3px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--text-strong) 10%, transparent);
+  transform: rotate(calc(var(--photo-rotation) * var(--rotation-scale, 1)));
+  cursor: zoom-in;
+}
+
+.memory-preview-collage > button:nth-child(1) { --photo-x: 2%; --photo-y: 6%; --photo-width: 51%; --photo-height: 52%; --photo-rotation: -3deg; --photo-layer: 1; }
+.memory-preview-collage > button:nth-child(2) { --photo-x: 50%; --photo-y: 3%; --photo-width: 48%; --photo-height: 49%; --photo-rotation: 2deg; --photo-layer: 2; }
+.memory-preview-collage > button:nth-child(3) { --photo-x: 5%; --photo-y: 47%; --photo-width: 49%; --photo-height: 48%; --photo-rotation: 3deg; --photo-layer: 3; }
+.memory-preview-collage > button:nth-child(4) { --photo-x: 47%; --photo-y: 47%; --photo-width: 51%; --photo-height: 51%; --photo-rotation: -2deg; --photo-layer: 4; }
+
+/* Clip only each image: the rotated button itself remains the hit target. */
+.memory-preview-collage__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface-muted);
+  border-radius: 12px;
+}
+
+.memory-preview-collage img { width: 100%; height: 100%; object-fit: contain; }
+.memory-preview-collage > button:focus-visible { z-index: 5; }
+
+.memory-preview-collage--1 { height: 185px; }
+.memory-preview-collage--1 > button:nth-child(1) { --photo-x: 9%; --photo-y: 5%; --photo-width: 82%; --photo-height: 90%; --photo-rotation: -2deg; }
+
+.memory-preview-collage--2 { height: 165px; }
+.memory-preview-collage--2 > button:nth-child(1) { --photo-x: 3%; --photo-y: 5%; --photo-width: 52%; --photo-height: 82%; }
+.memory-preview-collage--2 > button:nth-child(2) { --photo-x: 45%; --photo-y: 13%; --photo-width: 52%; --photo-height: 82%; }
+
+.memory-preview-collage--3 > button:nth-child(1) { --photo-x: 3%; --photo-y: 5%; --photo-width: 54%; --photo-height: 57%; }
+.memory-preview-collage--3 > button:nth-child(2) { --photo-x: 53%; --photo-y: 3%; --photo-width: 44%; --photo-height: 53%; }
+.memory-preview-collage--3 > button:nth-child(3) { --photo-x: 25%; --photo-y: 45%; --photo-width: 53%; --photo-height: 51%; }
+
+/* Use the card's available width, including narrow desktop columns. */
+@container (max-width: 300px) {
+  .memory-preview-collage > button { --rotation-scale: 0.5; padding: 2px; border-radius: 14px; }
+  .memory-preview-collage__image { border-radius: 11px; }
+  .memory-preview-collage--4 > button:nth-child(n) { --photo-width: 48%; --photo-height: 47%; }
+  .memory-preview-collage--4 > button:nth-child(1) { --photo-x: 2%; --photo-y: 5%; }
+  .memory-preview-collage--4 > button:nth-child(2) { --photo-x: 50%; --photo-y: 3%; }
+  .memory-preview-collage--4 > button:nth-child(3) { --photo-x: 3%; --photo-y: 48%; }
+  .memory-preview-collage--4 > button:nth-child(4) { --photo-x: 49%; --photo-y: 49%; }
+  .memory-preview-collage--2 > button:nth-child(1) { --photo-width: 49%; }
+  .memory-preview-collage--2 > button:nth-child(2) { --photo-x: 48%; --photo-width: 49%; }
+  .memory-preview-collage--3 > button:nth-child(1) { --photo-height: 53%; }
+  .memory-preview-collage--3 > button:nth-child(2) { --photo-x: 52%; --photo-width: 45%; --photo-height: 50%; }
+  .memory-preview-collage--3 > button:nth-child(3) { --photo-x: 24%; --photo-y: 49%; --photo-width: 52%; --photo-height: 47%; }
+}
 
 .event-preview-list { display: grid; gap: 7px; }
 .event-preview { display: flex; min-height: 60px; align-items: center; gap: 10px; padding: 9px 10px; background: var(--surface-muted); border: 1px solid var(--border-soft); border-radius: 14px; }

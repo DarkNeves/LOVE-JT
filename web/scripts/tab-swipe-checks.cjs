@@ -39,6 +39,7 @@ class Element {
   };
   listeners = new Map();
   captures = new Set();
+  boundsReads = 0;
   constructor(parentElement = null) { this.parentElement = parentElement; }
   contains(element) { return element === this || Boolean(element?.parentElement && this.contains(element.parentElement)); }
   closest(selector) {
@@ -49,7 +50,7 @@ class Element {
   setPointerCapture(id) { this.captures.add(id); }
   hasPointerCapture(id) { return this.captures.has(id); }
   releasePointerCapture(id) { this.captures.delete(id); }
-  getBoundingClientRect() { return { width: this.clientWidth }; }
+  getBoundingClientRect() { this.boundsReads++; return { width: this.clientWidth }; }
   addEventListener(type, handler, options = {}) {
     const entries = this.listeners.get(type) ?? [];
     entries.push({ handler, capture: options === true || Boolean(options.capture), passive: Boolean(options.passive) });
@@ -80,6 +81,9 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
   let navNode;
   let routeSequence = 0;
   let stateWrites = 0;
+  let clock = 0;
+  let frameRequests = 0;
+  let frameCancellations = 0;
   let id = 0;
   const effects = [];
   const cleanups = new Map();
@@ -100,8 +104,8 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
   const window = new Element();
   Object.assign(window, {
     scrollY: 0, innerWidth: 360, history: { scrollRestoration: 'auto' },
-    requestAnimationFrame: (callback) => { frames.set(++id, callback); return id; },
-    cancelAnimationFrame: (key) => frames.delete(key),
+    requestAnimationFrame: (callback) => { frameRequests++; frames.set(++id, callback); return id; },
+    cancelAnimationFrame: (key) => { frameCancellations++; frames.delete(key); },
     setTimeout: (callback, delay) => { timers.set(++id, { callback, delay }); return id; },
     clearTimeout: (key) => timers.delete(key),
     scrollTo: ({ top }) => { window.scrollY = Math.min(top, Math.max(0, Number.parseFloat(viewport.style.height ?? '720') - 720)); },
@@ -154,7 +158,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
     '../features/create/CreateTogetherPage': { QuickCreateSheet: 'create-sheet' },
     '../features/profile/ProfileFeedPinchZoom': { FEED_PINCH_EVENT: 'love-jt:feed-pinch' }
   };
-  const globals = { document, window, Element, HTMLElement: Element, Node: Element,
+  const globals = { document, window, Element, HTMLElement: Element, Node: Element, performance: { now: () => clock },
     navigator: { userAgent: android ? 'Android' : 'iPhone', maxTouchPoints: 2 }, URLSearchParams,
     ResizeObserver: class {
       constructor(callback) { this.callback = callback; observers.add(this); }
@@ -162,7 +166,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
       disconnect() { observers.delete(this); }
     }
   };
-  const shell = load(source, globals, dependencies);
+  const shell = load(`${source}\nexport { swipeSnapDuration, sampleSwipeVelocity, swipeEdgeOffset };`, globals, dependencies);
   const guard = load(read('src/utils/nativePinchGuard.ts'), globals);
   const removeGuard = guard.installNativePinchGuard();
 
@@ -201,6 +205,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
   const list = (contacts) => Object.assign(contacts, { item: (index) => contacts[index] ?? null });
   const contact = (x, y, identifier = 1, element = target) => ({ clientX: x, clientY: y, identifier, target: element });
   const nativeTouch = (type, x, y, time, extra = {}) => {
+    clock = Math.max(clock, time);
     const touch = contact(x, y);
     const event = { type, target, timeStamp: time, cancelable: true, defaultPrevented: false,
       touches: list(type === 'touchend' || type === 'touchcancel' ? [] : [touch]), changedTouches: list([touch]),
@@ -212,6 +217,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
     return { event, guardPrevented };
   };
   const pointer = (type, x, y, time, pointerType = 'touch') => {
+    clock = Math.max(clock, time);
     const event = { pointerType, target, currentTarget: main, pointerId: 1,
       isPrimary: true, button: 0, clientX: x, clientY: y, timeStamp: time,
       defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
@@ -219,12 +225,16 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
   };
   return {
     touch: nativeTouch, pointer, stage, viewport, slots, navigations, target, window, document, render,
-    frame: () => { for (const [key, callback] of [...frames]) { frames.delete(key); callback(); } render(); },
-    complete: (renderRoute = true) => {
+    frame: () => { clock += 16; for (const [key, callback] of [...frames]) { frames.delete(key); callback(); } render(); },
+    complete: (renderRoute = true, elapsed = Number.parseFloat(stage.style['--tab-swipe-snap-duration']) || 0) => {
+      clock += elapsed;
       stageNode.props.onTransitionEnd({ target: stage, currentTarget: stage, propertyName: 'transform' });
       if (renderRoute) render();
     },
-    timeout: () => { for (const [key, timer] of [...timers]) { timers.delete(key); timer.callback(); } render(); },
+    timeout: () => { for (const [key, timer] of [...timers]) { clock += timer.delay; timers.delete(key); timer.callback(); } render(); },
+    physics: shell,
+    frameRequests: () => frameRequests,
+    frameCancellations: () => frameCancellations,
     pendingFrames: () => frames.size,
     stateWrites: () => stateWrites,
     resizePage: (path, height) => {
@@ -369,10 +379,11 @@ assert.equal(mouse.path(), '/app/agenda'); mouse.unmount();
 for (const direction of [-1, 1]) {
   const slow = fixture({ pathname: direction < 0 ? '/app/memories' : '/app/agenda' });
   slow.touch('touchstart', 200, 100, 0);
-  slow.touch('touchmove', 200 + direction * 4, 100, 50);
+  slow.touch('touchmove', 200 + direction * 3, 100, 50);
   assert.equal(slow.pendingFrames(), 0, 'Tap deadzone is only a few pixels');
   let writes;
-  for (const [index, distance] of [5, 10, 20, 30, 40, 50, 58].entries()) {
+  let boundsReads;
+  for (const [index, distance] of [4, 5, 10, 20, 30, 40, 50, 58].entries()) {
     const movement = slow.touch('touchmove', 200 + direction * distance, 100, 100 * (index + 1));
     assert.equal(movement.guardPrevented, false);
     slow.frame();
@@ -382,12 +393,15 @@ for (const direction of [-1, 1]) {
     for (const page of geometry) assert.equal(page.width, slow.viewport.clientWidth, 'Both pages stay viewport-wide');
     assert.equal(geometry[1].x - geometry[0].x, slow.viewport.clientWidth, 'No overlap, stretch, seam gap or compression');
     assert.equal(slow.stage.classList.contains('is-settling'), false);
-    if (index === 0) writes = slow.stateWrites();
-    else assert.equal(slow.stateWrites(), writes, 'No React state writes per frame');
+    if (index === 0) { writes = slow.stateWrites(); boundsReads = slow.stage.boundsReads + slow.viewport.boundsReads; }
+    else {
+      assert.equal(slow.stateWrites(), writes, 'No React state writes per frame');
+      assert.equal(slow.stage.boundsReads + slow.viewport.boundsReads, boundsReads, 'No DOM geometry reads per touchmove/frame');
+    }
   }
   slow.touch('touchend', 200 + direction * 58, 100, 900); // 16.1%, negligible release velocity
   const duration = Number.parseFloat(slow.stage.style['--tab-swipe-snap-duration']);
-  assert.ok(duration >= 120 && duration <= 220);
+  assert.ok(duration >= 100 && duration <= 190);
   slow.frame(); const before = slow.geometry(); slow.complete();
   assert.equal(slow.path(), direction < 0 ? '/app/agenda' : '/app/memories');
   assert.deepEqual(slow.geometry(), before, 'Logical promotion does not recompose the rail');
@@ -398,6 +412,8 @@ const coalesced = fixture();
 coalesced.touch('touchstart', 200, 100, 0);
 for (const distance of [5, 10, 20, 30]) coalesced.touch('touchmove', 200 - distance, 100, distance * 4);
 assert.equal(coalesced.pendingFrames(), 1, 'Keep one pending frame without cancelling/postponing it on each sample');
+assert.equal(coalesced.frameRequests(), 1);
+assert.equal(coalesced.frameCancellations(), 0, 'Incoming drag samples never cancel an existing RAF');
 coalesced.frame();
 assert.equal(coalesced.geometry()[0].x, -30, 'Frame consumes latest sample');
 coalesced.touch('touchcancel', 170, 100, 150); coalesced.frame(); coalesced.complete(); coalesced.unmount();
@@ -418,14 +434,104 @@ const nearDuration = snap(306, 2500, 3500); // only 15% remains
 const fastDuration = snap(24, 35, 40); // short decided flick, below distance threshold
 assert.ok(nearDuration < farDuration, 'Short remaining travel gives a shorter snap');
 assert.ok(fastDuration < farDuration, 'Release speed shortens snap');
-for (const duration of [farDuration, nearDuration, fastDuration]) assert.ok(duration >= 120 && duration <= 220);
+for (const duration of [farDuration, nearDuration, fastDuration]) assert.ok(duration >= 100 && duration <= 190);
+
+// Exercise recent release intention through the actual touch lane, including
+// acceleration after a slow start, braking, pauses, and the final release sample.
+for (const { samples, commit, label } of [
+  { samples: [[8, 400], [24, 416], [24, 420]], commit: true, label: 'late acceleration' },
+  { samples: [[24, 16], [26, 116], [26, 120]], commit: false, label: 'braking after fast start' },
+  { samples: [[24, 16], [24, 90]], commit: false, label: 'stationary pause before release' },
+  { samples: [[10, 16], [24, 24]], commit: true, label: 'final release position contributes to velocity' }
+]) {
+  const recent = fixture();
+  recent.touch('touchstart', 200, 100, 0);
+  for (const [index, [distance, time]] of samples.entries()) {
+    recent.touch(index === samples.length - 1 ? 'touchend' : 'touchmove', 200 - distance, 100, time);
+    recent.frame();
+  }
+  recent.complete();
+  assert.equal(recent.path(), commit ? '/app/agenda' : '/app/memories', label);
+  recent.unmount();
+}
+
+const physicsFixture = fixture({ android: false });
+const { swipeSnapDuration, swipeEdgeOffset, sampleSwipeVelocity } = physicsFixture.physics;
+for (const direction of [-1, 1]) {
+  let previousDuration = 0;
+  for (const distance of [1, 12, 54, 180, 360]) {
+    const calm = swipeSnapDuration(0, direction * distance, 360, 0);
+    const fast = swipeSnapDuration(0, direction * distance, 360, direction * 2);
+    assert.ok(calm >= previousDuration && calm >= 100 && calm <= 190);
+    assert.ok(fast >= 100 && fast <= calm, 'Aligned release speed shortens remaining travel');
+    assert.equal(swipeSnapDuration(0, direction * distance, 360, -direction * 2), calm,
+      'Velocity away from the target cannot accelerate a cancellation');
+    previousDuration = calm;
+  }
+  assert.equal(swipeSnapDuration(0, direction * 360, 360, 0), 190);
+  assert.equal(swipeSnapDuration(0, direction * 360, 360, direction * 2), 120);
+  assert.equal(swipeSnapDuration(0, direction * 12, 360, direction * 2), 100);
+}
+assert.equal(swipeSnapDuration(30, 30, 360, 2), 0, 'No animation for an already reached endpoint');
+
+const sampled = { velocityX: 0, lastX: 0, lastTime: 0, samples: [{ x: 0, time: 0 }] };
+for (let time = 1; time <= 100; time++) sampleSwipeVelocity(sampled, { x: -time * 0.5, time });
+assert.ok(sampled.samples.length <= 8, 'Velocity history remains bounded');
+assert.equal(sampled.velocityX, -0.5, 'Uniform motion remains independent of event frequency');
+sampleSwipeVelocity(sampled, { x: -50, time: 100 });
+assert.equal(sampled.velocityX, -0.5, 'Repeated timestamps never generate a velocity spike');
+sampleSwipeVelocity(sampled, { x: -50, time: 160 });
+assert.equal(sampled.velocityX, 0, 'A pause expires old velocity');
+physicsFixture.unmount();
+
+// Progressive edge damping is responsive initially and smoothly bounded.
+for (const [pathname, direction] of [['/app/home', 1], ['/app/profile', -1]]) {
+  const edge = fixture({ pathname });
+  edge.touch('touchstart', 200, 100, 0);
+  let previous = 0;
+  let previousIncrement = Infinity;
+  for (let distance = 20; distance <= 360; distance += 20) {
+    edge.touch('touchmove', 200 + direction * distance, 100, distance * 4); edge.frame();
+    const offset = edge.geometry()[0].x;
+    assert.equal(offset, swipeEdgeOffset(direction * distance));
+    const absolute = Math.abs(offset);
+    assert.ok(absolute > previous && absolute < 64);
+    assert.ok(absolute - previous < previousIncrement, 'Resistance increases continuously without a hard clamp');
+    previousIncrement = absolute - previous;
+    previous = absolute;
+  }
+  assert.equal(edge.slots.size, 1);
+  edge.touch('touchend', 200 + direction * 360, 100, 1500);
+  edge.frame(); edge.complete();
+  assert.equal(edge.geometry()[0].x, 0);
+  assert.equal(edge.navigations.length, 0);
+  edge.unmount();
+}
+
+const completion = fixture();
+completion.touch('touchstart', 200, 100, 0);
+completion.touch('touchmove', 140, 100, 500); completion.frame();
+completion.touch('touchend', 140, 100, 800); completion.frame();
+const completionGeometry = completion.geometry();
+const completionDuration = Number.parseFloat(completion.stage.style['--tab-swipe-snap-duration']);
+completion.complete(true, 0); // stale transitionend after the snap RAF
+completion.complete(true, completionDuration - 1);
+assert.equal(completion.navigations.length, 0, 'Early transitionend cannot clear or promote a running snap');
+assert.equal(completion.stage.classList.contains('is-settling'), true);
+completion.complete(true, 1);
+assert.equal(completion.navigations.length, 1);
+assert.equal(completion.stage.classList.contains('is-settling'), false);
+assert.deepEqual(completion.geometry(), completionGeometry, 'Completion clears transition without changing rendered endpoints');
+completion.unmount();
 
 const below = fixture();
 below.touch('touchstart', 200, 100, 0);
-below.touch('touchmove', 150, 100, 500); below.frame();
+below.touch('touchmove', 143, 100, 500); below.frame(); // 57px, just below the 57.6px threshold
 const neighborBeforeCancel = below.slots.get('/app/agenda');
-below.touch('touchend', 150, 100, 800);
-assert.equal(below.geometry()[0].x, -50, 'Cancel never resets to zero before snap-back');
+below.touch('touchend', 143, 100, 800);
+assert.equal(below.geometry()[0].x, -57, 'Cancel never resets to zero before snap-back');
+const cancelDuration = Number.parseFloat(below.stage.style['--tab-swipe-snap-duration']);
+assert.ok(cancelDuration >= 100 && cancelDuration <= 115, 'Near-threshold cancellation returns with a short proportional snap');
 assert.equal(below.stage.classList.contains('is-settling'), true);
 below.frame(); below.complete();
 assert.equal(below.path(), '/app/memories');
@@ -467,6 +573,28 @@ assert.deepEqual(reverseAtRelease.geometry(), reversedGeometry);
 reverseAtRelease.unmount();
 
 const css = read('src/styles/components.css');
+const snapCurve = css.match(/\.app-tab-swipe__stage\.is-settling\s*\{[^}]*cubic-bezier\(([^)]+)\)/)[1].split(',').map(Number);
+assert.deepEqual(snapCurve, [0.22, 1, 0.36, 1]);
+const cubic = (t, a, b) => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t ** 2 * b + t ** 3;
+// Invert the actual CSS curve and sample both commit and cancellation paths.
+// Every sampled position stays between endpoints, with no reversal or bounce.
+for (const [from, to] of [[-54, 0], [-58, -360], [-306, -360], [54, 0], [58, 360]]) {
+  let previousProgress = 0;
+  for (let frame = 0; frame <= 100; frame++) {
+    let low = 0; let high = 1;
+    const timeFraction = frame / 100;
+    for (let step = 0; step < 30; step++) {
+      const mid = (low + high) / 2;
+      if (cubic(mid, snapCurve[0], snapCurve[2]) < timeFraction) low = mid;
+      else high = mid;
+    }
+    const progress = cubic((low + high) / 2, snapCurve[1], snapCurve[3]);
+    const position = from + (to - from) * progress;
+    assert.ok(progress >= previousProgress && progress >= 0 && progress <= 1);
+    assert.ok(position >= Math.min(from, to) - 1e-6 && position <= Math.max(from, to) + 1e-6);
+    previousProgress = progress;
+  }
+}
 assert.match(css, /\.app-shell__content\s*\{[^}]*touch-action:\s*pan-y/);
 assert.match(css, /\.app-tab-swipe__stage\s*\{[^}]*display:\s*flex/);
 assert.match(css, /\.app-tab-swipe__page\s*\{[^}]*flex:\s*0 0 100%/);
@@ -476,4 +604,4 @@ assert.match(css, /\.app-tab-swipe__stage\.is-settling\s*\{[^}]*var\(--tab-swipe
 assert.ok(!/\.app-tab-swipe[^{}]*\{[^}]*(scale|opacity:|position:\s*absolute|visibility:)/.test(css), 'No deformation, overlays, opacity or visibility switches in the rail');
 assert.ok(!/\.app-tab-swipe[^{}]*\{[^}]*display:\s*none/.test(css));
 assert.match(read('src/components/navigation/BottomNavigation.tsx'), /<NavLink/);
-console.log('PASS: 5–15px continuous drag, full-width flex geometry, 16%/short flick commit, proportional snap, exact cancel, physical promotion, scroll/state preservation, single RAF/no state per frame; previous axis/pinch/cancellation/edge/mouse checks');
+console.log('PASS: 4px capture, 1:1 continuous drag, 48ms recent/final velocity, 100–190ms proportional snaps, braking/pauses, progressive edges, no curve overshoot, guarded transitionend, physical promotion/scroll/state preservation, single RAF/no per-frame state or geometry reads; previous axis/pinch/cancellation/mouse checks');

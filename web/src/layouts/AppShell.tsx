@@ -28,6 +28,7 @@ interface SwipeGesture {
   lastX: number;
   lastTime: number;
   velocityX: number;
+  samples: { x: number; time: number }[];
   axis: 'x' | 'y' | null;
 }
 
@@ -58,14 +59,43 @@ const ELASTIC_PULL_INTENT_THRESHOLD = 4;
 const ELASTIC_PULL_MAX_OFFSET = 96;
 const ELASTIC_PULL_SETTLE_MS = 320;
 const ROOT_SCROLL_TOP_TOLERANCE = 1;
-const SWIPE_INTENT_THRESHOLD = 5;
+const SWIPE_INTENT_THRESHOLD = 4;
 const SWIPE_AXIS_RATIO = 1.08;
+const SWIPE_VELOCITY_WINDOW_MS = 48;
+
+function sampleSwipeVelocity(gesture: SwipeGesture, contact: SwipeContact) {
+  const samples = gesture.samples;
+  const last = samples[samples.length - 1];
+  if (contact.time < last.time) return;
+  if (contact.time === last.time) last.x = contact.x;
+  else samples.push({ x: contact.x, time: contact.time });
+  const cutoff = contact.time - SWIPE_VELOCITY_WINDOW_MS;
+  // Keep one anchor before the window to interpolate its exact boundary.
+  while (samples.length > 2 && samples[1].time <= cutoff) samples.shift();
+  if (samples.length > 8) samples.shift();
+  const first = samples[0];
+  const second = samples[1];
+  const startTime = Math.max(cutoff, first.time);
+  const startX = first.time < startTime && second
+    ? first.x + (second.x - first.x) * (startTime - first.time) / (second.time - first.time)
+    : first.x;
+  const elapsed = contact.time - startTime;
+  gesture.velocityX = elapsed > 0 ? (contact.x - startX) / elapsed : 0;
+  gesture.lastX = contact.x;
+  gesture.lastTime = contact.time;
+}
+
+function swipeEdgeOffset(delta: number) {
+  // Only outer edges damp: initially responsive, progressively softer, bounded.
+  return Math.sign(delta) * 64 * (1 - Math.exp(-Math.abs(delta) * 0.35 / 64));
+}
 
 function swipeSnapDuration(from: number, to: number, width: number, velocity: number) {
   const remaining = Math.abs(to - from);
   if (remaining < 0.5) return 0;
   const distanceRatio = Math.min(1, remaining / Math.max(1, width));
-  return Math.round(Math.max(120, Math.min(220, 120 + distanceRatio * 100 - Math.min(60, Math.abs(velocity) * 80))));
+  const towardTarget = Math.max(0, velocity * Math.sign(to - from));
+  return Math.round(Math.max(100, Math.min(190, 100 + distanceRatio * 90 - Math.min(70, towardTarget * 65))));
 }
 
 interface SwipeContact {
@@ -200,6 +230,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const trackBaseRef = useRef(0);
   const viewportWidthRef = useRef(0);
   const settleTimerRef = useRef(0);
+  const settleTimingRef = useRef<{ startedAt: number; duration: number } | null>(null);
   const [isQuickCreateClosing, setIsQuickCreateClosing] = useState(false);
   const tabIndex = MAIN_TABS.findIndex((tab) => tab.path === location.pathname);
   const previousTab = tabIndex > 0 ? MAIN_TABS[tabIndex - 1] : null;
@@ -226,6 +257,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
     animationFrameRef.current = 0;
     window.clearTimeout(settleTimerRef.current);
+    settleTimingRef.current = null;
     settlingRef.current = false;
     promotingRef.current = false;
     stageOffsetRef.current = 0;
@@ -396,8 +428,10 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     const stage = stageRef.current;
     if (!stage) return;
     stageOffsetRef.current = offset;
-    stage.classList.remove('is-settling');
-    stage.classList.add('is-dragging');
+    if (!stage.classList.contains('is-dragging')) {
+      stage.classList.remove('is-settling');
+      stage.classList.add('is-dragging');
+    }
     // Coalesce samples into the existing frame instead of postponing it for
     // every move. Only the rail translates; page geometry never participates.
     if (animationFrameRef.current) return;
@@ -413,6 +447,8 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     // promote a new destination before the requested snap has been applied.
     if (animationFrameRef.current) return;
     if (promotingRef.current) return;
+    const timing = settleTimingRef.current;
+    if (!timing || performance.now() - timing.startedAt < timing.duration) return;
     window.clearTimeout(settleTimerRef.current);
     const destination = pendingDestinationRef.current;
     if (destination) {
@@ -422,6 +458,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
       navigate(destination.path);
     } else {
       settlingRef.current = false;
+      settleTimingRef.current = null;
       previewPathRef.current = null;
       stageRef.current?.classList.remove('is-dragging', 'is-settling');
       stageRef.current?.style.removeProperty('--tab-swipe-snap-duration');
@@ -717,7 +754,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
       source, pointerId: contact.id,
       startX: contact.x, startY: contact.y,
       lastX: contact.x, lastTime: contact.time,
-      velocityX: 0, axis: null
+      velocityX: 0, samples: [{ x: contact.x, time: contact.time }], axis: null
     };
   };
 
@@ -725,6 +762,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== contact.id) return;
     if (pinchTileRef.current || swipeBlocked()) { cancelSwipe(); return; }
+    sampleSwipeVelocity(gesture, contact);
     const deltaX = contact.x - gesture.startX;
     const deltaY = contact.y - gesture.startY;
     if (!gesture.axis && Math.hypot(deltaX, deltaY) >= SWIPE_INTENT_THRESHOLD) {
@@ -738,21 +776,17 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     }
     if (gesture.axis !== 'x') return;
     preventDefault();
-    const elapsed = Math.max(1, contact.time - gesture.lastTime);
-    const instantVelocity = (contact.x - gesture.lastX) / elapsed;
-    gesture.velocityX = gesture.velocityX * 0.35 + instantVelocity * 0.65;
-    gesture.lastX = contact.x;
-    gesture.lastTime = contact.time;
     const destination = deltaX < 0 ? nextTab : previousTab;
     if (destination) prepareNeighbor(destination);
     const width = viewportWidthRef.current || window.innerWidth;
-    setStageOffset(destination ? Math.max(-width, Math.min(width, deltaX)) : deltaX * 0.18);
+    setStageOffset(destination ? Math.max(-width, Math.min(width, deltaX)) : swipeEdgeOffset(deltaX));
   };
 
   const settleSwipe = (offset: number, destination: MainTab | null, releaseVelocity = 0) => {
     pendingDestinationRef.current = destination;
     settlingRef.current = true;
     promotingRef.current = false;
+    settleTimingRef.current = null;
     window.clearTimeout(settleTimerRef.current);
     if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
     animationFrameRef.current = 0;
@@ -769,6 +803,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     stage.classList.remove('is-dragging');
     stage.classList.add('is-settling');
     const applySnap = () => {
+      settleTimingRef.current = { startedAt: performance.now(), duration };
       stageOffsetRef.current = offset;
       stage.style.transform = `translate3d(${trackBaseRef.current + offset}px, 0, 0)`;
       animationFrameRef.current = 0;
@@ -782,21 +817,22 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const endSwipe = (contact: SwipeContact, cancelled = false) => {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== contact.id) return;
+    sampleSwipeVelocity(gesture, contact);
     gestureRef.current = null;
     if (gesture.source === 'pointer' && contentRef.current?.hasPointerCapture(contact.id)) {
       contentRef.current.releasePointerCapture(contact.id);
     }
     if (gesture.axis !== 'x') return;
-    if (cancelled) { settleSwipe(0, null); return; }
+    if (cancelled) { settleSwipe(0, null, gesture.velocityX); return; }
     const deltaX = contact.x - gesture.startX;
     const destination = deltaX < 0 ? nextTab : previousTab;
     const width = viewportWidthRef.current || window.innerWidth;
     const distanceThreshold = Math.min(112, Math.max(40, width * 0.16));
-    const releaseVelocity = gesture.velocityX * Math.exp(-Math.max(0, contact.time - gesture.lastTime) / 80);
+    const releaseVelocity = gesture.velocityX;
     const shouldNavigate = Boolean(destination)
       && (Math.abs(deltaX) >= distanceThreshold || (Math.abs(deltaX) >= 18
         && Math.sign(releaseVelocity) === Math.sign(deltaX) && Math.abs(releaseVelocity) >= 0.32));
-    stageOffsetRef.current = destination ? Math.max(-width, Math.min(width, deltaX)) : deltaX * 0.18;
+    stageOffsetRef.current = destination ? Math.max(-width, Math.min(width, deltaX)) : swipeEdgeOffset(deltaX);
     if (!shouldNavigate || !destination) { settleSwipe(0, null, releaseVelocity); return; }
     prepareNeighbor(destination);
     settleSwipe(deltaX < 0 ? -width : width, destination, releaseVelocity);

@@ -186,7 +186,7 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
         {data.postsStatus === 'loading' ? (
           <ContentSkeleton variant="home-memories" label="Carregando memórias…" />
         ) : data.posts.length > 0 ? (
-          <div className={`memory-preview-grid memory-preview-grid--${Math.min(data.posts.length, 4)}`}>
+          <div className={`memory-preview-collage memory-preview-collage--${Math.min(data.posts.length, 4)}`}>
             {data.posts.map((post, index) => {
               const mediaItems = postMediaItems(post);
               const primaryIndex = Math.max(0, mediaItems.findIndex((item) => item.id === `${post.id}:primary`));
@@ -206,15 +206,17 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
                     navigate('/app/memories', { state: { photoId: post.id } });
                   }}
                 >
-                  <img
-                    src={source}
-                    alt=""
-                    loading={iosWebKit || memoriesAreFirst ? 'eager' : 'lazy'}
-                    fetchPriority={iosWebKit ? (index === 0 ? 'high' : 'auto') : memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
-                    decoding="async"
-                    onLoad={(event) => void decodeImageElement(event.currentTarget, source)}
-                    style={memoryFramingStyle(post)}
-                  />
+                  <span className="memory-preview-collage__image">
+                    <img
+                      src={source}
+                      alt=""
+                      loading={iosWebKit || memoriesAreFirst ? 'eager' : 'lazy'}
+                      fetchPriority={iosWebKit ? (index === 0 ? 'high' : 'auto') : memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
+                      decoding="async"
+                      onLoad={(event) => void decodeImageElement(event.currentTarget, source)}
+                      style={memoryFramingStyle(post)}
+                    />
+                  </span>
                 </button>
               );
             })}
