@@ -58,9 +58,15 @@ const ELASTIC_PULL_INTENT_THRESHOLD = 4;
 const ELASTIC_PULL_MAX_OFFSET = 96;
 const ELASTIC_PULL_SETTLE_MS = 320;
 const ROOT_SCROLL_TOP_TOLERANCE = 1;
-const SWIPE_INTENT_THRESHOLD = 8;
-const SWIPE_AXIS_RATIO = 1.15;
-const SWIPE_SETTLE_MS = 220;
+const SWIPE_INTENT_THRESHOLD = 5;
+const SWIPE_AXIS_RATIO = 1.08;
+
+function swipeSnapDuration(from: number, to: number, width: number, velocity: number) {
+  const remaining = Math.abs(to - from);
+  if (remaining < 0.5) return 0;
+  const distanceRatio = Math.min(1, remaining / Math.max(1, width));
+  return Math.round(Math.max(120, Math.min(220, 120 + distanceRatio * 100 - Math.min(60, Math.abs(velocity) * 80))));
+}
 
 interface SwipeContact {
   id: number;
@@ -164,6 +170,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const routeLocationContext = useContext(UNSAFE_LocationContext);
   const quickCreateBackgroundRef = useRef(routeLocationContext);
   const contentRef = useRef<HTMLElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const currentPageRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<SwipeGesture | null>(null);
@@ -190,6 +197,8 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const settlingRef = useRef(false);
   const promotingRef = useRef(false);
   const stageOffsetRef = useRef(0);
+  const trackBaseRef = useRef(0);
+  const viewportWidthRef = useRef(0);
   const settleTimerRef = useRef(0);
   const [isQuickCreateClosing, setIsQuickCreateClosing] = useState(false);
   const tabIndex = MAIN_TABS.findIndex((tab) => tab.path === location.pathname);
@@ -201,6 +210,10 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   // A bounded pair: the active page and the last adjacent page, reused on return.
   const renderedSlots = tabIndex < 0 ? [] : tabSlots.some((slot) => slot.path === location.pathname)
     ? tabSlots : [{ path: location.pathname, location }, ...tabSlots.filter((slot) => slot.path === activePathRef.current).slice(0, 1)];
+  // DOM order is physical tab order, independent of which page is active.
+  const orderedSlots = [...renderedSlots].sort((first, second) =>
+    MAIN_TABS.findIndex((tab) => tab.path === first.path) - MAIN_TABS.findIndex((tab) => tab.path === second.path));
+  const slotOrderKey = orderedSlots.map((slot) => slot.path).join('|');
 
   const swipeBlocked = () => isQuickCreateOpen || isQuickCreateClosing || Boolean(
     document.querySelector('[role="dialog"], [aria-modal="true"], .profile-feed-route-layer, .settings-subpage-route-layer')
@@ -221,7 +234,8 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     const stage = stageRef.current;
     if (stage) {
       stage.classList.remove('is-dragging', 'is-settling');
-      stage.style.transform = 'translate3d(0, 0, 0)';
+      stage.style.removeProperty('--tab-swipe-snap-duration');
+      stage.style.transform = `translate3d(${trackBaseRef.current}px, 0, 0)`;
     }
   }, []);
 
@@ -378,23 +392,18 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     );
   }, [clearElasticPullStyles]);
 
-  const setStageOffset = useCallback((offset: number, shouldSettle = false, onApplied?: () => void) => {
+  const setStageOffset = useCallback((offset: number) => {
     const stage = stageRef.current;
     if (!stage) return;
-    if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
-    if (shouldSettle) {
-      // Establish the final drag sample once at release, so adding transition
-      // and its endpoint cannot collapse into a single unanimated style update.
-      stage.style.transform = `translate3d(${stageOffsetRef.current}px, 0, 0)`;
-      stage.getBoundingClientRect();
-    }
     stageOffsetRef.current = offset;
-    stage.classList.toggle('is-settling', shouldSettle);
-    stage.classList.toggle('is-dragging', !shouldSettle);
+    stage.classList.remove('is-settling');
+    stage.classList.add('is-dragging');
+    // Coalesce samples into the existing frame instead of postponing it for
+    // every move. Only the rail translates; page geometry never participates.
+    if (animationFrameRef.current) return;
     animationFrameRef.current = window.requestAnimationFrame(() => {
-      if (stageRef.current) stageRef.current.style.transform = `translate3d(${offset}px, 0, 0)`;
+      if (stageRef.current) stageRef.current.style.transform = `translate3d(${trackBaseRef.current + stageOffsetRef.current}px, 0, 0)`;
       animationFrameRef.current = 0;
-      onApplied?.();
     });
   }, []);
 
@@ -415,6 +424,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
       settlingRef.current = false;
       previewPathRef.current = null;
       stageRef.current?.classList.remove('is-dragging', 'is-settling');
+      stageRef.current?.style.removeProperty('--tab-swipe-snap-duration');
     }
   }, [navigate]);
 
@@ -424,6 +434,9 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     const previousPath = activePathRef.current;
     const previousLocation = lastLocationRef.current;
     activePathRef.current = location.pathname;
+    const width = stageRef.current?.getBoundingClientRect().width ?? window.innerWidth;
+    viewportWidthRef.current = width;
+    trackBaseRef.current = -Math.max(0, orderedSlots.findIndex((slot) => slot.path === location.pathname)) * width;
     if (tabIndex >= 0) {
       const previousIndex = MAIN_TABS.findIndex((tab) => tab.path === previousPath);
       setTabSlots((current) => {
@@ -431,17 +444,58 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
         const retained = current.find((slot) => slot.path === previousPath && Math.abs(previousIndex - tabIndex) === 1);
         return [active, ...(retained ? [{ ...retained, location: previousLocation }] : [])];
       });
-      if (previousPath !== location.pathname) window.scrollTo({ top: scrollPositionsRef.current.get(location.pathname) ?? 0, behavior: 'instant' });
+      if (previousPath !== location.pathname) {
+        // Restore against the destination's natural height, not the old page's
+        // scroll limit. Width and page DOM remain identical during promotion.
+        if (viewportRef.current && currentPageRef.current) viewportRef.current.style.height = `${currentPageRef.current.offsetHeight}px`;
+        window.scrollTo({ top: scrollPositionsRef.current.get(location.pathname) ?? 0, behavior: 'instant' });
+      }
     } else {
       setTabSlots([]);
     }
-    // React has already changed the same slot's class from neighbor to current.
-    // Reset its parent translation synchronously, with CSS transition removed.
+    // The same ordered pair stays in place: base translation now equals the
+    // completed snap, so clearing the relative drag has zero visual displacement.
     cancelSwipe();
     lastLocationRef.current = location;
   }, [location.pathname, cancelSwipe, resetElasticPull]);
 
   useLayoutEffect(() => { lastLocationRef.current = location; }, [location]);
+
+  useLayoutEffect(() => {
+    const page = currentPageRef.current;
+    const viewport = viewportRef.current;
+    const track = stageRef.current;
+    if (!page || !viewport || !track) return;
+    const synchronizeGeometry = () => {
+      const width = viewport.getBoundingClientRect().width;
+      viewportWidthRef.current = width;
+      const nextBase = -Math.max(0, orderedSlots.findIndex((slot) => slot.path === location.pathname)) * width;
+      const baseChanged = nextBase !== trackBaseRef.current;
+      trackBaseRef.current = nextBase;
+      // The inactive page has its own natural height. It cannot lengthen the
+      // current document or clamp its scroll: the viewport follows the active page.
+      viewport.style.height = `${page.offsetHeight}px`;
+      if (baseChanged || !settlingRef.current) {
+        // A direction reversal can insert the opposite neighbor at release.
+        // Rebase the ordered pair without animating that structural offset.
+        const wasSettling = track.classList.contains('is-settling');
+        if (baseChanged) track.classList.remove('is-settling');
+        track.style.transform = `translate3d(${trackBaseRef.current + stageOffsetRef.current}px, 0, 0)`;
+        if (baseChanged && wasSettling) {
+          track.getBoundingClientRect();
+          track.classList.add('is-settling');
+        }
+      }
+      for (const slot of orderedSlots) {
+        const canvas = slotCanvasesRef.current.get(slot.path);
+        if (canvas) canvas.style.transform = `translate3d(0, ${slot.path === location.pathname ? 0 : window.scrollY - (scrollPositionsRef.current.get(slot.path) ?? 0)}px, 0)`;
+      }
+    };
+    synchronizeGeometry();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(synchronizeGeometry) : null;
+    observer?.observe(page);
+    return () => observer?.disconnect();
+  }, [location.pathname, slotOrderKey]);
 
   useEffect(() => {
     let surfaceWidth = contentRef.current?.clientWidth ?? window.innerWidth;
@@ -656,6 +710,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const startSwipe = (contact: SwipeContact, source: SwipeGesture['source'], target: EventTarget | null) => {
     if (pinchTileRef.current || swipeBlocked() || tabIndex < 0 || settlingRef.current
       || gestureRef.current || shouldIgnoreSwipe(target, contentRef.current)) return;
+    viewportWidthRef.current = viewportRef.current?.getBoundingClientRect().width ?? window.innerWidth;
     stageRef.current?.classList.remove('is-settling');
     scrollPositionsRef.current.set(location.pathname, window.scrollY);
     gestureRef.current = {
@@ -690,31 +745,38 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     gesture.lastTime = contact.time;
     const destination = deltaX < 0 ? nextTab : previousTab;
     if (destination) prepareNeighbor(destination);
-    const width = stageRef.current?.clientWidth ?? window.innerWidth;
+    const width = viewportWidthRef.current || window.innerWidth;
     setStageOffset(destination ? Math.max(-width, Math.min(width, deltaX)) : deltaX * 0.18);
   };
 
-  const settleSwipe = (offset: number, destination: MainTab | null) => {
+  const settleSwipe = (offset: number, destination: MainTab | null, releaseVelocity = 0) => {
     pendingDestinationRef.current = destination;
     settlingRef.current = true;
     promotingRef.current = false;
     window.clearTimeout(settleTimerRef.current);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
+    if (animationFrameRef.current) window.cancelAnimationFrame(animationFrameRef.current);
+    animationFrameRef.current = 0;
+    const stage = stageRef.current;
+    if (!stage) return;
+    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0
+      : swipeSnapDuration(stageOffsetRef.current, offset, viewportWidthRef.current, releaseVelocity);
+    // Flush the exact release sample with transition disabled. No reset to zero,
+    // no page-role change and no disappearance before snap-back completes.
+    stage.classList.remove('is-settling');
+    stage.style.transform = `translate3d(${trackBaseRef.current + stageOffsetRef.current}px, 0, 0)`;
+    stage.getBoundingClientRect();
+    stage.style.setProperty('--tab-swipe-snap-duration', `${duration}ms`);
+    stage.classList.remove('is-dragging');
+    stage.classList.add('is-settling');
+    const applySnap = () => {
+      stageOffsetRef.current = offset;
+      stage.style.transform = `translate3d(${trackBaseRef.current + offset}px, 0, 0)`;
       animationFrameRef.current = 0;
-      const stage = stageRef.current;
-      if (stage) {
-        stage.classList.remove('is-dragging');
-        stage.classList.add('is-settling');
-        stage.style.transform = `translate3d(${offset}px, 0, 0)`;
-      }
-      finishSettling();
-    } else {
-      setStageOffset(offset, true, () => {
-        // Start the fallback with the snap's paint, including after a hidden tab.
-        settleTimerRef.current = window.setTimeout(finishSettling, SWIPE_SETTLE_MS + 80);
-      });
-    }
+      if (duration === 0) finishSettling();
+      else settleTimerRef.current = window.setTimeout(finishSettling, duration + 80);
+    };
+    if (duration === 0) applySnap();
+    else animationFrameRef.current = window.requestAnimationFrame(applySnap);
   };
 
   const endSwipe = (contact: SwipeContact, cancelled = false) => {
@@ -728,15 +790,16 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     if (cancelled) { settleSwipe(0, null); return; }
     const deltaX = contact.x - gesture.startX;
     const destination = deltaX < 0 ? nextTab : previousTab;
-    const width = stageRef.current?.clientWidth ?? contentRef.current?.clientWidth ?? window.innerWidth;
-    const distanceThreshold = Math.min(180, Math.max(56, width * 0.27));
+    const width = viewportWidthRef.current || window.innerWidth;
+    const distanceThreshold = Math.min(112, Math.max(40, width * 0.16));
     const releaseVelocity = gesture.velocityX * Math.exp(-Math.max(0, contact.time - gesture.lastTime) / 80);
     const shouldNavigate = Boolean(destination)
-      && (Math.abs(deltaX) >= distanceThreshold || (Math.abs(deltaX) >= 32
-        && Math.sign(releaseVelocity) === Math.sign(deltaX) && Math.abs(releaseVelocity) >= 0.55));
-    if (!shouldNavigate || !destination) { settleSwipe(0, null); return; }
+      && (Math.abs(deltaX) >= distanceThreshold || (Math.abs(deltaX) >= 18
+        && Math.sign(releaseVelocity) === Math.sign(deltaX) && Math.abs(releaseVelocity) >= 0.32));
+    stageOffsetRef.current = destination ? Math.max(-width, Math.min(width, deltaX)) : deltaX * 0.18;
+    if (!shouldNavigate || !destination) { settleSwipe(0, null, releaseVelocity); return; }
     prepareNeighbor(destination);
-    settleSwipe(deltaX < 0 ? -width : width, destination);
+    settleSwipe(deltaX < 0 ? -width : width, destination, releaseVelocity);
   };
 
   const pointerContact = (event: ReactPointerEvent<HTMLElement>): SwipeContact => ({
@@ -824,64 +887,66 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
           if (gestureRef.current?.source === 'pointer' && gestureRef.current.pointerId === event.pointerId) finishGesture(event, true);
         }}
       >
-        <div
-          ref={stageRef}
-          className="app-tab-swipe__stage"
-          onTransitionEnd={(event) => {
-            if (event.target !== event.currentTarget || event.propertyName !== 'transform') return;
-            finishSettling();
-          }}
-        >
-          {tabIndex >= 0 ? renderedSlots.map((slot) => {
-            const active = slot.path === location.pathname;
-            const slotIndex = MAIN_TABS.findIndex((tab) => tab.path === slot.path);
-            const slotLocationContext = active ? pageLocationContext : {
-              ...routeLocationContext!, location: slot.location,
-            };
-            return (
-              <div
-                key={slot.path}
-                ref={(element) => {
-                  if (active) currentPageRef.current = element;
-                }}
-                className={active ? 'app-tab-swipe__current' : `app-tab-swipe__neighbor app-tab-swipe__neighbor--${slotIndex < tabIndex ? 'previous' : 'next'}`}
-                aria-hidden={active ? undefined : true}
-                inert={active ? undefined : true}
-                onTransitionEnd={(event) => {
-                  if (active && event.target === event.currentTarget && event.propertyName === 'transform') clearElasticPullStyles();
-                }}
-              >
-                <div
-                  ref={(element) => {
-                    if (element) slotCanvasesRef.current.set(slot.path, element);
-                    else slotCanvasesRef.current.delete(slot.path);
-                  }}
-                  className="app-tab-swipe__page-content"
-                  style={{ transform: active ? undefined : `translate3d(0, ${(scrollPositionsRef.current.get(location.pathname) ?? window.scrollY) - (scrollPositionsRef.current.get(slot.path) ?? 0)}px, 0)` }}
-                >
-                  <UNSAFE_LocationContext.Provider value={slotLocationContext}>
-                    <MainTabPage path={slot.path} homeReady={active && bootReady} />
-                  </UNSAFE_LocationContext.Provider>
-                </div>
-              </div>
-            );
-          }) : <div
-            ref={currentPageRef}
-            className="app-tab-swipe__current"
+        <div ref={viewportRef} className="app-tab-swipe__viewport">
+          <div
+            ref={stageRef}
+            className="app-tab-swipe__stage"
             onTransitionEnd={(event) => {
-              if (
-                event.target === event.currentTarget
-                && event.propertyName === 'transform'
-                && event.currentTarget.classList.contains('is-elastic-settling')
-              ) {
-                clearElasticPullStyles();
-              }
+              if (event.target !== event.currentTarget || event.propertyName !== 'transform') return;
+              finishSettling();
             }}
           >
-            <UNSAFE_LocationContext.Provider value={pageLocationContext}>
-              <Outlet />
-            </UNSAFE_LocationContext.Provider>
-          </div>}
+            {tabIndex >= 0 ? orderedSlots.map((slot) => {
+              const active = slot.path === location.pathname;
+              const slotLocationContext = active ? pageLocationContext : {
+                ...routeLocationContext!, location: slot.location,
+              };
+              return (
+                <div
+                  key={slot.path}
+                  ref={(element) => {
+                    if (active) currentPageRef.current = element;
+                  }}
+                  className={`app-tab-swipe__page ${active ? 'app-tab-swipe__current' : 'app-tab-swipe__neighbor'}`}
+                  aria-hidden={active ? undefined : true}
+                  inert={active ? undefined : true}
+                  onTransitionEnd={(event) => {
+                    if (active && event.target === event.currentTarget && event.propertyName === 'transform') clearElasticPullStyles();
+                  }}
+                >
+                  <div
+                    ref={(element) => {
+                      if (element) slotCanvasesRef.current.set(slot.path, element);
+                      else slotCanvasesRef.current.delete(slot.path);
+                    }}
+                    className="app-tab-swipe__page-content"
+                  >
+                    <UNSAFE_LocationContext.Provider value={slotLocationContext}>
+                      <MainTabPage path={slot.path} homeReady={active && bootReady} />
+                    </UNSAFE_LocationContext.Provider>
+                  </div>
+                </div>
+              );
+            }) : <div
+              ref={currentPageRef}
+              className="app-tab-swipe__page app-tab-swipe__current"
+              onTransitionEnd={(event) => {
+                if (
+                  event.target === event.currentTarget
+                  && event.propertyName === 'transform'
+                  && event.currentTarget.classList.contains('is-elastic-settling')
+                ) {
+                  clearElasticPullStyles();
+                }
+              }}
+            >
+              <div className="app-tab-swipe__page-content">
+                <UNSAFE_LocationContext.Provider value={pageLocationContext}>
+                  <Outlet />
+                </UNSAFE_LocationContext.Provider>
+              </div>
+            </div>}
+          </div>
         </div>
       </main>
       <BottomNavigation isQuickCreateOpen={isQuickCreateOpen} onQuickCreate={openQuickCreate} />

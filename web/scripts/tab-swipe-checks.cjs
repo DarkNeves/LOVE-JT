@@ -5,7 +5,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
-const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const tabs = ['/app/home', '/app/memories', '/app/agenda', '/app/profile'].map((path) => ({ path }));
@@ -27,9 +26,10 @@ class Element {
   clientWidth = 360;
   scrollWidth = 360;
   clientHeight = 720;
+  offsetHeight = 720;
   scrollHeight = 720;
   scrollTop = 0;
-  style = { transform: '', removeProperty(key) { delete this[key]; } };
+  style = { transform: '', setProperty(key, value) { this[key] = value; }, removeProperty(key) { delete this[key]; } };
   classes = new Set();
   classList = {
     add: (...values) => values.forEach((value) => this.classes.add(value)),
@@ -79,6 +79,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
   let stageNode;
   let navNode;
   let routeSequence = 0;
+  let stateWrites = 0;
   let id = 0;
   const effects = [];
   const cleanups = new Map();
@@ -86,8 +87,10 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
   const timers = new Map();
   const navigations = [];
   const slots = new Map();
+  const observers = new Set();
   const main = new Element();
-  const stage = new Element(main);
+  const viewport = new Element(main);
+  const stage = new Element(viewport);
   const target = new Element(main); target.overflowX = 'hidden'; // nested card pan arbitration
   const document = new Element();
   document.documentElement = new Element();
@@ -101,7 +104,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
     cancelAnimationFrame: (key) => frames.delete(key),
     setTimeout: (callback, delay) => { timers.set(++id, { callback, delay }); return id; },
     clearTimeout: (key) => timers.delete(key),
-    scrollTo: ({ top }) => { window.scrollY = top; },
+    scrollTo: ({ top }) => { window.scrollY = Math.min(top, Math.max(0, Number.parseFloat(viewport.style.height ?? '720') - 720)); },
     getComputedStyle: (element) => ({ overflowX: element.overflowX ?? 'visible', overflowY: 'visible', touchAction: 'auto', transform: element.style.transform || 'none' }),
     matchMedia: (query) => ({ matches: query.includes('coarse') ? android : reduced, addEventListener() {}, removeEventListener() {} })
   });
@@ -126,6 +129,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
       const index = cursor++;
       if (!(index in cells)) cells[index] = typeof initial === 'function' ? initial() : initial;
       return [cells[index], (value) => {
+        stateWrites++;
         const next = typeof value === 'function' ? value(cells[index]) : value;
         if (next !== cells[index]) { cells[index] = next; dirty = true; }
       }];
@@ -151,7 +155,13 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
     '../features/profile/ProfileFeedPinchZoom': { FEED_PINCH_EVENT: 'love-jt:feed-pinch' }
   };
   const globals = { document, window, Element, HTMLElement: Element, Node: Element,
-    navigator: { userAgent: android ? 'Android' : 'iPhone', maxTouchPoints: 2 }, URLSearchParams };
+    navigator: { userAgent: android ? 'Android' : 'iPhone', maxTouchPoints: 2 }, URLSearchParams,
+    ResizeObserver: class {
+      constructor(callback) { this.callback = callback; observers.add(this); }
+      observe(element) { this.element = element; }
+      disconnect() { observers.delete(this); }
+    }
+  };
   const shell = load(source, globals, dependencies);
   const guard = load(read('src/utils/nativePinchGuard.ts'), globals);
   const removeGuard = guard.installNativePinchGuard();
@@ -159,6 +169,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
   function bind(node) {
     if (!node || typeof node !== 'object') return;
     if (node.props.className === 'app-shell__content') { mainNode = node; node.props.ref.current = main; }
+    if (node.props.className === 'app-tab-swipe__viewport') node.props.ref.current = viewport;
     if (node.props.className === 'app-tab-swipe__stage') { stageNode = node; node.props.ref.current = stage; }
     if (node.type === 'bottom-nav') navNode = node;
     if (node.key && tabs.some((tab) => tab.path === node.key)) {
@@ -207,38 +218,33 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
     mainNode.props[type]?.(event); render();
   };
   return {
-    touch: nativeTouch, pointer, stage, slots, navigations, target, window, document, render,
+    touch: nativeTouch, pointer, stage, viewport, slots, navigations, target, window, document, render,
     frame: () => { for (const [key, callback] of [...frames]) { frames.delete(key); callback(); } render(); },
     complete: (renderRoute = true) => {
       stageNode.props.onTransitionEnd({ target: stage, currentTarget: stage, propertyName: 'transform' });
       if (renderRoute) render();
     },
-    timeout: () => { for (const [key, timer] of [...timers]) if (timer.delay === 300) { timers.delete(key); timer.callback(); } render(); },
+    timeout: () => { for (const [key, timer] of [...timers]) { timers.delete(key); timer.callback(); } render(); },
+    pendingFrames: () => frames.size,
+    stateWrites: () => stateWrites,
+    resizePage: (path, height) => {
+      const element = slots.get(path).element;
+      element.offsetHeight = height;
+      for (const observer of observers) if (observer.element === element) observer.callback();
+    },
+    // Simulate the declared flex layout: fixed basis=viewport, no shrink/grow.
+    // Check all vertices across route promotion, not merely stable React keys.
+    geometry: () => {
+      const translation = Number(stage.style.transform.match(/translate3d\(([-.\d]+)px/)?.[1] ?? 0);
+      return (stageNode.props.children ?? []).map((node, index) => ({
+        path: node.key, x: translation + index * stage.clientWidth,
+        width: slots.get(node.key).element.clientWidth, height: slots.get(node.key).element.offsetHeight
+      }));
+    },
     path: () => location.pathname,
     nav: () => navNode,
-    unmount: () => { removeGuard(); for (const cleanup of cleanups.values()) cleanup?.(); assert.equal(frames.size + timers.size, 0); }
+    unmount: () => { removeGuard(); for (const cleanup of cleanups.values()) cleanup?.(); assert.equal(frames.size + timers.size + observers.size, 0); }
   };
-}
-
-// First establish the old failure paths on the untouched HEAD implementation.
-const oldSource = execFileSync('git', ['show', 'HEAD:web/src/layouts/AppShell.tsx'], { cwd: root, encoding: 'utf8' });
-if (!oldSource.includes('touchSwipeHandlersRef')) {
-  const old = fixture({ source: oldSource });
-  old.pointer('onPointerDown', 250, 100, 0);
-  old.pointer('onPointerMove', 130, 104, 300); old.frame();
-  assert.equal(old.stage.style.transform, 'translate3d(-120px, 0, 0)');
-  old.pointer('onPointerCancel', 130, 104, 301); old.frame(); old.complete();
-  assert.equal(old.navigations.length, 0, 'Native pan pointercancel drops even a sufficient drag');
-  assert.equal(old.stage.classList.contains('is-settling'), false, 'Cancellation immediately hides the neighbor after its return');
-  old.unmount();
-  const prelude = fixture({ source: oldSource });
-  prelude.pointer('onPointerDown', 200, 100, 0);
-  prelude.touch('touchstart', 200, 100, 0);
-  prelude.touch('touchmove', 201, 105, 16); // elastic locks at 4px before swipe locks at 8px
-  prelude.pointer('onPointerMove', 80, 107, 160); prelude.frame();
-  assert.ok(!prelude.stage.classList.contains('is-dragging'), 'Elastic prelude discarded the pending swipe');
-  prelude.unmount();
-  console.log('REPRODUCED: old pointercancel discards sufficient drag; Android 4px prelude clears pending swipe');
 }
 
 const partial = fixture();
@@ -281,7 +287,8 @@ for (const { direction, from, to } of [
     swipe.complete(); // premature transitionend while snap frame is pending
     assert.equal(swipe.navigations.length, 0);
     swipe.frame();
-    assert.equal(swipe.stage.style.transform, `translate3d(${direction * 360}px, 0, 0)`);
+    assert.equal(swipe.stage.style.transform, `translate3d(${direction < 0 ? -360 : 0}px, 0, 0)`);
+    const snappedGeometry = swipe.geometry();
     swipe.complete(false);
     swipe.complete(false); // duplicate transitionend before router paints
     assert.equal(swipe.navigations.length, 1);
@@ -293,7 +300,7 @@ for (const { direction, from, to } of [
     assert.equal(neighbor.node.props.children.props.children.props.children.props.path, page.props.path);
     assert.equal(neighbor.node.props.children.props.children.props.value.location.pathname, to);
     assert.equal(neighbor.element.classList.contains('app-tab-swipe__current'), true);
-    assert.equal(swipe.stage.style.transform, 'translate3d(0, 0, 0)');
+    assert.deepEqual(swipe.geometry(), snappedGeometry, 'Promotion must not reposition, resize or reorder either physical page');
     assert.equal(swipe.nav().type, 'bottom-nav'); // nav stays on real router context
     swipe.unmount();
   }
@@ -301,9 +308,9 @@ for (const { direction, from, to } of [
 
 const intent = fixture();
 intent.touch('touchstart', 200, 100, 0);
-intent.touch('touchmove', 201, 105, 16);
+intent.touch('touchmove', 201, 103, 16);
 intent.touch('touchmove', 85, 107, 300); intent.frame();
-assert.equal(intent.stage.style.transform, 'translate3d(-115px, 0, 0)', '4px vertical prelude cannot steal pending horizontal intent');
+assert.equal(intent.stage.style.transform, 'translate3d(-115px, 0, 0)', 'Prelude below the new deadzone cannot steal horizontal intent');
 intent.touch('touchmove', 80, 280, 400); intent.frame();
 assert.equal(intent.stage.style.transform, 'translate3d(-120px, 0, 0)', 'Horizontal intent stays locked despite later vertical drift');
 intent.touch('touchend', 80, 280, 450); intent.frame(); intent.complete();
@@ -336,8 +343,8 @@ assert.equal(custom.slots.size, 1); custom.unmount();
 
 const accidental = fixture();
 accidental.touch('touchstart', 200, 100, 0);
-accidental.touch('touchmove', 170, 102, 10);
-accidental.touch('touchend', 170, 102, 11); accidental.frame(); accidental.complete();
+accidental.touch('touchmove', 188, 102, 10);
+accidental.touch('touchend', 188, 102, 11); accidental.frame(); accidental.complete();
 assert.equal(accidental.navigations.length, 0, 'Velocity cannot commit a tiny accidental movement'); accidental.unmount();
 
 const cancelled = fixture();
@@ -358,10 +365,115 @@ mouse.pointer('onPointerMove', 80, 103, 300, 'mouse'); mouse.frame();
 mouse.pointer('onPointerUp', 80, 103, 400, 'mouse'); mouse.frame(); mouse.timeout();
 assert.equal(mouse.path(), '/app/agenda'); mouse.unmount();
 
+// Small continuous samples: full-size physical pages, no easing during drag.
+for (const direction of [-1, 1]) {
+  const slow = fixture({ pathname: direction < 0 ? '/app/memories' : '/app/agenda' });
+  slow.touch('touchstart', 200, 100, 0);
+  slow.touch('touchmove', 200 + direction * 4, 100, 50);
+  assert.equal(slow.pendingFrames(), 0, 'Tap deadzone is only a few pixels');
+  let writes;
+  for (const [index, distance] of [5, 10, 20, 30, 40, 50, 58].entries()) {
+    const movement = slow.touch('touchmove', 200 + direction * distance, 100, 100 * (index + 1));
+    assert.equal(movement.guardPrevented, false);
+    slow.frame();
+    const geometry = slow.geometry();
+    const active = geometry.find((page) => page.path === slow.path());
+    assert.equal(active.x, direction * distance, 'Rail follows each 5–15px sample exactly 1:1');
+    for (const page of geometry) assert.equal(page.width, slow.viewport.clientWidth, 'Both pages stay viewport-wide');
+    assert.equal(geometry[1].x - geometry[0].x, slow.viewport.clientWidth, 'No overlap, stretch, seam gap or compression');
+    assert.equal(slow.stage.classList.contains('is-settling'), false);
+    if (index === 0) writes = slow.stateWrites();
+    else assert.equal(slow.stateWrites(), writes, 'No React state writes per frame');
+  }
+  slow.touch('touchend', 200 + direction * 58, 100, 900); // 16.1%, negligible release velocity
+  const duration = Number.parseFloat(slow.stage.style['--tab-swipe-snap-duration']);
+  assert.ok(duration >= 120 && duration <= 220);
+  slow.frame(); const before = slow.geometry(); slow.complete();
+  assert.equal(slow.path(), direction < 0 ? '/app/agenda' : '/app/memories');
+  assert.deepEqual(slow.geometry(), before, 'Logical promotion does not recompose the rail');
+  slow.unmount();
+}
+
+const coalesced = fixture();
+coalesced.touch('touchstart', 200, 100, 0);
+for (const distance of [5, 10, 20, 30]) coalesced.touch('touchmove', 200 - distance, 100, distance * 4);
+assert.equal(coalesced.pendingFrames(), 1, 'Keep one pending frame without cancelling/postponing it on each sample');
+coalesced.frame();
+assert.equal(coalesced.geometry()[0].x, -30, 'Frame consumes latest sample');
+coalesced.touch('touchcancel', 170, 100, 150); coalesced.frame(); coalesced.complete(); coalesced.unmount();
+
+function snap(distance, moveTime, endTime) {
+  const swipe = fixture();
+  swipe.touch('touchstart', 200, 100, 0);
+  swipe.touch('touchmove', 200 - distance, 100, moveTime); swipe.frame();
+  swipe.touch('touchend', 200 - distance, 100, endTime);
+  assert.equal(swipe.geometry()[0].x, -distance, 'Snap starts at exact release position');
+  const duration = Number.parseFloat(swipe.stage.style['--tab-swipe-snap-duration']);
+  swipe.frame(); swipe.complete();
+  assert.equal(swipe.path(), '/app/agenda'); swipe.unmount();
+  return duration;
+}
+const farDuration = snap(58, 2500, 3500);
+const nearDuration = snap(306, 2500, 3500); // only 15% remains
+const fastDuration = snap(24, 35, 40); // short decided flick, below distance threshold
+assert.ok(nearDuration < farDuration, 'Short remaining travel gives a shorter snap');
+assert.ok(fastDuration < farDuration, 'Release speed shortens snap');
+for (const duration of [farDuration, nearDuration, fastDuration]) assert.ok(duration >= 120 && duration <= 220);
+
+const below = fixture();
+below.touch('touchstart', 200, 100, 0);
+below.touch('touchmove', 150, 100, 500); below.frame();
+const neighborBeforeCancel = below.slots.get('/app/agenda');
+below.touch('touchend', 150, 100, 800);
+assert.equal(below.geometry()[0].x, -50, 'Cancel never resets to zero before snap-back');
+assert.equal(below.stage.classList.contains('is-settling'), true);
+below.frame(); below.complete();
+assert.equal(below.path(), '/app/memories');
+assert.equal(below.slots.get('/app/agenda'), neighborBeforeCancel);
+below.unmount();
+
+const scroll = fixture();
+scroll.resizePage('/app/memories', 2200);
+scroll.window.scrollY = 600;
+scroll.touch('touchstart', 200, 100, 0);
+scroll.touch('touchmove', 140, 100, 500); scroll.frame();
+scroll.resizePage('/app/agenda', 1400);
+const agendaInstance = scroll.slots.get('/app/agenda'); agendaInstance.localDraft = 'preserved';
+const screenY = (slot) => Number(slot.canvas.style.transform.match(/translate3d\(0, ([-.\d]+)px/)?.[1] ?? 0) - scroll.window.scrollY;
+const enteringY = screenY(agendaInstance);
+scroll.touch('touchend', 140, 100, 800); scroll.frame(); scroll.complete();
+assert.equal(scroll.window.scrollY, 0);
+assert.equal(screenY(agendaInstance), enteringY, 'Vertical compensation and root scroll promotion preserve rendered position');
+assert.equal(scroll.slots.get('/app/agenda').localDraft, 'preserved');
+scroll.touch('touchstart', 200, 100, 1000);
+scroll.touch('touchmove', 260, 100, 1500); scroll.frame();
+const memoriesInstance = scroll.slots.get('/app/memories');
+const returningY = screenY(memoriesInstance);
+scroll.touch('touchend', 260, 100, 1800); scroll.frame(); scroll.complete();
+assert.equal(scroll.window.scrollY, 600, 'Restore stored scroll against destination natural height');
+assert.equal(screenY(memoriesInstance), returningY, 'Return promotion preserves identical content pixels');
+assert.equal(scroll.viewport.style.height, '2200px');
+scroll.unmount();
+
+const reverseAtRelease = fixture();
+reverseAtRelease.touch('touchstart', 200, 100, 0);
+reverseAtRelease.touch('touchmove', 190, 100, 200); reverseAtRelease.frame();
+reverseAtRelease.touch('touchend', 260, 100, 500); // final release sample switches neighbor
+assert.equal(reverseAtRelease.geometry().find((page) => page.path === '/app/memories').x, 60,
+  'Opposite neighbor insertion preserves exact release position before the next paint');
+reverseAtRelease.frame(); const reversedGeometry = reverseAtRelease.geometry(); reverseAtRelease.complete();
+assert.equal(reverseAtRelease.path(), '/app/home');
+assert.deepEqual(reverseAtRelease.geometry(), reversedGeometry);
+reverseAtRelease.unmount();
+
 const css = read('src/styles/components.css');
 assert.match(css, /\.app-shell__content\s*\{[^}]*touch-action:\s*pan-y/);
-assert.match(css, /\.app-tab-swipe__neighbor\s*\{[^}]*visibility:\s*hidden/);
-assert.match(css, /\.app-tab-swipe__stage\.is-settling\s*>\s*\.app-tab-swipe__neighbor\s*\{\s*visibility:\s*visible/);
+assert.match(css, /\.app-tab-swipe__stage\s*\{[^}]*display:\s*flex/);
+assert.match(css, /\.app-tab-swipe__page\s*\{[^}]*flex:\s*0 0 100%/);
+for (const property of ['width', 'min-width', 'max-width']) assert.match(css, new RegExp('\\.app-tab-swipe__page\\s*\\{[^}]*' + property + ':\\s*100%'));
+assert.match(css, /\.app-tab-swipe__stage\.is-dragging\s*\{[^}]*transition:\s*none/);
+assert.match(css, /\.app-tab-swipe__stage\.is-settling\s*\{[^}]*var\(--tab-swipe-snap-duration/);
+assert.ok(!/\.app-tab-swipe[^{}]*\{[^}]*(scale|opacity:|position:\s*absolute|visibility:)/.test(css), 'No deformation, overlays, opacity or visibility switches in the rail');
 assert.ok(!/\.app-tab-swipe[^{}]*\{[^}]*display:\s*none/.test(css));
 assert.match(read('src/components/navigation/BottomNavigation.tsx'), /<NavLink/);
-console.log('PASS: partial cancel, distance/velocity commit, left/right, locked axes, one-finger guard, pointercancel, real keyed neighbor promotion, single navigation, two-slot bound, edges, touchcancel, reduced motion, mouse and CSS');
+console.log('PASS: 5–15px continuous drag, full-width flex geometry, 16%/short flick commit, proportional snap, exact cancel, physical promotion, scroll/state preservation, single RAF/no state per frame; previous axis/pinch/cancellation/edge/mouse checks');
