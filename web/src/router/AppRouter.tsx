@@ -3,9 +3,10 @@ import { useReducedMotion } from 'framer-motion';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AppShell } from '../layouts/AppShell';
+import { BootPresentationContext } from '../components/common/BootPresentationContext';
 import { useRouteLayerFocus } from '../components/common/useDialogFocus';
 import { AgendaPage } from '../features/agenda/AgendaPage';
-import { BootstrapErrorScreen, BootstrapScreen, ServerWakeScreen } from '../features/auth/BootstrapScreen';
+import { BootstrapErrorScreen, BootstrapScreen } from '../features/auth/BootstrapScreen';
 import { AuthPage } from '../features/auth/AuthPage';
 import { PairingPage } from '../features/auth/PairingPage';
 import { PasswordRecoveryPage } from '../features/auth/PasswordRecoveryPage';
@@ -163,10 +164,21 @@ export function AppRouter() {
     ?? (settingsSubpageOverlay ? settingsHubOverlayMode(settingsSubpageOverlay.backgroundLocation) : null);
   const settingsRouteOverlayActive = Boolean(settingsHubOverlay || settingsSubpageOverlay);
   const routeOverlay = profileFeedOverlay ?? settingsHubOverlay ?? settingsSubpageOverlay;
-  const isBootstrapLoading = isInitialBootstrap
-    && (authStatus === 'loading' || status === 'auth-loading' || status === 'loading');
-  const [showWakeExperience, setShowWakeExperience] = useState(false);
+  const isBootstrapLoading = authStatus === 'loading' || status === 'auth-loading'
+    || (status === 'loading' && pathname !== '/reset-password');
+  const [showWakeExperience, setShowWakeExperience] = useState(isBootstrapLoading);
   const [isWakeExiting, setIsWakeExiting] = useState(false);
+  const [homePrepared, setHomePrepared] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const redirectsToHome = status === 'ready' && (pathname === '/' || pathname === '/loading'
+    || pathname === '/app' || pathname.startsWith('/onboarding/') || isAuthPath(pathname));
+  const isRedirecting = pathname !== '/reset-password' && (redirectsToHome
+    || (status === 'signed-out' && !isAuthPath(pathname))
+    || (status === 'needs-profile' && pathname !== '/onboarding/profile')
+    || (status === 'needs-room' && pathname !== '/onboarding/pair'));
+  const destinationReady = !isBootstrapLoading && !isRedirecting
+    && (pathname !== '/app/home' || status !== 'ready' || homePrepared);
+  const bootVisible = isBootstrapLoading || showWakeExperience;
 
   useLayoutEffect(() => {
     if (status !== 'ready' || pathname !== '/app/profile') return;
@@ -187,22 +199,46 @@ export function AppRouter() {
     }, { replace: true });
   }, [location.search, navigate, partner?.user_id, pathname, status, user?.user_id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isBootstrapLoading) {
       setIsWakeExiting(false);
-      if (showWakeExperience) return;
-      const wakeDelay = window.setTimeout(() => setShowWakeExperience(true), 1250);
-      return () => window.clearTimeout(wakeDelay);
+      setShowWakeExperience(true);
+      return;
     }
     if (!showWakeExperience) return;
-    setIsWakeExiting(true);
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const exitDuration = window.setTimeout(() => {
-      setShowWakeExperience(false);
+    if (!destinationReady) {
       setIsWakeExiting(false);
-    }, reducedMotion ? 0 : 260);
-    return () => window.clearTimeout(exitDuration);
-  }, [isBootstrapLoading, showWakeExperience]);
+      return;
+    }
+    let firstFrame = 0;
+    let paintedFrame = 0;
+    let exitTimer = 0;
+    const reveal = () => {
+      window.cancelAnimationFrame(firstFrame);
+      window.cancelAnimationFrame(paintedFrame);
+      window.clearTimeout(exitTimer);
+      if (document.visibilityState !== 'visible') return;
+      // The destination stays mounted under the SAME opaque overlay through redirects.
+      // Two animation frames leave a paint of settled Home content before dissolving.
+      firstFrame = window.requestAnimationFrame(() => {
+        paintedFrame = window.requestAnimationFrame(() => {
+          setIsWakeExiting(true);
+          exitTimer = window.setTimeout(() => {
+            setShowWakeExperience(false);
+            setIsWakeExiting(false);
+          }, reduceMotion ? 160 : 480);
+        });
+      });
+    };
+    reveal();
+    document.addEventListener('visibilitychange', reveal);
+    return () => {
+      window.cancelAnimationFrame(firstFrame);
+      window.cancelAnimationFrame(paintedFrame);
+      window.clearTimeout(exitTimer);
+      document.removeEventListener('visibilitychange', reveal);
+    };
+  }, [destinationReady, isBootstrapLoading, reduceMotion, showWakeExperience]);
 
   useLayoutEffect(() => {
     if (!profileFeedOverlayActive) return;
@@ -216,77 +252,88 @@ export function AppRouter() {
     return () => document.documentElement.classList.remove('has-settings-subpage-overlay');
   }, [settingsRouteOverlayActive]);
 
-  const wakeOverlay = showWakeExperience ? <ServerWakeScreen isExiting={isWakeExiting} /> : null;
+  const routeContent = (() => {
+    if (authStatus === 'loading' || status === 'auth-loading') return null;
+    if (pathname === '/reset-password') return <PasswordRecoveryPage />;
+    if (status === 'loading') return null;
+    if (status === 'error') return <BootstrapErrorScreen />;
 
-  if (authStatus === 'loading' || status === 'auth-loading') return <BootstrapScreen showWakeExperience={showWakeExperience} />;
-  if (pathname === '/reset-password') return <PasswordRecoveryPage />;
-  if (status === 'loading') return <BootstrapScreen showWakeExperience={showWakeExperience} />;
-  if (status === 'error') return <><BootstrapErrorScreen />{wakeOverlay}</>;
+    if (status === 'signed-out' && !isAuthPath(pathname)) {
+      return <Navigate to="/login" replace state={{ from: pathname }} />;
+    }
+    if (status === 'needs-profile' && pathname !== '/onboarding/profile') {
+      return <Navigate to="/onboarding/profile" replace />;
+    }
+    if (status === 'needs-room' && pathname !== '/onboarding/pair') {
+      return <Navigate to="/onboarding/pair" replace />;
+    }
+    if (
+      status === 'ready' &&
+      (pathname === '/' ||
+        pathname === '/loading' ||
+        pathname === '/app' ||
+        pathname.startsWith('/onboarding/') ||
+        isAuthPath(pathname))
+    ) {
+      return <Navigate to="/app/home" replace />;
+    }
 
-  if (status === 'signed-out' && !isAuthPath(pathname)) {
-    return <><Navigate to="/login" replace state={{ from: pathname }} />{wakeOverlay}</>;
-  }
-  if (status === 'needs-profile' && pathname !== '/onboarding/profile') {
-    return <><Navigate to="/onboarding/profile" replace />{wakeOverlay}</>;
-  }
-  if (status === 'needs-room' && pathname !== '/onboarding/pair') {
-    return <><Navigate to="/onboarding/pair" replace />{wakeOverlay}</>;
-  }
-  if (
-    status === 'ready' &&
-    (pathname === '/' ||
-      pathname === '/loading' ||
-      pathname === '/app' ||
-      pathname.startsWith('/onboarding/') ||
-      isAuthPath(pathname))
-  ) {
-    return <><Navigate to="/app/home" replace />{wakeOverlay}</>;
-  }
+    return (
+      <>
+        <div
+          className={`app-route-surface${routeOverlay ? ' is-covered' : ''}`}
+          aria-hidden={routeOverlay ? true : undefined}
+          inert={routeOverlay ? true : undefined}
+        >
+          <Routes location={routeOverlay?.backgroundLocation ?? location}>
+            <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
+            <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
+            <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
+            <Route path="/reset-password" element={<PasswordRecoveryPage />} />
+            <Route path="/verify-email" element={<Navigate to="/signup" replace />} />
+            <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
+            <Route path="/onboarding/pair" element={<PairingPage />} />
+
+            <Route path="/app" element={<AppShell bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} />}>
+              <Route path="home" element={<HomePage bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} />} />
+              <Route path="memories" element={<MemoriesPage />} />
+              <Route path="memories/new" element={<MemoryComposerPage />} />
+              <Route path="create" element={<CreateTogetherPage />} />
+              <Route path="agenda" element={<AgendaPage />} />
+              <Route path="note" element={<SharedNotePage />} />
+              <Route path="monthly-goal" element={<MonthlyGoalPage />} />
+              <Route path="profile" element={<UserProfilePage mode="self" />} />
+              <Route path="profile/feed" element={<ProfileFeedPage mode="self" />} />
+              <Route path="profile/partner" element={<UserProfilePage mode="partner" />} />
+              <Route path="profile/partner/feed" element={<ProfileFeedPage mode="partner" />} />
+              <Route path="profile/settings" element={<ProfilePage view="hub" />} />
+              <Route path="profile/settings/profile" element={<ProfilePage view="profile" />} />
+              <Route path="profile/settings/account" element={<ProfilePage view="account" />} />
+              <Route path="profile/settings/appearance" element={<ProfilePage view="appearance" />} />
+              <Route path="profile/settings/profile-gallery" element={<ProfilePage view="profile-gallery" />} />
+              <Route path="profile/settings/profile-card" element={<ProfilePage view="profile-card" />} />
+              <Route path="profile/settings/application" element={<ProfilePage view="application" />} />
+            </Route>
+
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </div>
+        {profileFeedOverlay ? <ProfileFeedPage mode={profileFeedOverlay.mode} overlay /> : null}
+        {settingsHubOverlay ? <SettingsRouteOverlay view="hub" covered={Boolean(settingsSubpageOverlay)} /> : null}
+        {settingsSubpageOverlay ? <SettingsRouteOverlay view={settingsSubpageOverlay.view} /> : null}
+      </>
+    );
+  })();
 
   return (
-    <>
-      <div
-        className={`app-route-surface${routeOverlay ? ' is-covered' : ''}`}
-        aria-hidden={routeOverlay ? true : undefined}
-        inert={routeOverlay ? true : undefined}
-      >
-        <Routes location={routeOverlay?.backgroundLocation ?? location}>
-          <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
-          <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
-          <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
-          <Route path="/reset-password" element={<PasswordRecoveryPage />} />
-          <Route path="/verify-email" element={<Navigate to="/signup" replace />} />
-          <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
-          <Route path="/onboarding/pair" element={<PairingPage />} />
-
-          <Route path="/app" element={<AppShell bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} />}>
-            <Route path="home" element={<HomePage bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} />} />
-            <Route path="memories" element={<MemoriesPage />} />
-            <Route path="memories/new" element={<MemoryComposerPage />} />
-            <Route path="create" element={<CreateTogetherPage />} />
-            <Route path="agenda" element={<AgendaPage />} />
-            <Route path="note" element={<SharedNotePage />} />
-            <Route path="monthly-goal" element={<MonthlyGoalPage />} />
-            <Route path="profile" element={<UserProfilePage mode="self" />} />
-            <Route path="profile/feed" element={<ProfileFeedPage mode="self" />} />
-            <Route path="profile/partner" element={<UserProfilePage mode="partner" />} />
-            <Route path="profile/partner/feed" element={<ProfileFeedPage mode="partner" />} />
-            <Route path="profile/settings" element={<ProfilePage view="hub" />} />
-            <Route path="profile/settings/profile" element={<ProfilePage view="profile" />} />
-            <Route path="profile/settings/account" element={<ProfilePage view="account" />} />
-            <Route path="profile/settings/appearance" element={<ProfilePage view="appearance" />} />
-            <Route path="profile/settings/profile-gallery" element={<ProfilePage view="profile-gallery" />} />
-            <Route path="profile/settings/profile-card" element={<ProfilePage view="profile-card" />} />
-            <Route path="profile/settings/application" element={<ProfilePage view="application" />} />
-          </Route>
-
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+    <BootPresentationContext.Provider value={setHomePrepared}>
+      <div inert={bootVisible ? true : undefined} aria-hidden={bootVisible ? true : undefined}>
+        {routeContent}
       </div>
-      {profileFeedOverlay ? <ProfileFeedPage mode={profileFeedOverlay.mode} overlay /> : null}
-      {settingsHubOverlay ? <SettingsRouteOverlay view="hub" covered={Boolean(settingsSubpageOverlay)} /> : null}
-      {settingsSubpageOverlay ? <SettingsRouteOverlay view={settingsSubpageOverlay.view} /> : null}
-      {wakeOverlay}
-    </>
+      {bootVisible ? <BootstrapScreen
+        phase={authStatus === 'loading' || status === 'auth-loading' ? 'session' : status === 'loading' ? 'connection' : 'memories'}
+        isExiting={isWakeExiting}
+      /> : null}
+    </BootPresentationContext.Provider>
   );
 }

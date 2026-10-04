@@ -193,6 +193,7 @@ export function AvatarZoomSheet({
       </header>
       <div
         ref={viewportRef}
+        data-custom-pinch="true"
         className="avatar-zoom-sheet__viewport"
         role="group"
         tabIndex={0}

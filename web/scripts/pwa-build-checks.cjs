@@ -133,6 +133,7 @@ async function checks() {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-dom': { createPortal: (node) => node }, 'lucide-react': { Heart: 'heart', RefreshCw: 'refresh' },
     '../../components/common/useDialogFocus': { useDialogFocus: () => {} },
+    '../../components/common/LoveLoadingExperience': { LoveLoadingExperience: 'loading-experience' },
     '../../services/pwaUpdate': providerFixture.updates
   });
   provider.PwaUpdateProvider({ children: null });

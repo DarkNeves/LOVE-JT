@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
 import { Brand } from '../../components/common/Brand';
+import { useReportHomePrepared } from '../../components/common/BootPresentationContext';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageTransition } from '../../components/motion/LoveMotion';
@@ -90,6 +91,13 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
   const [entranceComplete, setEntranceComplete] = useState(false);
   const homeContentReady = [data.postsStatus, data.eventsStatus, data.noteStatus, data.monthlyGoalStatus]
     .every((status) => status !== 'loading');
+  const reportHomePrepared = useReportHomePrepared();
+
+  useLayoutEffect(() => {
+    // This signal precedes bootReady; the update notice still waits for boot exit.
+    reportHomePrepared(homeContentReady && (Boolean(reduceMotion) || entranceComplete));
+    return () => reportHomePrepared(false);
+  }, [entranceComplete, homeContentReady, reduceMotion, reportHomePrepared]);
 
   useLayoutEffect(() => {
     setHomeReady(false);

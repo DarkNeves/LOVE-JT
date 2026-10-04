@@ -257,6 +257,7 @@ function FramingPreview({
     <div className="memory-framing">
       <div
         ref={frameRef}
+        data-custom-pinch={interactive && !disabled ? 'true' : undefined}
         className={`photo-composer has-photo${interactive ? '' : ' is-preview'}`}
         style={{
           aspectRatio: frameAspectRatio ?? memoryAspectRatioCss[format],

@@ -4,10 +4,15 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ConfigurationScreen } from './components/common/ConfigurationScreen';
 import { missingRequiredConfiguration } from './config/env';
+import { installNativePinchGuard } from './utils/nativePinchGuard';
 import './styles/tokens.css';
 import './styles/global.css';
 import './styles/components.css';
 import './styles/pages.css';
+import './styles/love-loading.css';
+
+const removeNativePinchGuard = installNativePinchGuard();
+if (import.meta.hot) import.meta.hot.dispose(removeNativePinchGuard);
 
 const clearDevelopmentPwa = async () => {
   if (!('serviceWorker' in navigator)) return;

@@ -127,6 +127,7 @@ function MemoryPhotoViewerPanel({ photo, onClose }: {
       </button>
       <motion.div
         ref={viewportRef}
+        data-custom-pinch="true"
         className="memory-photo-viewer__viewport"
         initial={{ scale: reduceMotion ? 1 : 0.985 }}
         animate={{ scale: 1 }}

@@ -1275,6 +1275,7 @@ export function PhotoViewer({
           <div className="photo-viewer__content">
             <div
               ref={viewportRef}
+              data-custom-pinch="true"
               className={`photo-viewer__viewport${settledScale > 1 ? ' is-zoomed' : ''}`}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}

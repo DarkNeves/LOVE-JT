@@ -323,6 +323,7 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey, onOpe
   return (
     <div
       ref={tileRef}
+      data-custom-pinch="true"
       className={`profile-feed-pinch-target ${className}`.trim()}
       role={onOpen ? 'button' : undefined}
       tabIndex={onOpen ? 0 : undefined}

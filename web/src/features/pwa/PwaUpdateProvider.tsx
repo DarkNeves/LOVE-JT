@@ -1,4 +1,4 @@
-import { Heart, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import {
   createContext,
   type PropsWithChildren,
@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialogFocus } from '../../components/common/useDialogFocus';
+import { LoveLoadingExperience } from '../../components/common/LoveLoadingExperience';
 import type { AppBuildManifest } from '../../config/appVersion';
 import {
   dismissPwaUpdateNotice,
@@ -108,9 +109,7 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
       ) : null}
       {isApplyingUpdate ? createPortal(
         <div ref={overlayRef} className="pwa-update-overlay" role="dialog" aria-modal="true" aria-label="Atualizando o Love JT" tabIndex={-1}>
-          <span className="pwa-update-overlay__heart" aria-hidden="true"><Heart fill="currentColor" /></span>
-          <strong>Atualizando o Love JT</strong>
-          <span role="status">Preparando a nova versão…</span>
+          <LoveLoadingExperience mode="update" />
         </div>,
         document.body
       ) : null}

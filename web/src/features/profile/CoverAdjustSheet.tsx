@@ -178,6 +178,7 @@ export function CoverAdjustSheet({
       </header>
       <div
         ref={viewportRef}
+        data-custom-pinch="true"
         className="cover-adjust-sheet__viewport"
         role="group"
         tabIndex={0}
