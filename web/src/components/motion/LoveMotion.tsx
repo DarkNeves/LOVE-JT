@@ -8,11 +8,13 @@ export function PageTransition({
   entrance = 'default',
   leaving = false,
   flushTop = false,
+  onEnterComplete,
   onLeaveComplete
 }: PropsWithChildren<{
   entrance?: 'default' | 'premium' | 'settings';
   leaving?: boolean;
   flushTop?: boolean;
+  onEnterComplete?: () => void;
   onLeaveComplete?: () => void;
 }>) {
   const reduceMotion = useReducedMotion();
@@ -35,6 +37,7 @@ export function PageTransition({
       }}
       onAnimationComplete={() => {
         if (leaving) onLeaveComplete?.();
+        else onEnterComplete?.();
       }}
     >
       {children}

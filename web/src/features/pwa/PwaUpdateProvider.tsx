@@ -24,6 +24,7 @@ import {
 interface PwaUpdateValue {
   isCheckingUpdate: boolean;
   checkForUpdate: () => Promise<void>;
+  setHomeReady: (ready: boolean) => void;
 }
 
 const PwaUpdateContext = createContext<PwaUpdateValue | null>(null);
@@ -36,6 +37,7 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
   const [noticeDismissed, setNoticeDismissed] = useState(isPwaUpdateNoticeDismissed);
   const [pendingBuild, setPendingBuild] = useState<AppBuildManifest | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [homeReady, setHomeReady] = useState(false);
   useDialogFocus(overlayRef, isApplyingUpdate, () => undefined);
 
   useEffect(() => {
@@ -74,10 +76,11 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<PwaUpdateValue>(() => ({
     isCheckingUpdate,
-    checkForUpdate
+    checkForUpdate,
+    setHomeReady
   }), [checkForUpdate, isCheckingUpdate]);
 
-  const showNotice = Boolean(pendingBuild) && !noticeDismissed && !isApplyingUpdate;
+  const showNotice = homeReady && Boolean(pendingBuild) && !noticeDismissed && !isApplyingUpdate;
 
   return (
     <PwaUpdateContext.Provider value={value}>

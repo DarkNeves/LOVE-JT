@@ -260,7 +260,7 @@ export function AppRouter() {
           <Route path="/onboarding/pair" element={<PairingPage />} />
 
           <Route path="/app" element={<AppShell />}>
-            <Route path="home" element={<HomePage />} />
+            <Route path="home" element={<HomePage bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} />} />
             <Route path="memories" element={<MemoriesPage />} />
             <Route path="memories/new" element={<MemoryComposerPage />} />
             <Route path="create" element={<CreateTogetherPage />} />

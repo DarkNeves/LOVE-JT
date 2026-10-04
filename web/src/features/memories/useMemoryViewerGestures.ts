@@ -1,4 +1,4 @@
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useLayoutEffect } from 'react';
 
 import { focalPinchTransform, touchGeometry, type PinchTransform } from '../../utils/pinchGeometry';
 
@@ -7,7 +7,7 @@ export function useMemoryViewerGestures(
   imageRef: RefObject<HTMLImageElement | null>,
   active: boolean,
 ) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const image = imageRef.current;
     if (!viewport || !image || !active) return;
@@ -22,8 +22,8 @@ export function useMemoryViewerGestures(
     const options = { passive: false };
 
     function render(next: PinchTransform) {
-      const maxX = Math.max(0, (imageWidth * next.scale - bounds.width) / 2);
-      const maxY = Math.max(0, (imageHeight * next.scale - bounds.height) / 2);
+      const maxX = Math.max(0, (imageWidth * next.scale - viewport!.clientWidth) / 2);
+      const maxY = Math.max(0, (imageHeight * next.scale - viewport!.clientHeight) / 2);
       transform = {
         scale: next.scale,
         x: next.scale === 1 ? 0 : Math.min(maxX, Math.max(-maxX, next.x)),
@@ -39,8 +39,18 @@ export function useMemoryViewerGestures(
 
     function measure() {
       bounds = viewport!.getBoundingClientRect();
-      imageWidth = image!.offsetWidth;
-      imageHeight = image!.offsetHeight;
+      // Fit the complete bitmap into the actual space between the controls.
+      // client dimensions exclude the viewport's entrance scale animation.
+      if (image!.naturalWidth > 0 && image!.naturalHeight > 0) {
+        const fit = Math.min(1, viewport!.clientWidth / image!.naturalWidth, viewport!.clientHeight / image!.naturalHeight);
+        imageWidth = image!.naturalWidth * fit;
+        imageHeight = image!.naturalHeight * fit;
+        image!.style.width = `${imageWidth}px`;
+        image!.style.height = `${imageHeight}px`;
+      } else {
+        imageWidth = image!.offsetWidth;
+        imageHeight = image!.offsetHeight;
+      }
       render(transform);
     }
 
@@ -135,10 +145,10 @@ export function useMemoryViewerGestures(
 
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(viewport);
-    observer?.observe(image);
     image.addEventListener('load', measure);
     viewport.addEventListener('memory-viewer:measure', measure);
     window.addEventListener('resize', measure);
+    window.visualViewport?.addEventListener('resize', measure);
     viewport.addEventListener('touchstart', startTouches, options);
     viewport.addEventListener('touchmove', moveTouches, options);
     viewport.addEventListener('touchend', endTouches, options);
@@ -152,6 +162,7 @@ export function useMemoryViewerGestures(
     viewport.addEventListener('pointercancel', endMouse);
     viewport.addEventListener('wheel', wheel, options);
     viewport.addEventListener('dblclick', doubleClick);
+    measure();
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
       if (mouseId !== null && viewport.hasPointerCapture(mouseId)) viewport.releasePointerCapture(mouseId);
@@ -159,6 +170,7 @@ export function useMemoryViewerGestures(
       image.removeEventListener('load', measure);
       viewport.removeEventListener('memory-viewer:measure', measure);
       window.removeEventListener('resize', measure);
+      window.visualViewport?.removeEventListener('resize', measure);
       viewport.removeEventListener('touchstart', startTouches);
       viewport.removeEventListener('touchmove', moveTouches);
       viewport.removeEventListener('touchend', endTouches);

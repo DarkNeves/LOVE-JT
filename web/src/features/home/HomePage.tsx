@@ -1,6 +1,6 @@
 import { CalendarDays, Camera, Clapperboard, Coffee, Heart, Images, MapPin, NotebookPen, Pizza, Plane, Plus, RefreshCw, Sparkles, Star, Target, Trophy, Utensils, Waves } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
-import { type CSSProperties, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
@@ -14,6 +14,7 @@ import { formatEventDate } from '../../utils/date';
 import { memoryFeedImageVariant, memoryFramingStyle, postMediaItems } from '../../utils/memoryDisplay';
 import { deriveBoundedAgendaListOccurrences } from '../agenda/agendaOccurrenceSelectors';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { usePwaUpdate } from '../pwa/PwaUpdateProvider';
 import { HomeAgendaSmartCards } from './HomeAgendaSmartCards';
 import { HomeSection } from './HomeSection';
 import { RelationshipCardsCarousel } from './RelationshipCardsCarousel';
@@ -75,7 +76,7 @@ function useAgendaReferenceTime() {
   return referenceTime;
 }
 
-export function HomePage() {
+export function HomePage({ bootReady }: { bootReady: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const reduceMotion = useReducedMotion();
@@ -85,6 +86,35 @@ export function HomePage() {
   const iosWebKit = isIOSWebKitImageEnvironment();
   const [isOpeningMonthlyGoal, setIsOpeningMonthlyGoal] = useState(false);
   const monthlyGoalNavigationTimerRef = useRef(0);
+  const { setHomeReady } = usePwaUpdate();
+  const [entranceComplete, setEntranceComplete] = useState(false);
+  const homeContentReady = [data.postsStatus, data.eventsStatus, data.noteStatus, data.monthlyGoalStatus]
+    .every((status) => status !== 'loading');
+
+  useLayoutEffect(() => {
+    setHomeReady(false);
+    if (!bootReady || !homeContentReady || (!reduceMotion && !entranceComplete) || isOpeningMonthlyGoal) return;
+    let firstFrame = 0;
+    let paintedFrame = 0;
+    const presentHome = () => {
+      window.cancelAnimationFrame(firstFrame);
+      window.cancelAnimationFrame(paintedFrame);
+      setHomeReady(false);
+      if (document.visibilityState !== 'visible') return;
+      // Leave a paint of the settled Home before releasing the pending notice.
+      firstFrame = window.requestAnimationFrame(() => {
+        paintedFrame = window.requestAnimationFrame(() => setHomeReady(true));
+      });
+    };
+    presentHome();
+    document.addEventListener('visibilitychange', presentHome);
+    return () => {
+      window.cancelAnimationFrame(firstFrame);
+      window.cancelAnimationFrame(paintedFrame);
+      document.removeEventListener('visibilitychange', presentHome);
+      setHomeReady(false);
+    };
+  }, [bootReady, entranceComplete, homeContentReady, isOpeningMonthlyGoal, reduceMotion, setHomeReady]);
 
   useEffect(() => () => {
     if (monthlyGoalNavigationTimerRef.current) {
@@ -308,7 +338,7 @@ export function HomePage() {
   };
 
   return (
-    <PageTransition leaving={isOpeningMonthlyGoal}>
+    <PageTransition leaving={isOpeningMonthlyGoal} onEnterComplete={() => setEntranceComplete(true)}>
       <div className="app-page home-page">
         <header className="home-header">
           <div>
