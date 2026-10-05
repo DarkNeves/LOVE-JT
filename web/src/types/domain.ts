@@ -390,3 +390,21 @@ export interface MonthlyGoal {
 }
 
 export type ResourceStatus = 'idle' | 'loading' | 'ready' | 'error';
+export type FinanceSavingsMovementType = 'deposit' | 'withdrawal';
+export interface FinanceSavingsAccount {
+  id: string; room_id: string; owner_user_id: string; name: string; created_at: string; updated_at: string;
+}
+export interface FinanceSavingsMovement {
+  id: string; savings_account_id: string; room_id: string; owner_user_id: string;
+  type: FinanceSavingsMovementType; amount_cents: number; request_id: string; balance_month: string;
+  occurred_at: string; created_at: string;
+}
+export interface FinanceSavingsSnapshot {
+  account: FinanceSavingsAccount | null;
+  /** Aggregate cents/version are strings to preserve precision beyond JSON's safe integer range. */
+  balance_cents: string; version: string; history: FinanceSavingsMovement[];
+}
+export interface CreateFinanceSavingsMovementInput {
+  room_id: string; month: string; type: FinanceSavingsMovementType; amount_cents: number; request_id: string;
+}
+export interface FinanceSavingsResult { snapshot: FinanceSavingsSnapshot; movement: FinanceSavingsMovement; }

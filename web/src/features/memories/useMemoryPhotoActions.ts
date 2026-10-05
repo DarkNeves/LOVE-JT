@@ -1,11 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useAppServices } from '../../services/AppServicesProvider';
+import { isIOSDevice } from '../../utils/device';
 
 import { canShareFile, isCanceledShare, isUnsupportedShare, shareImageFile } from '../../utils/imageFileShare';
-import { prepareImageDownload, triggerImageDownload, type PreparedImageDownload } from './memoryImageActions';
+import { downloadImage, prepareImageDownload, triggerImageDownload, type PreparedImageDownload } from './memoryImageActions';
 import type { MemoryViewerPhoto } from './MemoryPhotoViewer';
 
 /** Prepare only the selected photo, on demand; share and download reuse its blob. */
 export function useMemoryPhotoActions(photo: MemoryViewerPhoto, active: boolean) {
+  const { cloudinary } = useAppServices();
   const preparedRef = useRef<PreparedImageDownload | null>(null);
   const actionRef = useRef(false);
   const activeRef = useRef(active);
@@ -40,6 +43,13 @@ export function useMemoryPhotoActions(photo: MemoryViewerPhoto, active: boolean)
     setAction(nextAction);
     setFeedback(null);
     try {
+      if (nextAction === 'download' && isIOSDevice()) {
+        const controller = new AbortController();
+        abortRef.current = controller;
+        await downloadImage(photo.imageUrl, photo.dateValue, photo.kind,
+          { photoId: photo.id, createUrl: cloudinary.createImageDownload }, photo.position, controller.signal);
+        return;
+      }
       if (!preparedRef.current) {
         const controller = new AbortController();
         abortRef.current = controller;

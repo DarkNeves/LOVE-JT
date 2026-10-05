@@ -111,7 +111,7 @@ export function QuickCreateSheet({
       return;
     }
     // animationend owns normal completion; one fallback covers interrupted CSS.
-    const timer = window.setTimeout(onExitComplete, financeHandoff ? 180 : 440);
+    const timer = window.setTimeout(onExitComplete, financeHandoff ? 200 : 440);
     return () => window.clearTimeout(timer);
   }, [financeHandoff, isClosing, isOpen, onExitComplete, reduceMotion]);
 

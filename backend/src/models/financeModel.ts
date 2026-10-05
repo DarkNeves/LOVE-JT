@@ -1,4 +1,4 @@
-import supabase from "../../utils/supabase";
+import supabase, { getServiceRoleSupabaseClient } from "../../utils/supabase";
 import type {
   CreateFinanceTransactionInput,
   FinanceCategory,
@@ -12,9 +12,37 @@ import type {
   FinanceFixedExpense,
   FinanceDeleteResult,
   UpdateFinanceFixedExpenseInput,
+  CreateFinanceSavingsMovementInput, FinanceSavingsSnapshot, FinanceSavingsResult,
 } from "../types/finance";
 
 const TRANSACTION_COLUMNS = "id, room_id, owner_user_id, type, scope, title, category_id, amount_cents, currency, occurred_at, notes, created_at, updated_at";
+
+export async function getSavings(roomId: string): Promise<FinanceSavingsSnapshot> {
+  const { data, error } = await supabase.rpc('get_finance_savings', { p_room_id: roomId });
+  if (error) throw error;
+  return data as FinanceSavingsSnapshot;
+}
+export async function moveSavings(input: CreateFinanceSavingsMovementInput): Promise<FinanceSavingsResult> {
+  const { data, error } = await supabase.rpc('move_finance_savings', {
+    p_room_id: input.room_id, p_month: input.month, p_type: input.type,
+    p_amount_cents: input.amount_cents, p_request_id: input.request_id,
+  });
+  if (error) throw error;
+  return data as FinanceSavingsResult;
+}
+
+export async function deleteFixedExpense(id: string, userId: string): Promise<boolean> {
+  // The authenticated read enforces room membership/RLS before privileged deletion.
+  const { data: owned, error: readError } = await supabase.from("finance_fixed_expenses")
+    .select("id, room_id").eq("id", id).eq("owner_user_id", userId).maybeSingle();
+  if (readError) throw readError;
+  if (!owned) return false;
+  // Existing FK rules remove schedule occurrences, never their paid transactions.
+  const { data, error } = await getServiceRoleSupabaseClient().from("finance_fixed_expenses")
+    .delete().eq("id", id).eq("room_id", owned.room_id).eq("owner_user_id", userId).select("id").maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
 
 export async function listCategories(roomId: string): Promise<FinanceCategory[]> {
   const columns = "id, code, name, type, room_id, owner_user_id, scope, sort_order, created_at, updated_at";

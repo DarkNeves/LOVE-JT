@@ -8,6 +8,7 @@ type Entry = { query: Query; rows: FinanceFixedOccurrence[]; ready: boolean; err
 
 /** Scheduled rows have their own monthly cache and never enter the movement totals. */
 export class FinanceFixedStore {
+  private deletedDefinitions = new Set<string>();
   private entries = new Map<string, Entry>();
   private listeners = new Set<() => void>();
   private active = true;
@@ -36,7 +37,8 @@ export class FinanceFixedStore {
     entry.request = this.finance.listFixedOccurrences(query).then(rows => {
       if (!this.active) return;
       if (!Array.isArray(rows)) throw new Error('Não foi possível ler os gastos programados.');
-      entry.rows = mergeFixedOccurrences(rows.filter(row => !entry.confirmed.has(row.id)), [...entry.confirmed.values()], this.roomId, this.userId, query.month, query.view);
+      entry.rows = mergeFixedOccurrences(rows.filter(row => !entry.confirmed.has(row.id)), [...entry.confirmed.values()], this.roomId, this.userId, query.month, query.view)
+        .filter(row => !this.deletedDefinitions.has(row.fixed_expense_id));
       for (const row of rows) {
         const confirmed = entry.confirmed.get(row.id);
         if (version === entry.version && confirmed && row.status === confirmed.status && row.transaction_id === confirmed.transaction_id
@@ -95,5 +97,16 @@ export class FinanceFixedStore {
     }
     this.notify();
     queueMicrotask(() => queries.forEach(query => { void this.ensure(query); }));
+  }
+  acceptDeleted(definition: FinanceFixedExpense) {
+    if (!this.active || definition.room_id !== this.roomId || definition.owner_user_id !== this.userId) return;
+    this.deletedDefinitions.add(definition.id);
+    for (const entry of this.entries.values()) {
+      entry.rows = entry.rows.filter(row => row.fixed_expense_id !== definition.id);
+      for (const [id, row] of entry.confirmed) if (row.fixed_expense_id === definition.id) entry.confirmed.delete(id);
+      entry.version += 1;
+      entry.invalid = true;
+    }
+    this.notify();
   }
 }

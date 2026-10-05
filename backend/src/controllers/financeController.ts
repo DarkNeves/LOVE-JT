@@ -9,6 +9,15 @@ function handleError(error: unknown, res: Response, next: NextFunction) {
     return;
   }
   const code = error && typeof error === "object" && "code" in error ? error.code : null;
+  const savingsErrors: Record<string, string> = {
+    PVS01: 'Saldo disponível insuficiente para guardar esse valor.',
+    PVS02: 'Você não tem esse valor guardado na Caixinha.',
+    PVS03: 'Essa tentativa já foi usada com outro valor. Abra uma nova operação.',
+    PVS04: 'Não é possível guardar usando um mês com valores em outra moeda.',
+  };
+  if (savingsErrors[String(code)]) {
+    res.status(400).json({ error: savingsErrors[String(code)] }); return;
+  }
   if (code === "42501") {
     res.status(403).json({ error: "Ação financeira não permitida." });
   } else if (code === "P0002") {
@@ -19,6 +28,22 @@ function handleError(error: unknown, res: Response, next: NextFunction) {
   } else {
     next(error);
   }
+}
+
+export async function getSavings(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try { res.json({ data: await financeService.getSavings(req.query, req.user?.id ?? '') }); }
+  catch (error) { handleError(error, res, next); }
+}
+export async function moveSavings(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try { res.json({ data: await financeService.moveSavings(req.body, req.user?.id ?? '') }); }
+  catch (error) { handleError(error, res, next); }
+}
+
+export async function deleteFixedExpense(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    await financeService.deleteFixedExpense(req.params.fixedExpenseId, req.user?.id ?? "");
+    res.status(204).send();
+  } catch (error) { handleError(error, res, next); }
 }
 
 export async function listCategories(req: AuthenticatedRequest, res: Response, next: NextFunction) {

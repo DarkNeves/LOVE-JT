@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { focalPinchTransform, touchGeometry, type PinchTransform } from '../../utils/pinchGeometry';
+import { mediaZoomTransform } from '../../utils/mediaZoomTransform';
 
 export function useMemoryViewerGestures(
   viewportRef: RefObject<HTMLDivElement | null>,
@@ -39,7 +40,7 @@ export function useMemoryViewerGestures(
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        image!.style.transform = `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`;
+        image!.style.transform = mediaZoomTransform(transform.x, transform.y, transform.scale);
         viewport!.classList.toggle('is-zoomed', transform.scale > 1);
       });
     }
@@ -197,7 +198,7 @@ export function useMemoryViewerGestures(
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
       if (resetKey !== undefined) {
-        image.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        image.style.transform = mediaZoomTransform(0, 0, 1);
         viewport.classList.remove('is-zoomed');
       }
       if (mouseId !== null && viewport.hasPointerCapture(mouseId)) viewport.releasePointerCapture(mouseId);

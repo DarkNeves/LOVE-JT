@@ -34,6 +34,7 @@ const dependencies = {
   'lucide-react': { CirclePlus: 'plus' },
   'react-router-dom': { NavLink: 'link', useLocation: () => location },
   './mainTabs': { MAIN_TABS: tabs },
+  '../../utils/device': { isIOSDevice: () => false },
 };
 const exportsObject = {};
 vm.runInNewContext(ts.transpileModule(read('src/components/navigation/BottomNavigation.tsx'), {

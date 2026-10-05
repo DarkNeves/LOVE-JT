@@ -1,7 +1,10 @@
-import type { PropsWithChildren } from 'react';
+import { createContext, type PropsWithChildren, useContext } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 
 const premiumEase: [number, number, number, number] = [0.22, 1, 0.36, 1];
+const mainTabEase: [number, number, number, number] = [0.4, 0, 0.2, 1];
+// null is a normal route; main tabs expose their active state to one content layer.
+export const MainTabMotionContext = createContext<boolean | null>(null);
 
 export function PageTransition({
   children,
@@ -18,26 +21,31 @@ export function PageTransition({
   onLeaveComplete?: () => void;
 }>) {
   const reduceMotion = useReducedMotion();
+  const mainTabActive = useContext(MainTabMotionContext);
+  const mainTabMotion = mainTabActive !== null;
   const premium = entrance === 'premium';
   const settings = entrance === 'settings';
   return (
     <motion.div
       className={`page-transition${premium ? ' page-transition--premium' : ''}`}
-      initial={reduceMotion || flushTop
+      layoutRoot={mainTabMotion}
+      initial={mainTabMotion && !leaving
+        ? reduceMotion ? false : { opacity: 0.96 }
+        : reduceMotion || flushTop
         ? false
         : settings ? { opacity: 0, x: 12 }
           : premium ? { opacity: 0, y: 10, scale: 0.994 }
             : { y: 3 }}
       animate={leaving
         ? settings ? { opacity: 0, x: 12 } : { opacity: 0, y: -5, scale: 0.995 }
-        : premium ? { opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: 0, scale: 1 }}
+        : mainTabMotion ? { opacity: mainTabActive ? 1 : 0.96 } : { opacity: 1, y: 0, scale: 1 }}
       transition={{
-        duration: reduceMotion ? 0 : settings ? 0.16 : leaving ? 0.18 : premium ? 0.28 : 0.16,
-        ease: premium || settings || leaving ? premiumEase : 'easeOut'
+        duration: reduceMotion ? 0 : mainTabMotion && !leaving ? 0.16 : settings ? 0.16 : leaving ? 0.18 : premium ? 0.28 : 0.16,
+        ease: mainTabMotion && !leaving ? mainTabEase : premium || settings || leaving ? premiumEase : 'easeOut'
       }}
       onAnimationComplete={() => {
         if (leaving) onLeaveComplete?.();
-        else onEnterComplete?.();
+        else if (mainTabActive !== false) onEnterComplete?.();
       }}
     >
       {children}

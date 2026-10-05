@@ -56,10 +56,12 @@ function SegmentedControl<T extends string>({ label, value, options, disabled, o
 const TYPES = [{ id: 'expense', label: 'Saída' }, { id: 'income', label: 'Entrada' }] as const;
 const SCOPES = [{ id: 'personal', label: 'Só eu' }, { id: 'couple', label: 'Do casal' }] as const;
 
-export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSaved, onFixedSaved, editingFixed, onFixedEdited }: {
+export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSaved, onFixedSaved, editingFixed, onFixedEdited, onDeleteFixed, onExitComplete, quickCreateEntry = false, autoFocusAmount = true }: {
   isOpen: boolean; roomId: string; userId: string; onClose: () => void; onSaved: (row: FinanceTransaction) => void;
   onFixedSaved: (row: FinanceFixedOccurrence) => void;
   editingFixed?: FinanceFixedExpense | null; onFixedEdited?: (definition: FinanceFixedExpense) => void;
+  onDeleteFixed?: (definition: FinanceFixedExpense) => void; onExitComplete?: () => void; quickCreateEntry?: boolean;
+  autoFocusAmount?: boolean;
 }) {
   const { finance } = useAppServices();
   const [type, setType] = useState<FinanceTransactionType>('expense');
@@ -163,11 +165,12 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
   return (
     <>
     <BottomSheet isOpen={isOpen} onClose={requestClose} ariaLabel={editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}
-      className="finance-transaction-sheet" style={sheetStyle}>
+      className="finance-transaction-sheet" style={sheetStyle} onExitComplete={onExitComplete} motionPreset={quickCreateEntry ? 'finance' : 'default'}>
       <span className="memory-options-sheet__handle" aria-hidden="true" />
       <header className="finance-transaction-sheet__header">
         <h2>{editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}</h2>
         <button type="button" className="icon-button" onClick={requestClose} disabled={isSaving}
+          data-dialog-initial-focus={!autoFocusAmount ? '' : undefined}
           aria-label="Fechar nova movimentação"><X size={18} aria-hidden="true" /></button>
       </header>
       <form className="form-stack finance-entry-form" onSubmit={submit} noValidate aria-busy={isSaving}>
@@ -179,7 +182,7 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
             <span aria-hidden="true">R$</span>
             <input ref={amountRef} type="text" inputMode="decimal" lang="pt-BR" placeholder="0,00" value={amount}
               maxLength={32} required disabled={isSaving} autoComplete="off" enterKeyHint="next" aria-label="Valor em reais"
-              autoFocus data-dialog-initial-focus=""
+              autoFocus={autoFocusAmount} data-dialog-initial-focus={autoFocusAmount ? '' : undefined}
               aria-invalid={invalidField === 'amount' || undefined} aria-describedby={invalidField === 'amount' ? errorId : undefined}
               onChange={(event) => {
                 if (isBrlAmountInput(event.target.value)) { setAmount(event.target.value); clearError(); }
@@ -247,6 +250,8 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
           </Button>
         </footer>
       </form>
+      {editingFixed?.owner_user_id === userId && onDeleteFixed ? <Button type="button" variant="danger" fullWidth
+        disabled={isSaving} onClick={() => { if (!submittingRef.current) onDeleteFixed(editingFixed); }}>Excluir gasto fixo</Button> : null}
     </BottomSheet>
     <FinanceCategorySheet isOpen={isOpen && categoryOpen} categories={compatibleCategories} selectedId={categoryId}
       style={sheetStyle} onClose={() => setCategoryOpen(false)} onSelect={(id) => {

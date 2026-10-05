@@ -24,6 +24,7 @@ import {
 import { type CSSProperties, type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '../../components/common/Button';
+import { BottomSheet } from '../../components/common/BottomSheet';
 import { Modal } from '../../components/common/Modal';
 import { useAppServices } from '../../services/AppServicesProvider';
 import type {
@@ -547,6 +548,7 @@ export function EventComposerModal({
           : 'Escolha a hora de término';
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={isSaving ? () => undefined : picker ? () => setPicker(null) : onClose}
@@ -557,31 +559,9 @@ export function EventComposerModal({
       resetScrollOnOpen
       title={isEditing ? 'Editar momento' : 'Planejar um momento'}
       description="Comece pelo essencial. Os detalhes adicionais ficam organizados em opções avançadas."
-      overlay={picker ? (
-        <EventDateTimePicker
-          mode={isDatePicker ? 'date' : 'time'}
-          date={pickerDate}
-          time={pickerTime}
-          title={pickerTitle}
-          minDate={picker === 'start-date'
-            ? (isEditing ? null : localDateInputValue(new Date()))
-            : picker === 'end-date' || isRecurrenceEndPicker ? startDate : undefined}
-          onDateChange={isRecurrenceEndPicker
-            ? setRecurrenceUntilDate
-            : isEndPicker ? setEndDate : (value) => {
-              setStartDate(value);
-              if (hasEnd && endDate < value) setEndDate(allDay ? addDays(value, 1) : value);
-              if (recurrenceEndMode === 'until' && recurrenceUntilDate < value) {
-                setRecurrenceUntilDate(addDays(value, 7));
-              }
-            }}
-          onTimeChange={isEndPicker ? setEndTime : setStartTime}
-          onClose={() => setPicker(null)}
-        />
-      ) : undefined}
       footer={
         <>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={isSaving}>Cancelar</Button>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={isSaving || Boolean(picker)}>Cancelar</Button>
           <Button
             type="submit"
             form="event-composer"
@@ -594,7 +574,7 @@ export function EventComposerModal({
         </>
       }
     >
-      <form id="event-composer" onSubmit={submit}>
+      <form id="event-composer" onSubmit={submit} inert={picker ? true : undefined}>
         <div className="event-composer">
           <div className="event-composer__content">
             <section className="event-composer__section event-composer__section--primary">
@@ -883,5 +863,31 @@ export function EventComposerModal({
         </div>
       </form>
     </Modal>
+    <BottomSheet isOpen={isOpen && Boolean(picker)} onClose={() => setPicker(null)}
+      ariaLabel={pickerTitle} className="event-date-time-sheet">
+      <span className="memory-options-sheet__handle" aria-hidden="true" />
+      {picker ? <EventDateTimePicker
+        key={picker}
+        mode={isDatePicker ? 'date' : 'time'}
+        date={pickerDate}
+        time={pickerTime}
+        title={pickerTitle}
+        minDate={picker === 'start-date'
+          ? (isEditing ? null : localDateInputValue(new Date()))
+          : picker === 'end-date' || isRecurrenceEndPicker ? startDate : undefined}
+        onDateChange={isRecurrenceEndPicker
+          ? setRecurrenceUntilDate
+          : isEndPicker ? setEndDate : (value) => {
+            setStartDate(value);
+            if (hasEnd && endDate < value) setEndDate(allDay ? addDays(value, 1) : value);
+            if (recurrenceEndMode === 'until' && recurrenceUntilDate < value) {
+              setRecurrenceUntilDate(addDays(value, 7));
+            }
+          }}
+        onTimeChange={isEndPicker ? setEndTime : setStartTime}
+        onClose={() => setPicker(null)}
+      /> : null}
+    </BottomSheet>
+    </>
   );
 }

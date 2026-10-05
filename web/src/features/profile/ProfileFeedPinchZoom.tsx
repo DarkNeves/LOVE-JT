@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { focalPinchTransform, touchGeometry } from '../../utils/pinchGeometry';
+import { mediaZoomTransform } from '../../utils/mediaZoomTransform';
 
 const RETURN_MS = 280;
 const CLICK_GUARD_MS = 450;
@@ -174,7 +175,7 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey, onOpe
         removePresentation();
       } else {
         presentation.style.transition = `transform ${RETURN_MS}ms cubic-bezier(0.16, 1, 0.3, 1)`;
-        presentation.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        presentation.style.transform = mediaZoomTransform(0, 0, 1);
         returnTimer = window.setTimeout(removePresentation, RETURN_MS);
       }
       expireClickGuard();
@@ -222,7 +223,7 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey, onOpe
       // With origin at the tile's top-left, keep the original midpoint's image
       // pixel under the current midpoint, combining focal zoom and two-finger pan.
       const { x, y, scale } = focalPinchTransform(active.initial, current, { x: active.rect.left, y: active.rect.top });
-      nextTransform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+      nextTransform = mediaZoomTransform(x, y, scale);
       if (!frame) {
         frame = window.requestAnimationFrame(() => {
           frame = 0;
@@ -273,6 +274,13 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey, onOpe
       const clone = image.cloneNode(false) as HTMLImageElement;
       clone.removeAttribute('id');
       clone.removeAttribute('data-export-src');
+      // Freeze the visible resource: a lazy/srcset clone may select another image
+      // or stay undecoded while Safari has already hidden the original bitmap.
+      clone.removeAttribute('srcset');
+      clone.removeAttribute('sizes');
+      clone.loading = 'eager';
+      clone.decoding = 'sync';
+      clone.src = image.currentSrc || image.src;
       clone.alt = '';
       clone.setAttribute('aria-hidden', 'true');
       Object.assign(clone.style, {
@@ -288,11 +296,20 @@ export function ProfileFeedPinchZoom({ children, className = '', mediaKey, onOpe
       presentation.setAttribute('aria-hidden', 'true');
       Object.assign(presentation.style, {
         left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
-        borderRadius: tileStyle.borderRadius, background: tileStyle.backgroundColor,
+        borderRadius: tileStyle.borderRadius, background: 'transparent', visibility: 'hidden',
+        transform: mediaZoomTransform(0, 0, 1),
       });
       presentation.append(clone);
       document.body.append(presentation);
-      tile!.classList.add('is-pinching');
+      const readyPresentation = presentation;
+      const showReadyImage = () => {
+        if (presentation !== readyPresentation || !clone.complete || clone.naturalWidth === 0) return;
+        readyPresentation.style.visibility = 'visible';
+        tile!.classList.add('is-pinching');
+      };
+      clone.addEventListener('load', showReadyImage, { once: true });
+      clone.addEventListener('error', () => { if (presentation === readyPresentation) disposeSession(); }, { once: true });
+      showReadyImage();
       pinch = { ids: [first.identifier, second.identifier], initial, rect };
       guardedContacts = [...pinch.ids];
       document.addEventListener('touchstart', onAdditionalTouch, nonPassiveCapture);

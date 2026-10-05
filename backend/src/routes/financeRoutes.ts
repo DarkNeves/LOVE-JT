@@ -8,6 +8,8 @@ router.use((_req, res, next) => {
   next();
 });
 router.get("/categories", financeController.listCategories);
+router.get('/savings', financeController.getSavings);
+router.post('/savings/movements', financeController.moveSavings);
 router.get("/transactions", financeController.listTransactions);
 router.post("/transactions", financeController.createTransaction);
 router.patch("/transactions/:transactionId", financeController.updateTransaction);
@@ -15,5 +17,6 @@ router.delete("/transactions/:transactionId", financeController.deleteTransactio
 router.get("/fixed-expenses/occurrences", financeController.listFixedOccurrences);
 router.post("/fixed-expenses", financeController.createFixedExpense);
 router.patch("/fixed-expenses/:fixedExpenseId", financeController.editFixedExpense);
+router.delete("/fixed-expenses/:fixedExpenseId", financeController.deleteFixedExpense);
 router.post("/fixed-expenses/occurrences/:occurrenceId/pay", financeController.payFixedOccurrence);
 export default router;

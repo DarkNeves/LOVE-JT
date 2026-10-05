@@ -31,5 +31,6 @@ export function useFinanceFixed(roomId: string, userId: string, view: 'mine' | '
   const refresh = useCallback(() => { void store.ensure({ room_id: roomId, month, view }, true); }, [month, roomId, store, view]);
   const acceptSaved = useCallback((row: Parameters<FinanceFixedStore['acceptSaved']>[0], created = false, reversed = false) => store.acceptSaved(row, created, reversed), [store]);
   const acceptEdited = useCallback((definition: Parameters<FinanceFixedStore['acceptEdited']>[0]) => store.acceptEdited(definition, month), [store, month]);
-  return { ...store.read({ room_id: roomId, month, view }), refresh, acceptSaved, acceptEdited };
+  const acceptDeleted = useCallback((definition: Parameters<FinanceFixedStore['acceptDeleted']>[0]) => store.acceptDeleted(definition), [store]);
+  return { ...store.read({ room_id: roomId, month, view }), refresh, acceptSaved, acceptEdited, acceptDeleted };
 }

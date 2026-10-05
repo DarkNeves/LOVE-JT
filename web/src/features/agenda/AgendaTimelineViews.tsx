@@ -27,6 +27,7 @@ const WEEKDAY = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', timeZone: '
 const MAX_WEEK_ALL_DAY = 2;
 
 interface TimelineViewProps {
+  active?: boolean;
   events: CalendarEventOccurrence[];
   onOpenEvent: (event: CalendarEventOccurrence) => void;
 }
@@ -65,6 +66,11 @@ function useMinuteClock(enabled: boolean) {
 
   useEffect(() => {
     if (!enabled) return undefined;
+    const refresh = () => setNow(new Date());
+    const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refreshVisible);
     let interval = 0;
     const delay = 60_050 - (Date.now() % 60_000);
     const timeout = window.setTimeout(() => {
@@ -74,6 +80,8 @@ function useMinuteClock(enabled: boolean) {
     return () => {
       window.clearTimeout(timeout);
       if (interval) window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refreshVisible);
     };
   }, [enabled]);
 
@@ -154,11 +162,12 @@ function TimelineEventBlock({
     ...positionStyle(position, hourHeight),
     '--agenda-event-category': category.color
   } as CSSProperties;
+  const roomy = ((position.endMinute - position.startMinute) / 60) * hourHeight >= 90;
 
   return (
     <button
       type="button"
-      className={`agenda-timeline-event is-${density}${position.isCompact ? ' is-compact' : ''}${event.status === 'completed' ? ' is-completed' : ''}${event.status === 'cancelled' ? ' is-cancelled' : ''}`}
+      className={`agenda-timeline-event is-${density}${roomy ? ' is-roomy' : ''}${position.isCompact ? ' is-compact' : ''}${event.status === 'completed' ? ' is-completed' : ''}${event.status === 'cancelled' ? ' is-cancelled' : ''}`}
       style={style}
       onClick={() => onOpenEvent(event)}
       aria-label={`Abrir ${event.title}, ${position.timeLabel}, ${event.scope === 'personal' ? 'pessoal' : 'do casal'}`}
@@ -204,13 +213,14 @@ function AllDayChip({
 }
 
 export const AgendaDayView = memo(function AgendaDayView({
+  active = true,
   date,
   events,
   onOpenEvent
 }: AgendaDayViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const todayAtMount = date === localDateInputValue(new Date());
-  const now = useMinuteClock(todayAtMount);
+  const now = useMinuteClock(active && todayAtMount);
   const isToday = date === localDateInputValue(now);
   const allDayEvents = useMemo(() => events.filter((event) => event.all_day), [events]);
   const timedLayout = useMemo(() => layoutTimelineEvents(events), [events]);
@@ -218,6 +228,7 @@ export const AgendaDayView = memo(function AgendaDayView({
   const nowMinute = now.getHours() * 60 + now.getMinutes();
 
   useLayoutEffect(() => {
+    if (!active) return;
     const currentTime = new Date();
     if (date !== localDateInputValue(currentTime)) return;
 
@@ -225,7 +236,10 @@ export const AgendaDayView = memo(function AgendaDayView({
     if (!scrollContainer) return;
 
     positionTimelineAtCurrentTime(scrollContainer, DAY_HOUR_HEIGHT);
-  }, [date]);
+    // Safari may finish sizing a cached/animated panel on the next frame.
+    const frame = window.requestAnimationFrame(() => positionTimelineAtCurrentTime(scrollContainer, DAY_HOUR_HEIGHT));
+    return () => window.cancelAnimationFrame(frame);
+  }, [active, date]);
 
   return (
     <section className="agenda-day-view" aria-label={`Agenda de ${dateLabel ?? date}`}>
@@ -250,15 +264,15 @@ export const AgendaDayView = memo(function AgendaDayView({
       <div ref={scrollContainerRef} className="agenda-day-view__scroll" tabIndex={0} role="region" aria-label="Linha do tempo do dia" data-tab-swipe-ignore>
         <div className="agenda-day-view__timeline" style={timelineStyle(DAY_HOUR_HEIGHT)}>
           <HourAxis hourHeight={DAY_HOUR_HEIGHT} />
+          {isToday ? (
+            <div
+              className="agenda-current-time"
+              style={{ top: timelineOffset(nowMinute, DAY_HOUR_HEIGHT) }}
+              role="img"
+              aria-label={`Agora, ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`}
+            ><span>{String(now.getHours()).padStart(2, '0')}:{String(now.getMinutes()).padStart(2, '0')}</span></div>
+          ) : null}
           <div className="agenda-timeline-lane">
-            {isToday ? (
-              <div
-                className="agenda-current-time"
-                style={{ top: timelineOffset(nowMinute, DAY_HOUR_HEIGHT) }}
-                role="img"
-                aria-label={`Agora, ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`}
-              ><span>{String(now.getHours()).padStart(2, '0')}:{String(now.getMinutes()).padStart(2, '0')}</span></div>
-            ) : null}
             {timedLayout.map((position) => (
               <TimelineEventBlock
                 key={position.event.occurrence_id}
@@ -276,6 +290,7 @@ export const AgendaDayView = memo(function AgendaDayView({
 });
 
 export const AgendaWeekView = memo(function AgendaWeekView({
+  active = true,
   anchorDate,
   events,
   onOpenEvent,
@@ -304,6 +319,7 @@ export const AgendaWeekView = memo(function AgendaWeekView({
   const hasAllDay = days.some(({ key }) => (eventsByDay.get(key) ?? []).some((event) => event.all_day));
 
   useLayoutEffect(() => {
+    if (!active) { positionedWeekRef.current = null; return; }
     const weekKey = days[0]?.key ?? null;
     if (!weekKey || !days.some(({ key }) => key === today)) {
       positionedWeekRef.current = null;
@@ -316,14 +332,19 @@ export const AgendaWeekView = memo(function AgendaWeekView({
     const leadingColumn = todayColumn?.parentElement?.firstElementChild;
     if (!scrollContainer || !todayColumn || !timeGrid || !(leadingColumn instanceof HTMLElement)) return;
 
-    const targetLeft = Math.min(
-      Math.max(0, todayColumn.offsetLeft - leadingColumn.offsetWidth),
-      Math.max(0, scrollContainer.scrollWidth - scrollContainer.clientWidth)
-    );
-    scrollContainer.scrollLeft = targetLeft;
-    positionTimelineAtCurrentTime(scrollContainer, WEEK_HOUR_HEIGHT, timeGrid.offsetTop);
+    const position = () => {
+      const targetLeft = Math.min(
+        Math.max(0, todayColumn.offsetLeft - leadingColumn.offsetWidth),
+        Math.max(0, scrollContainer.scrollWidth - scrollContainer.clientWidth)
+      );
+      scrollContainer.scrollLeft = targetLeft;
+      positionTimelineAtCurrentTime(scrollContainer, WEEK_HOUR_HEIGHT, timeGrid.offsetTop);
+    };
+    position();
+    const frame = window.requestAnimationFrame(position);
     positionedWeekRef.current = weekKey;
-  }, [anchorDate, days, today]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [active, anchorDate, days, today]);
 
   return (
     <section className="agenda-week-view" aria-label="Agenda da semana">

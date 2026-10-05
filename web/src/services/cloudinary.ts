@@ -121,6 +121,11 @@ export function createCloudinaryService(api: ApiClient) {
     },
     fetchExportImage(url: string) {
       return api.getBlob(`/export-image?url=${encodeURIComponent(url)}`);
+    },
+    async createImageDownload(photoId: string, kind: 'memoria' | 'conquista') {
+      const result = await api.post<ApiEnvelope<{ path: string }>>('/media-download/tickets', { photoId: photoId.replace(/:primary$/, ''), kind });
+      if (!result.data.path.startsWith('/media-download/')) throw new Error('Resposta de download inválida.');
+      return `${env.apiBaseUrl}${result.data.path}`;
     }
   };
 }

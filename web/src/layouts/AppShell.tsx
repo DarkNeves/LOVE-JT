@@ -11,6 +11,7 @@ import { Outlet, UNSAFE_LocationContext, useLocation, useNavigate, type Location
 
 import { BottomNavigation } from '../components/navigation/BottomNavigation';
 import { MAIN_TABS, type MainTab } from '../components/navigation/mainTabs';
+import { MainTabMotionContext } from '../components/motion/LoveMotion';
 import { MainTabPage } from './MainTabPage';
 import {
   QuickCreateSheet,
@@ -21,6 +22,7 @@ import { hasTopNativeDialogHistory } from '../components/common/nativeDialogHist
 import { FEED_PINCH_EVENT, type FeedPinchDetail } from '../features/profile/ProfileFeedPinchZoom';
 
 interface TabSlot { path: string; location: Location; }
+const MAIN_TAB_SWIPE_ENABLED = false;
 
 interface SwipeGesture {
   source: 'touch' | 'pointer';
@@ -242,7 +244,7 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
   const isQuickCreateOpen = new URLSearchParams(quickCreateRoute.search).get('quick-create') === '1';
   const pageLocationContext = isQuickCreateOpen && quickCreateBackgroundRef.current.location.pathname === location.pathname
     ? quickCreateBackgroundRef.current : routeLocationContext;
-  // A bounded pair: the active page and the last adjacent page, reused on return.
+  // Keep the previous tab cached; only the active tab is visible, without crossfade.
   const renderedSlots = tabIndex < 0 ? [] : tabSlots.some((slot) => slot.path === location.pathname)
     ? tabSlots : [{ path: location.pathname, location }, ...tabSlots.filter((slot) => slot.path === activePathRef.current).slice(0, 1)];
   // DOM order is physical tab order, independent of which page is active.
@@ -481,12 +483,11 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
     activePathRef.current = location.pathname;
     const width = stageRef.current?.getBoundingClientRect().width ?? window.innerWidth;
     viewportWidthRef.current = width;
-    trackBaseRef.current = -Math.max(0, orderedSlots.findIndex((slot) => slot.path === location.pathname)) * width;
+    trackBaseRef.current = MAIN_TAB_SWIPE_ENABLED ? -Math.max(0, orderedSlots.findIndex((slot) => slot.path === location.pathname)) * width : 0;
     if (tabIndex >= 0) {
-      const previousIndex = MAIN_TABS.findIndex((tab) => tab.path === previousPath);
       setTabSlots((current) => {
         const active = current.find((slot) => slot.path === location.pathname) ?? { path: location.pathname, location };
-        const retained = current.find((slot) => slot.path === previousPath && Math.abs(previousIndex - tabIndex) === 1);
+        const retained = previousPath !== location.pathname ? current.find((slot) => slot.path === previousPath) : undefined;
         return [active, ...(retained ? [{ ...retained, location: previousLocation }] : [])];
       });
       if (previousPath !== location.pathname) {
@@ -514,7 +515,7 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
     const synchronizeGeometry = () => {
       const width = viewport.getBoundingClientRect().width;
       viewportWidthRef.current = width;
-      const nextBase = -Math.max(0, orderedSlots.findIndex((slot) => slot.path === location.pathname)) * width;
+      const nextBase = MAIN_TAB_SWIPE_ENABLED ? -Math.max(0, orderedSlots.findIndex((slot) => slot.path === location.pathname)) * width : 0;
       const baseChanged = nextBase !== trackBaseRef.current;
       trackBaseRef.current = nextBase;
       // The inactive page has its own natural height. It cannot lengthen the
@@ -753,7 +754,7 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
   }, [location.pathname, resetElasticPull, settleElasticPull]);
 
   const startSwipe = (contact: SwipeContact, source: SwipeGesture['source'], target: EventTarget | null) => {
-    if (pinchTileRef.current || swipeBlocked() || tabIndex < 0 || settlingRef.current
+    if (!MAIN_TAB_SWIPE_ENABLED || pinchTileRef.current || swipeBlocked() || tabIndex < 0 || settlingRef.current
       || gestureRef.current || shouldIgnoreSwipe(target, contentRef.current)) return;
     viewportWidthRef.current = viewportRef.current?.getBoundingClientRect().width ?? window.innerWidth;
     stageRef.current?.classList.remove('is-settling');
@@ -896,6 +897,7 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
 
   useEffect(() => {
     const surface = contentRef.current;
+    if (!MAIN_TAB_SWIPE_ENABLED) return;
     if (!surface) return;
     const start = (event: TouchEvent) => touchSwipeHandlersRef.current?.start(event);
     const move = (event: TouchEvent) => touchSwipeHandlersRef.current?.move(event);
@@ -935,6 +937,7 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
           <div
             ref={stageRef}
             className="app-tab-swipe__stage"
+            data-main-tab-motion={MAIN_TAB_SWIPE_ENABLED ? undefined : 'subtle'}
             onTransitionEnd={(event) => {
               if (event.target !== event.currentTarget || event.propertyName !== 'transform') return;
               finishSettling();
@@ -948,6 +951,7 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
               return (
                 <div
                   key={slot.path}
+                  style={{ visibility: !MAIN_TAB_SWIPE_ENABLED && !active ? 'hidden' : undefined }}
                   ref={(element) => {
                     if (active) currentPageRef.current = element;
                   }}
@@ -966,7 +970,9 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
                     className="app-tab-swipe__page-content"
                   >
                     <UNSAFE_LocationContext.Provider value={slotLocationContext}>
-                      <MainTabPage path={slot.path} homeReady={active && bootReady} active={active} />
+                      <MainTabMotionContext.Provider value={MAIN_TAB_SWIPE_ENABLED ? null : active}>
+                        <MainTabPage path={slot.path} homeReady={active && bootReady} active={active} />
+                      </MainTabMotionContext.Provider>
                     </UNSAFE_LocationContext.Provider>
                   </div>
                 </div>

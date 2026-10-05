@@ -9,6 +9,7 @@ import {
 
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { getCloudinaryImageUrl } from '../../services/posts';
+import { mediaZoomTransform } from '../../utils/mediaZoomTransform';
 
 interface Point {
   x: number;
@@ -220,7 +221,7 @@ export function AvatarZoomSheet({
           src={getCloudinaryImageUrl(imageUrl, 'viewer')}
           alt={`Foto de perfil de ${name ?? 'seu amor'}`}
           draggable={false}
-          style={{ transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})` }}
+          style={{ transform: mediaZoomTransform(transform.x, transform.y, transform.scale) }}
         />
       </div>
       <footer>

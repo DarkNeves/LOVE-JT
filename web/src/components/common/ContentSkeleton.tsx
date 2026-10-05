@@ -26,8 +26,8 @@ export function ContentSkeleton({ variant, label = 'Carregando conteúdo…' }: 
   }
   if (variant === 'memories') {
     return (
-      <div className="content-skeleton" role="status" aria-label={label}>
-        <div className="skeleton-panel skeleton-memory-card"><div><i /><span><Line short /><Line /></span></div><b /><span><Line /><Line short /></span></div>
+      <div className="content-skeleton content-skeleton--memories" role="status" aria-label={label}>
+        {[0, 1, 2].map(index => <div key={index} className="skeleton-panel skeleton-memory-card" aria-hidden="true"><div><i /><span><Line short /><Line /></span></div><b /><span><Line /><Line short /></span></div>)}
       </div>
     );
   }

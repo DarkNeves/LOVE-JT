@@ -11,11 +11,21 @@ import type {
   FinanceFixedExpense,
   FinanceDeleteResult,
   UpdateFinanceFixedExpenseInput,
+  CreateFinanceSavingsMovementInput, FinanceSavingsSnapshot, FinanceSavingsResult,
 } from '../types/domain';
 import type { ApiClient, ApiEnvelope } from './http';
 
 export function createFinanceService(api: ApiClient) {
   return {
+    async getSavings(roomId: string) {
+      const query = new URLSearchParams({ room_id: roomId });
+      const result = await api.get<ApiEnvelope<FinanceSavingsSnapshot>>(`/finance/savings?${query}`);
+      return result.data;
+    },
+    async moveSavings(input: CreateFinanceSavingsMovementInput) {
+      const result = await api.post<ApiEnvelope<FinanceSavingsResult>>('/finance/savings/movements', input);
+      return result.data;
+    },
     async listCategories(roomId: string) {
       const query = new URLSearchParams({ room_id: roomId });
       const result = await api.get<ApiEnvelope<FinanceCategory[]>>(`/finance/categories?${query}`);
@@ -65,6 +75,9 @@ export function createFinanceService(api: ApiClient) {
     async editFixedExpense(id: string, input: UpdateFinanceFixedExpenseInput) {
       const result = await api.patch<ApiEnvelope<FinanceFixedExpense>>(`/finance/fixed-expenses/${encodeURIComponent(id)}`, input);
       return result.data;
+    },
+    async removeFixedExpense(id: string) {
+      await api.delete<void>(`/finance/fixed-expenses/${encodeURIComponent(id)}`);
     },
   };
 }

@@ -30,6 +30,7 @@ import {
   retainImageSources
 } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
+import { mediaZoomTransform } from '../../utils/mediaZoomTransform';
 
 interface Point {
   x: number;
@@ -734,7 +735,7 @@ export function PhotoViewer({
       transformFrameRef.current = 0;
       const current = transformRef.current;
       if (imageFrameRef.current) {
-        imageFrameRef.current.style.transform = `translate3d(${current.x}px, ${current.y}px, 0) scale(${current.scale})`;
+        imageFrameRef.current.style.transform = mediaZoomTransform(current.x, current.y, current.scale);
       }
       if (scaleLabelRef.current) scaleLabelRef.current.textContent = `${Math.round(current.scale * 100)}%`;
       viewportRef.current?.classList.toggle('is-zoomed', current.scale > 1);

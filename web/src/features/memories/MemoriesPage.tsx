@@ -21,7 +21,8 @@ import { MemoryCardVisual } from './MemoryCardVisual';
 import { MonthlyGoalCardVisual } from './MonthlyGoalCardVisual';
 import { GalleryPhotoViewer, type GalleryViewerSelection } from './GalleryPhotoViewer';
 import { MemoryPhotoViewer, type MemoryViewerPhoto } from './MemoryPhotoViewer';
-import { downloadImageCollection } from './memoryImageActions';
+import { downloadImageCollection, type NativeDownloadUrl } from './memoryImageActions';
+import { useAppServices } from '../../services/AppServicesProvider';
 
 const MemoryShareStudio = lazy(() => import('./MemoryShareStudio').then((module) => ({ default: module.MemoryShareStudio })));
 
@@ -108,6 +109,7 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
   onRespondDeletion: (decision: 'approve' | 'reject') => Promise<void>;
   onOpenAuthor?: () => void;
 }) {
+  const { cloudinary } = useAppServices();
   const [menuOpen, setMenuOpen] = useState(false);
   const [deletionOpen, setDeletionOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -152,7 +154,7 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
               onClick={() => {
                 setIsDownloading(true);
                 setDownloadError(null);
-                void downloadMemoryImages(post, post.media_url).then(() => setMenuOpen(false)).catch(() => {
+                void downloadMemoryImages(post, post.media_url, cloudinary.createImageDownload).then(() => setMenuOpen(false)).catch(() => {
                   setDownloadError('Não foi possível baixar todas as fotos. Tente novamente.');
                 }).finally(() => setIsDownloading(false));
               }}
@@ -273,6 +275,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, 
   onInteraction: (liked: boolean, favorited: boolean) => void;
   onDelete: () => Promise<void>;
 }) {
+  const { cloudinary } = useAppServices();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
@@ -283,7 +286,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, 
     setIsWorking(true);
     setMenuError(null);
     try {
-      await downloadGoalImages(goal);
+      await downloadGoalImages(goal, undefined, cloudinary.createImageDownload);
       setMenuOpen(false);
     } catch {
       setMenuError(photoCount > 1 ? 'Não foi possível baixar todas as fotos. Tente novamente.' : 'Não foi possível baixar a imagem. Tente novamente.');
@@ -361,22 +364,22 @@ function isIOSDevice() {
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
-async function downloadMemoryImages(post: CouplePost, singleImageUrl: string) {
+async function downloadMemoryImages(post: CouplePost, singleImageUrl: string, createUrl: NativeDownloadUrl) {
   const media = postMediaItems(post);
   return downloadImageCollection(
-    media.length > 1 ? media.map((item) => item.url) : [singleImageUrl],
+    media.map((item) => ({ imageUrl: media.length > 1 ? item.url : singleImageUrl, photoId: item.id })),
     post.created_at,
-    'memoria'
+    'memoria', createUrl
   );
 }
 
-async function downloadGoalImages(goal: MonthlyGoal, fallbackImageUrl?: string) {
-  const imageUrls = goal.completion_photos.map((photo) => photo.media_url);
-  if (imageUrls.length === 0 && fallbackImageUrl) imageUrls.push(fallbackImageUrl);
+async function downloadGoalImages(goal: MonthlyGoal, fallbackImageUrl: string | undefined, createUrl: NativeDownloadUrl) {
+  const imageUrls = goal.completion_photos.map((photo) => ({ imageUrl: photo.media_url, photoId: photo.id }));
+  if (imageUrls.length === 0 && fallbackImageUrl) imageUrls.push({ imageUrl: fallbackImageUrl, photoId: goal.id });
   return downloadImageCollection(
     imageUrls,
     goal.completion_date ?? goal.completed_at ?? goal.created_at,
-    'conquista'
+    'conquista', createUrl
   );
 }
 
@@ -390,6 +393,7 @@ function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onS
   onRequest: () => Promise<void>;
   onRespond: (decision: 'approve' | 'reject') => Promise<void>;
 }) {
+  const { cloudinary } = useAppServices();
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [deletionOpen, setDeletionOpen] = useState(false);
@@ -402,7 +406,7 @@ function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onS
     setIsDownloading(true);
     setDownloadError(null);
     try {
-      await downloadMemoryImages(post, imageUrl);
+      await downloadMemoryImages(post, imageUrl, cloudinary.createImageDownload);
     } catch {
       setDownloadError(photoCount > 1 ? 'Não foi possível baixar todas as fotos. Tente novamente.' : 'Não foi possível baixar a imagem. Tente novamente.');
     } finally {
@@ -443,6 +447,7 @@ function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onShare, onIn
   onInteraction: (liked: boolean, favorited: boolean) => void;
   onDelete: () => Promise<void>;
 }) {
+  const { cloudinary } = useAppServices();
   const [confirming, setConfirming] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -455,7 +460,7 @@ function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onShare, onIn
     setIsWorking(true);
     setError(null);
     try {
-      await downloadGoalImages(goal, imageUrl);
+      await downloadGoalImages(goal, imageUrl, cloudinary.createImageDownload);
     } catch {
       setError(photoCount > 1 ? 'Não foi possível baixar todas as fotos. Tente novamente.' : 'Não foi possível baixar a imagem. Tente novamente.');
     } finally {
@@ -496,6 +501,7 @@ export function MemoriesPage() {
   const { user, partner, userId } = useSessionBootstrap();
   const requestedId = (location.state as { photoId?: string } | null)?.photoId
     ?? new URLSearchParams(location.search).get('memory') ?? undefined;
+  const requestedPhotoId = (location.state as { memoryPhotoId?: string } | null)?.memoryPhotoId;
   const [detailPostId, setDetailPostId] = useState(requestedId);
   const memories = useMemories(detailPostId);
   const [requestedMemoryMissing, setRequestedMemoryMissing] = useState(false);
@@ -548,13 +554,19 @@ export function MemoriesPage() {
       setRequestedMemoryMissing(!found);
       if (found) {
         setFilter('all');
-        setSelectedPhotoId(`${requestedId}:primary`);
+        if (requestedPhotoId) {
+          const post = memories.items.find((item) => item.id === requestedId
+            && postMediaItems(item).some((photo) => photo.id === requestedPhotoId));
+          setView('feed');
+          setSelectedPhotoId(null);
+          if (post) setGalleryMemoryAnchor(`memory-post-${post.id}`);
+        } else setSelectedPhotoId(`${requestedId}:primary`);
         const search = new URLSearchParams(location.search);
         search.delete('memory');
         navigate({ pathname: location.pathname, search: search.toString() }, { replace: true, state: null });
       }
     }
-  }, [detailPostId, location.pathname, location.search, memories.items, memories.status, navigate, requestedId]);
+  }, [detailPostId, location.pathname, location.search, memories.items, memories.status, navigate, requestedId, requestedPhotoId]);
 
   const authors = useMemo(
     () => new Map([

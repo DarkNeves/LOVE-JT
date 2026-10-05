@@ -2,6 +2,7 @@ import { CirclePlus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { MAIN_TABS } from './mainTabs';
+import { isIOSDevice } from '../../utils/device';
 
 interface BottomNavigationProps {
   isQuickCreateOpen: boolean;
@@ -15,6 +16,7 @@ export function BottomNavigation({ isQuickCreateOpen, onQuickCreate }: BottomNav
   useEffect(() => {
     const navigation = dockRef.current;
     if (!navigation) return;
+    navigation.classList.toggle('is-ios', isIOSDevice());
 
     let maxScrollY = 0;
     const measureScrollLimit = () => {

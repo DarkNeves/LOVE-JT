@@ -16,6 +16,7 @@ function load(file, dependencies = {}, globals = {}) {
   return exports;
 }
 class Surface {
+  getBoundingClientRect() { return { width: this.clientWidth }; }
   style = {}; clientWidth = 390; classes = new Set(); captures = new Set(); listeners = new Map();
   classList = { add: (...values) => values.forEach((v) => this.classes.add(v)), remove: (...values) => values.forEach((v) => this.classes.delete(v)), contains: (v) => this.classes.has(v) };
   addEventListener(type, fn) { if (!this.listeners.has(type)) this.listeners.set(type, new Set()); this.listeners.get(type).add(fn); }
@@ -25,14 +26,14 @@ class Surface {
   releasePointerCapture(id) { this.captures.delete(id); }
   emit(type, props) { for (const fn of this.listeners.get(type) ?? []) fn({ type, cancelable: true, preventDefault() {}, ...props }); }
 }
-function swipeFixture(index = 1, reduced = false) {
+function swipeFixture(index = 1, reduced = false, ios = false) {
   const viewport = new Surface(), track = new Surface(), frames = new Map(), timers = new Map(); let sequence = 0, cleanup;
   const window = { requestAnimationFrame(fn) { frames.set(++sequence, fn); return sequence; }, cancelAnimationFrame(id) { frames.delete(id); },
     setTimeout(fn) { timers.set(++sequence, fn); return sequence; }, clearTimeout(id) { timers.delete(id); } };
   const commits = [];
   const { useGallerySwipe } = load('src/features/memories/useGallerySwipe.ts', { react: {
     useRef: (value) => ({ current: value }), useCallback: (fn) => fn, useLayoutEffect: (fn) => { cleanup = fn(); },
-  } }, { window });
+  }, '../../utils/device': { isIOSDevice: () => ios } }, { window });
   const navigate = useGallerySwipe({ current: viewport }, { current: track }, index, 5, true, reduced, (value) => commits.push(value));
   const finger = (x, y = 100, identifier = 1) => ({ clientX: x, clientY: y, identifier });
   const event = (type, x, time, y = 100) => viewport.emit(type, { timeStamp: time, touches: type === 'touchend' || type === 'touchcancel' ? [] : [finger(x, y)], changedTouches: [finger(x, y)] });
@@ -61,6 +62,12 @@ swipe.navigate(1);
 assert.deepEqual(swipe.commits, [], 'Zoom/pan cannot accidentally navigate'); swipe.cleanup();
 assert.equal(swipe.frames.size, 0); assert.equal(swipe.timers.size, 0);
 swipe = swipeFixture(1, true); swipe.navigate(1); assert.deepEqual(swipe.commits, [2], 'Reduced motion commits immediately'); swipe.cleanup();
+swipe = swipeFixture(1, false, true);
+swipe.event('touchstart', 300, 0); swipe.event('touchmove', 160, 200);
+swipe.event('touchend', 160, 250);
+assert.match(swipe.track.style.transition, /transform 2\d\dms cubic-bezier\(0.25, 0.8, 0.25, 1\)/, 'iPhone gets a longer, natural snap');
+assert.equal(swipe.frames.size, 0, 'Final drag sample is committed before snap');
+assert.deepEqual(swipe.commits, []); swipe.finish(); assert.deepEqual(swipe.commits, [2]); swipe.cleanup();
 
 // Session LRU keeps visited bitmaps/slides, plus three ahead and one behind.
 const refs = [], pendingEffects = [], imageInstances = []; let cursor = 0;
@@ -104,9 +111,10 @@ bufferCleanups.forEach((cleanup) => cleanup?.());
 // Download gets file MIME on iPhone, original MIME on Android, never share.
 const downloads = [], createdBlobs = []; let shares = 0, platform = 'iPhone';
 const navigator = { get userAgent() { return platform; }, platform: '', maxTouchPoints: 1, share() { shares++; } };
-const actions = load('src/features/memories/memoryImageActions.ts', {}, { navigator, Blob,
+const device = load('src/utils/device.ts', {}, { navigator });
+const actions = load('src/features/memories/memoryImageActions.ts', { '../../utils/device': device }, { navigator, Blob,
   URL: { createObjectURL(blob) { createdBlobs.push(blob); return 'blob:download'; }, revokeObjectURL() {} },
-  document: { createElement() { return { click() { downloads.push({ name: this.download, type: this.type }); }, remove() {} }; }, body: { appendChild() {} } },
+  document: { createElement() { return { click() { downloads.push({ name: this.download, type: this.type, href: this.href }); }, remove() {} }; }, body: { appendChild() {} } },
   window: { setTimeout(fn) { fn(); } }, fetch: async () => ({ ok: true, blob: async () => new Blob(['image'], { type: 'image/jpeg' }) }),
 });
 actions.triggerImageDownload({ blob: new Blob(['photo'], { type: 'image/jpeg' }), filename: 'photo.jpg', mime: 'image/jpeg' });
@@ -148,7 +156,7 @@ assert.equal(categoryPreparations.length, 1, 'Categories prepare while the creat
 assert.equal(walk(closingCreation, (node) => node.type === 'finance-form'), null, 'Preparation never mounts another sheet');
 assert.ok(closingCreation.props.className.includes('is-finance-handoff'));
 const closingCleanups = creationEffects.splice(0).map(fn => fn());
-assert.equal(exitTimers[0].duration, 180, 'Short fallback is a safeguard, not the normal handoff');
+assert.equal(exitTimers[0].duration, 200, 'Short fallback is a safeguard, not the normal handoff');
 assert.equal(handoffs, 0, 'Finance waits until the preceding sheet clears');
 const closingPanel = walk(closingCreation, node => node.props?.className === 'bottom-sheet quick-create-sheet');
 const panelTarget = {};
@@ -186,8 +194,63 @@ walk(homeTree, (node) => node.type === 'modal').props.onClose(); homeTree = rend
 assert.equal(walk(homeTree, (node) => node.type === 'modal').props.isOpen, false);
 
 platform = 'iPhone';
-actions.downloadImageCollection(['photo-a', 'photo-b'], '2026-10-05', 'memoria').then(() => {
+actions.downloadImageCollection(['photo-a', 'photo-b'], '2026-10-05', 'memoria').then(async () => {
   assert.equal(shares, 0, 'Multi-photo download never calls the iPhone share sheet');
   assert.equal(downloads.length, 4);
-  console.log('PASS: animated swipe/velocity/snapback/edges/zoom, bounded buffer, download MIME and no share, finance handoff and local special-date popup');
+  const nativeCalls = [];
+  await actions.downloadImage('https://res.cloudinary.com/photo.jpg', '2026-10-05', 'memoria', {
+    photoId: 'real-photo-id', async createUrl(id, kind) { nativeCalls.push({ id, kind }); return 'https://backend.test/media-download/signed-ticket'; },
+  });
+  assert.equal(nativeCalls[0].id, 'real-photo-id');
+  assert.equal(downloads.at(-1).href, 'https://backend.test/media-download/signed-ticket', 'iPhone navigates to the attachment endpoint');
+  assert.equal(createdBlobs.length, 4, 'Native download creates no original-image Blob');
+
+  // Native ticket is scoped, signed, expires, and rechecks access before fetching.
+  let allowed = true, upstreamCalls = 0, now = Date.now();
+  class DownloadClock extends Date { static now() { return now; } }
+  const photoId = '11111111-1111-4111-8111-111111111111';
+  const media = load('../backend/src/services/mediaDownloadService.ts', {
+    'node:crypto': require('node:crypto'),
+    '../models/mediaDownloadModel': { async findAccessibleImage(id, kind, user) {
+      return allowed && id === photoId && kind === 'memoria' && user === 'self'
+        ? 'https://res.cloudinary.com/test-cloud/image/upload/v1/photo.jpg' : null;
+    } },
+  }, { Buffer, URL, Date: DownloadClock, process: { env: { CLOUDINARY_CLOUD_NAME: 'test-cloud', MEDIA_DOWNLOAD_SECRET: 'test-key-'.repeat(8) } },
+    fetch: async (url, options) => { upstreamCalls++; assert.equal(options.redirect, 'error');
+      assert.ok(url.startsWith('https://res.cloudinary.com/test-cloud/'));
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/jpeg' } }); } });
+  await assert.rejects(media.createDownloadTicket(photoId, 'memoria', 'other'));
+  await assert.rejects(media.createDownloadTicket('https://example.com/image.jpg', 'memoria', 'self'));
+  for (const url of ['https://example.com/a.jpg', 'http://res.cloudinary.com/test-cloud/image/upload/a.jpg',
+    'https://res.cloudinary.com/other-cloud/image/upload/a.jpg', 'https://user:pass@res.cloudinary.com/test-cloud/image/upload/a.jpg']) {
+    assert.throws(() => media.validateDownloadSource(url));
+  }
+  const issued = await media.createDownloadTicket(photoId, 'memoria', 'self');
+  const ticket = issued.path.slice('/media-download/'.length);
+  assert.throws(() => media.readDownloadTicket(`${ticket.slice(0, -1)}!`));
+  allowed = false;
+  await assert.rejects(media.fetchDownload(ticket, new AbortController().signal));
+  assert.equal(upstreamCalls, 0, 'Revoked membership prevents fetching');
+  allowed = true;
+  const downloaded = await media.fetchDownload(ticket, new AbortController().signal);
+  assert.equal(downloaded.mime, 'image/jpeg');
+  assert.match(downloaded.filename, /^[a-z0-9-]+\.jpg$/);
+  const { Writable } = require('node:stream');
+  class DownloadResponse extends Writable {
+    headers = new Map(); chunks = [];
+    setHeader(name, value) { this.headers.set(name, value); }
+    _write(chunk, _encoding, done) { this.chunks.push(chunk); done(); }
+  }
+  const endpoint = load('../backend/src/controllers/mediaDownloadController.ts', {
+    'node:stream': require('node:stream'), 'node:stream/promises': require('node:stream/promises'),
+    '../services/mediaDownloadService': media,
+  }, { AbortController, setTimeout, clearTimeout });
+  const response = new DownloadResponse();
+  await endpoint.downloadMedia({ params: { ticket } }, response, error => assert.fail(String(error)));
+  assert.equal(response.headers.get('Content-Type'), 'image/jpeg');
+  assert.match(response.headers.get('Content-Disposition'), /^attachment; filename="[a-z0-9-]+\.jpg"$/);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual([...Buffer.concat(response.chunks)], [1, 2, 3], 'Backend streams actual image bytes');
+  now += 61_000; assert.throws(() => media.readDownloadTicket(ticket));
+  console.log('PASS: Android/iPhone gallery gestures, bounded cache, quick finance handoff, native attachment helper, scoped/expiring download tickets, Cloudinary allowlist and revoked-access guard');
 }).catch((error) => { console.error(error); process.exitCode = 1; });

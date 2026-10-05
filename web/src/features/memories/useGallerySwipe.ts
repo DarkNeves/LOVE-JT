@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react';
+import { isIOSDevice } from '../../utils/device';
 
 export function gallerySwipeDirection(dx: number, velocity: number, width: number): -1 | 0 | 1 {
   if (Math.abs(dx) < Math.min(90, width * 0.22) && !(Math.abs(dx) > 12 && Math.abs(velocity) > 0.45 && Math.sign(dx) === Math.sign(velocity))) return 0;
@@ -18,6 +19,7 @@ export function useGallerySwipe(
     const viewport = viewportRef.current, track = trackRef.current;
     if (!viewport || !track) return;
     let width = viewport.clientWidth;
+    const ios = isIOSDevice();
     let frame = 0, timer = 0, offset = 0;
     let settling: { direction: -1 | 0 | 1 } | null = null;
     let gesture: { id: number; source: 'touch' | 'mouse'; x: number; y: number; axis: 'x' | 'y' | null; samples: { x: number; time: number }[] } | null = null;
@@ -41,9 +43,16 @@ export function useGallerySwipe(
       if (!hasNeighbor(direction)) direction = 0;
       settling = { direction };
       const target = -direction * width;
+      if (ios) {
+        // Commit the final RAF sample before snapping; never measure during drag.
+        translate(offset);
+        track.getBoundingClientRect();
+      }
       track.classList.remove('is-dragging'); track.classList.add('is-settling');
-      const duration = reduced ? 0 : Math.round(Math.max(130, Math.min(210, 130 + Math.abs(target - offset) / Math.max(1, width) * 80)));
-      track.style.transition = `transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      const duration = reduced ? 0 : ios
+        ? Math.round(Math.max(210, Math.min(290, 210 + Math.abs(target - offset) / Math.max(1, width) * 80)))
+        : Math.round(Math.max(130, Math.min(210, 130 + Math.abs(target - offset) / Math.max(1, width) * 80)));
+      track.style.transition = `transform ${duration}ms ${ios ? 'cubic-bezier(0.25, 0.8, 0.25, 1)' : 'cubic-bezier(0.22, 1, 0.36, 1)'}`;
       translate(target);
       if (!duration || Math.abs(target - offset) < 0.5) finish();
       else timer = window.setTimeout(finish, duration + 40);

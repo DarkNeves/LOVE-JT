@@ -14,6 +14,7 @@ import { useDialogFocus } from './useDialogFocus';
 interface ModalProps extends PropsWithChildren {
   isOpen: boolean;
   onClose: () => void;
+  onExitComplete?: () => void;
   title: string;
   description?: string;
   footer?: ReactNode;
@@ -29,6 +30,7 @@ interface ModalProps extends PropsWithChildren {
 export function Modal({
   isOpen,
   onClose,
+  onExitComplete,
   title,
   description,
   footer,
@@ -76,7 +78,7 @@ export function Modal({
   };
 
   return createPortal(
-    <AnimatePresence>
+    <AnimatePresence onExitComplete={onExitComplete}>
       {isOpen ? (
         <motion.div
           className={`modal-backdrop${backdropVariant === 'light-blur' ? ' modal-backdrop--light-blur' : ''}${backdropVariant === 'strong-blur' ? ' modal-backdrop--strong-blur' : ''}${backdropClassName ? ` ${backdropClassName}` : ''}`}

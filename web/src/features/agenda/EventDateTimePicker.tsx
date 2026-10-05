@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { LoveDatePicker } from '../../components/common/LoveDatePicker';
 import { localDateInputValue } from '../../utils/date';
@@ -28,7 +29,18 @@ export function EventDateTimePicker({
   onTimeChange,
   onClose
 }: EventDateTimePickerProps) {
-  const [selectedHour, selectedMinute] = time.split(':').map(Number);
+  const [draftTime, setDraftTime] = useState(time);
+  const [selectedHour, selectedMinute] = draftTime.split(':').map(Number);
+  const hourListRef = useRef<HTMLDivElement>(null);
+  const minuteListRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (mode !== 'time') return;
+    for (const list of [hourListRef.current, minuteListRef.current]) {
+      const selected = list?.querySelector<HTMLButtonElement>('.is-selected');
+      if (list && selected) list.scrollTop += selected.getBoundingClientRect().top - list.getBoundingClientRect().top
+        - (list.clientHeight - selected.offsetHeight) / 2;
+    }
+  }, [mode]);
 
   if (mode === 'date') {
     return (
@@ -52,7 +64,7 @@ export function EventDateTimePicker({
       <div className="event-time-picker">
         <div>
           <span>Hora</span>
-          <div className="event-time-picker__list">
+          <div ref={hourListRef} className="event-time-picker__list">
             {hours.map((hour) => (
               <button
                 key={hour}
@@ -60,14 +72,14 @@ export function EventDateTimePicker({
                 className={hour === selectedHour ? 'is-selected' : ''}
                 aria-label={`${pad(hour)} horas`}
                 aria-pressed={hour === selectedHour}
-                onClick={() => onTimeChange(`${pad(hour)}:${pad(selectedMinute || 0)}`)}
+                onClick={() => setDraftTime(`${pad(hour)}:${pad(selectedMinute || 0)}`)}
               >{pad(hour)}</button>
             ))}
           </div>
         </div>
         <div>
           <span>Minuto</span>
-          <div className="event-time-picker__list">
+          <div ref={minuteListRef} className="event-time-picker__list">
             {minutes.map((minute) => (
               <button
                 key={minute}
@@ -75,13 +87,13 @@ export function EventDateTimePicker({
                 className={minute === selectedMinute ? 'is-selected' : ''}
                 aria-label={`${pad(minute)} minutos`}
                 aria-pressed={minute === selectedMinute}
-                onClick={() => onTimeChange(`${pad(selectedHour || 0)}:${pad(minute)}`)}
+                onClick={() => setDraftTime(`${pad(selectedHour || 0)}:${pad(minute)}`)}
               >{pad(minute)}</button>
             ))}
           </div>
         </div>
       </div>
-      <button className="event-picker__done" type="button" onClick={onClose}>Concluir</button>
+      <button className="event-picker__done" type="button" onClick={() => { onTimeChange(draftTime); onClose(); }}>Concluir</button>
     </section>
   );
 }

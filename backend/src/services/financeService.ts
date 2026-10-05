@@ -7,11 +7,21 @@ import {
   parseUpdateFinanceTransaction,
 } from "../domain/finance";
 import * as financeModel from "../models/financeModel";
+import { parseFinanceSavingsMovement, parseFinanceSavingsQuery } from '../domain/financeSavings';
 import { parseCreateFinanceFixedExpense, parseFinanceFixedPayment, parseListFinanceFixedOccurrences, parseUpdateFinanceFixedExpense } from "../domain/financeFixed";
 
 // userId is supplied only by the existing auth middleware, never request data.
 function requireUser(userId: string) {
   if (!userId) throw new FinanceError(401, "Autenticação necessária.");
+}
+
+export async function getSavings(input: unknown, userId: string) {
+  requireUser(userId);
+  return financeModel.getSavings(parseFinanceSavingsQuery(input).room_id);
+}
+export async function moveSavings(input: unknown, userId: string) {
+  requireUser(userId);
+  return financeModel.moveSavings(parseFinanceSavingsMovement(input));
 }
 
 export async function listCategories(roomId: unknown, userId: string) {
@@ -65,4 +75,11 @@ export async function payFixedOccurrence(id: unknown, input: unknown, userId: st
 export async function editFixedExpense(id: unknown, input: unknown, userId: string) {
   requireUser(userId);
   return financeModel.editFixedExpense(financeUuid(id), parseUpdateFinanceFixedExpense(input));
+}
+
+export async function deleteFixedExpense(id: unknown, userId: string) {
+  requireUser(userId);
+  if (!await financeModel.deleteFixedExpense(financeUuid(id), userId)) {
+    throw new FinanceError(404, "Gasto fixo não encontrado ou ação não permitida.");
+  }
 }

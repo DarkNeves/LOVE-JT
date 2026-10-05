@@ -90,3 +90,21 @@ export interface FinanceFixedPayment {
 export interface FinanceFixedExpense extends CreateFinanceFixedExpenseInput { id: string; owner_user_id: string; }
 export type UpdateFinanceFixedExpenseInput = Omit<CreateFinanceFixedExpenseInput, "room_id" | "start_month">;
 export interface FinanceDeleteResult { occurrence: FinanceFixedOccurrence | null; }
+export type FinanceSavingsMovementType = 'deposit' | 'withdrawal';
+export interface FinanceSavingsAccount {
+  id: string; room_id: string; owner_user_id: string; name: string; created_at: string; updated_at: string;
+}
+export interface FinanceSavingsMovement {
+  id: string; savings_account_id: string; room_id: string; owner_user_id: string;
+  type: FinanceSavingsMovementType; amount_cents: number; request_id: string; balance_month: string;
+  occurred_at: string; created_at: string;
+}
+export interface FinanceSavingsSnapshot {
+  account: FinanceSavingsAccount | null;
+  /** Aggregate cents/version are strings to preserve precision beyond JSON's safe integer range. */
+  balance_cents: string; version: string; history: FinanceSavingsMovement[];
+}
+export interface CreateFinanceSavingsMovementInput {
+  room_id: string; month: string; type: FinanceSavingsMovementType; amount_cents: number; request_id: string;
+}
+export interface FinanceSavingsResult { snapshot: FinanceSavingsSnapshot; movement: FinanceSavingsMovement; }

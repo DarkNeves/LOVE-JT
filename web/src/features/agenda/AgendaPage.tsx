@@ -1,5 +1,5 @@
 import { BellOff, BellRing, CalendarDays, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
@@ -154,6 +154,7 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const handledDeepLinkRef = useRef<string | null>(null);
   const consumedNavigationRef = useRef<string | null>(null);
+  const wasActiveRef = useRef(false);
   const eventsRequestRef = useRef(0);
   const periodRequestRef = useRef(0);
   const periodEventsWindowRef = useRef<OccurrenceWindow | null>(null);
@@ -197,6 +198,16 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
   const memoryDateKeys = useMemo(() => new Set(memoriesByDate.keys()), [memoriesByDate]);
   const memoryFocusDate = mode === 'day' ? localDateInputValue(cursorDate) : mode === 'month' ? selectedDate : null;
   const pastMemoryFocusDate = memoryFocusDate && memoryFocusDate < todayDateKey ? memoryFocusDate : null;
+
+  useLayoutEffect(() => {
+    const entering = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+    // A cached tab must not reopen an old week; explicit date links still win.
+    if (entering && mode === 'week' && !(navigationState?.agendaDate && consumedNavigationRef.current !== location.key)) {
+      setCursorDate(dateAtLocalNoon(new Date()));
+      setSelectedDate(null);
+    }
+  }, [active, location.key, mode, navigationState?.agendaDate]);
 
   useEffect(() => {
     if (!active || consumedNavigationRef.current === location.key || !navigationState
@@ -508,7 +519,9 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
   }, []);
 
   const changeAgendaMode = useCallback((nextMode: AgendaViewMode) => {
-    if ((nextMode === 'day' || nextMode === 'week') && selectedDate) {
+    if (nextMode === 'week') {
+      setCursorDate(dateAtLocalNoon(new Date()));
+    } else if (nextMode === 'day' && selectedDate) {
       const selected = new Date(`${selectedDate}T12:00:00`);
       if (!Number.isNaN(selected.getTime())) setCursorDate(selected);
     }
@@ -655,12 +668,14 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
           ) : mode === 'day' ? (
             <AgendaDayView
               key={focusedDateKey}
+              active={active}
               date={focusedDateKey}
               events={focusedDayEvents}
               onOpenEvent={openEvent}
             />
           ) : (
             <AgendaWeekView
+              active={active}
               anchorDate={cursorDate}
               events={focusedWeekEvents}
               onOpenEvent={openEvent}

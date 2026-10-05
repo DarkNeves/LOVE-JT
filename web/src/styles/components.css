@@ -240,6 +240,10 @@
 .skeleton-memory-card > div > span { display: grid; width: 45%; gap: 7px; }
 .skeleton-memory-card > b { height: min(78vw, 450px); border-radius: 15px; }
 .skeleton-memory-card > span { display: grid; gap: 7px; padding-top: 13px; }
+.content-skeleton--memories { display: grid; gap: 16px; }
+.content-skeleton--memories .skeleton-memory-card:nth-child(2) > b { height: min(62vw, 360px); }
+.content-skeleton--memories .skeleton-memory-card:nth-child(3) > b { height: min(70vw, 410px); }
+.content-skeleton--memories .skeleton-panel::after { animation-duration: 2s; }
 .skeleton-agenda-rows { padding: 12px; }
 .skeleton-agenda-rows i { height: 72px; border-radius: 17px; }
 .skeleton-note-editor { display: grid; max-width: 600px; min-height: 320px; gap: 16px; margin: 0 auto; padding: 28px; }
@@ -507,9 +511,12 @@ html.has-android-elastic-pull,
 html.has-android-elastic-pull body { overscroll-behavior-y: none; }
 
 .app-shell { --app-swipe-surface: var(--app-background-color); position: relative; z-index: 1; width: 100%; max-width: 100%; min-height: 100vh; min-height: 100dvh; color: var(--app-background-foreground); }
-.app-shell__content { position: relative; isolation: isolate; width: 100%; max-width: 100%; min-height: 100vh; min-height: 100dvh; margin: 0; padding: 0; background: var(--app-swipe-surface); touch-action: pan-y; }
+.app-shell__content { position: relative; isolation: isolate; width: 100%; max-width: 100%; min-height: 100vh; min-height: 100dvh; margin: 0; padding: 0; background: var(--app-swipe-surface); touch-action: auto; }
 .app-tab-swipe__viewport { width: 100%; min-height: 100vh; min-height: 100dvh; overflow: clip; background: var(--app-swipe-surface); }
 .app-tab-swipe__stage { position: relative; display: flex; align-items: flex-start; gap: 0; width: 100%; min-width: 100%; max-width: 100%; transition: none; }
+.app-tab-swipe__stage[data-main-tab-motion="subtle"] { display: grid; }
+.app-tab-swipe__stage[data-main-tab-motion="subtle"] > .app-tab-swipe__page { grid-area: 1 / 1; }
+.app-tab-swipe__stage[data-main-tab-motion="subtle"] > .app-tab-swipe__current { z-index: 1; }
 .app-tab-swipe__stage.is-dragging { transition: none; user-select: none; will-change: transform; }
 .app-tab-swipe__stage.is-settling { will-change: transform; transition: transform var(--tab-swipe-snap-duration, 150ms) cubic-bezier(0.22, 1, 0.36, 1); }
 .app-tab-swipe__page { position: relative; flex: 0 0 100%; width: 100%; min-width: 100%; max-width: 100%; min-height: 100vh; min-height: 100dvh; overflow-x: clip; overflow-y: visible; background: var(--app-swipe-surface); }
@@ -520,6 +527,7 @@ html.has-android-elastic-pull body { overscroll-behavior-y: none; }
 .page-transition { width: 100%; }
 .app-tab-swipe__current > .page-transition,
 .app-tab-swipe__page-content > .page-transition { background: var(--app-swipe-surface); }
+.app-tab-swipe__stage[data-main-tab-motion="subtle"] .app-tab-swipe__page-content > .page-transition { background: transparent; }
 .app-page { width: 100%; }
 
 .love-color-picker { position: relative; z-index: 0; display: grid; width: 100%; max-width: 100%; min-width: 0; grid-column: 1 / -1; justify-self: stretch; }
@@ -648,8 +656,10 @@ html.has-android-elastic-pull body { overscroll-behavior-y: none; }
   transform: translate3d(0, 0, 0);
 }
 
+.bottom-navigation-dock.is-ios { --nav-dock-duration: 340ms; --nav-dock-ease: cubic-bezier(0.25, 0.8, 0.25, 1); }
 @media (prefers-reduced-motion: reduce) {
-  .bottom-navigation-dock { --nav-dock-duration: 0ms; }
+  .bottom-navigation-dock,
+  .bottom-navigation-dock.is-ios { --nav-dock-duration: 0ms; }
 }
 
 .bottom-navigation__item {
@@ -786,6 +796,11 @@ html.has-android-elastic-pull body { overscroll-behavior-y: none; }
 .photo-viewer__image--incoming.is-ready { opacity: 1; }
 .photo-viewer__viewport.is-zoomed .photo-viewer__image-frame.is-ready { overflow: visible; }
 .photo-viewer__viewport.is-interacting .photo-viewer__image-frame { will-change: transform; transition: none; }
+@supports (-webkit-touch-callout: none) {
+  .photo-viewer__slide { contain: layout size style; backface-visibility: visible; -webkit-backface-visibility: visible; }
+  .photo-viewer__viewport.is-interacting .photo-viewer__stage,
+  .photo-viewer__viewport.is-interacting .photo-viewer__image-frame { will-change: auto; }
+}
 .photo-viewer__toolbar,
 .photo-viewer__toolbar,
 .photo-viewer__close { position: absolute; z-index: 3; top: max(15px, env(safe-area-inset-top)); color: var(--overlay-text); background: var(--viewer-control); border: 1px solid var(--viewer-border); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }

@@ -15,7 +15,7 @@ interface BottomSheetProps extends PropsWithChildren {
   ariaLabel: string;
   className?: string;
   backdropClassName?: string;
-  motionPreset?: 'default' | 'profile' | 'quick-create';
+  motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance';
   onExitComplete?: () => void;
   style?: CSSProperties;
 }
@@ -35,6 +35,7 @@ export function BottomSheet({
   const reduceMotion = useReducedMotion();
   const isQuickCreateMotion = motionPreset === 'quick-create';
   const isProfileMotion = motionPreset === 'profile';
+  const isFinanceMotion = motionPreset === 'finance';
   useDialogFocus(sheetRef, isOpen, onClose);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
@@ -75,7 +76,7 @@ export function BottomSheet({
               open: (reduced: boolean) => ({
                 y: 0,
                 opacity: 1,
-                transition: { duration: reduced ? 0 : isProfileMotion ? 0.36 : 0.24, ease: isProfileMotion ? [0.16, 1, 0.3, 1] : [0.22, 1, 0.36, 1] }
+                transition: { duration: reduced ? 0 : isProfileMotion ? 0.36 : isFinanceMotion ? 0.26 : 0.24, ease: isProfileMotion ? [0.16, 1, 0.3, 1] : isFinanceMotion ? [0.22, 0.65, 0.3, 1] : [0.22, 1, 0.36, 1] }
               }),
               closed: (reduced: boolean) => ({
                 y: reduced ? 0 : isQuickCreateMotion ? 52 : '100%',

@@ -2,7 +2,7 @@ import {
   ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight,
   Plus, ReceiptText, Trash2, UsersRound, Wallet,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
@@ -16,15 +16,18 @@ import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { HomeSection } from '../home/HomeSection';
 import { FinanceTransactionSheet } from './FinanceTransactionSheet';
 import { FinanceToast } from './FinanceToast';
-import { financeTotals, formatFinanceCents } from './financeMonth';
+import { financeMonthRange, financeTotals, formatFinanceCents } from './financeMonth';
 import { useFinanceMonth } from './useFinanceMonth';
 import { useFinanceCategories } from './useFinanceCategories';
 import { financeCategoryIcon } from './financeCategoryIcons';
 import { useFinanceFixed } from './useFinanceFixed';
 import { FinanceScheduledCard } from './FinanceScheduledCard';
 import { FinanceCategoryTotalsCard } from './FinanceCategoryTotalsCard';
-import { FinanceDeleteSheet } from './FinanceDeleteSheet';
+import { FinanceDeleteSheet, FinanceFixedDeleteSheet, FinanceFixedOptionsSheet } from './FinanceDeleteSheet';
 import { openFinanceComposer } from './openFinanceComposer';
+import { useFinanceSavings } from './useFinanceSavings';
+import { FinanceSavingsCard } from './FinanceSavingsCard';
+import { availableFinanceBalance } from './FinanceSavingsStore';
 
 type FinanceView = ListFinanceTransactionsInput['view'];
 
@@ -68,12 +71,12 @@ function FinancePeriodHeader({ month, onChange }: { month: Date; onChange: (mont
   );
 }
 
-function FinanceSummaryCard({ income, expense, balance, negative }: { income: string; expense: string; balance: string; negative: boolean }) {
+function FinanceSummaryCard({ income, expense, balance, negative, personal }: { income: string; expense: string; balance: string; negative: boolean; personal: boolean }) {
   return (
     <HomeSection id="finance-month-summary" title="Resumo do mês" icon={Wallet} naturalHeight>
       <dl className="finance-summary">
         <div className={`finance-summary__balance${negative ? ' is-negative' : ''}`}>
-          <dt>Saldo</dt>
+          <dt>{personal ? 'Saldo disponível' : 'Saldo'}</dt>
           <dd>{balance}</dd>
         </div>
         <div className="finance-summary__total finance-summary__total--income">
@@ -94,6 +97,11 @@ export function FinancePage() {
   const navigate = useNavigate();
   const { partner, room, userId } = useSessionBootstrap();
   const [composerOpen, setComposerOpen] = useState(false);
+  const [quickCreateEntry, setQuickCreateEntry] = useState(false);
+  const [deletingFixed, setDeletingFixed] = useState<FinanceFixedExpense | null>(null);
+  const [selectedFixed, setSelectedFixed] = useState<FinanceFixedExpense | null>(null);
+  const pendingFixedAction = useRef<{ action: 'edit' | 'delete'; definition: FinanceFixedExpense } | null>(null);
+  const pendingFixedDelete = useRef<FinanceFixedExpense | null>(null);
   const [editingFixed, setEditingFixed] = useState<FinanceFixedExpense | null>(null);
   const [deletingRow, setDeletingRow] = useState<FinanceTransaction | null>(null);
   const [toastOpen, setToastOpen] = useState(false);
@@ -106,14 +114,20 @@ export function FinancePage() {
   const isCouple = selectedView === 'couple';
   const partnerName = partner?.username?.trim() || 'Seu amor';
   const data = useFinanceMonth(room?.room_id ?? '', userId ?? '', selectedView, selectedMonth);
+  const savings = useFinanceSavings(room?.room_id ?? '', userId ?? '', !isCouple);
   const scheduled = useFinanceFixed(room?.room_id ?? '', userId ?? '', selectedView, selectedMonth);
   const categoryData = useFinanceCategories(room?.room_id ?? '', userId ?? '');
   const categoryById = useMemo(() => new Map(categoryData.categories.map((category) => [category.id, category])), [categoryData.categories]);
   const totals = useMemo(() => data.ready ? financeTotals(data.transactions) : null, [data.ready, data.transactions]);
+  const available = totals ? availableFinanceBalance(totals.balance, selectedView, savings.snapshot) : undefined;
   const display = (value: bigint | undefined) => value === undefined ? '—' : formatFinanceCents(value);
 
   useLayoutEffect(() => {
     setComposerOpen(false);
+    setDeletingFixed(null);
+    setSelectedFixed(null);
+    pendingFixedAction.current = null;
+    pendingFixedDelete.current = null;
     setEditingFixed(null);
     setDeletingRow(null);
     setToastOpen(false);
@@ -138,7 +152,7 @@ export function FinancePage() {
       if (fixed.scope === 'personal') setSelectedView('mine');
       setToastMessage('Gasto fixo adicionado'); setToastOpen(true);
     }
-    if (state.financeOpen) { setEditingFixed(null); setComposerOpen(true); }
+    if (state.financeOpen) { setEditingFixed(null); setQuickCreateEntry(true); setComposerOpen(true); }
     if (state.financeOpen || row || fixed) {
       const { financeOpen: _open, financeCreated: _created, financeFixedCreated: _fixed, ...rest } = state;
       navigate(`${location.pathname}${location.search}`, { replace: true, state: rest });
@@ -173,7 +187,7 @@ export function FinancePage() {
               aria-haspopup="dialog"
               title="Nova movimentação"
               disabled={!room?.room_id || !userId}
-              onClick={() => openFinanceComposer(() => { setToastOpen(false); setEditingFixed(null); setComposerOpen(true); })}
+              onClick={() => openFinanceComposer(() => { setQuickCreateEntry(false); setToastOpen(false); setEditingFixed(null); setComposerOpen(true); })}
             />
           }
         />
@@ -206,7 +220,17 @@ export function FinancePage() {
         </div>
 
         <div className="finance-sections">
-          <FinanceSummaryCard income={display(totals?.income)} expense={display(totals?.expense)} balance={display(totals?.balance)} negative={Boolean(totals && totals.balance < 0n)} />
+          <FinanceSummaryCard income={display(totals?.income)} expense={display(totals?.expense)} balance={display(available)} negative={available !== undefined && available < 0n} personal={!isCouple} />
+
+          {!isCouple && room?.room_id && userId ? <FinanceSavingsCard key={`savings:${userId}:${room.room_id}`}
+            roomId={room.room_id} month={financeMonthRange(selectedMonth).from} snapshot={savings.snapshot}
+            available={available} error={savings.error} onRetry={savings.refresh}
+            onSaved={result => {
+              savings.accept(result.snapshot);
+              const amount = formatFinanceCents(BigInt(result.movement.amount_cents));
+              setToastMessage(result.movement.type === 'deposit' ? `${amount} guardados na Caixinha` : `${amount} voltaram para seu saldo`);
+              setToastOpen(true);
+            }} /> : null}
 
           {isCouple ? (
             <HomeSection title="No casal" icon={UsersRound} naturalHeight>
@@ -220,7 +244,9 @@ export function FinancePage() {
 
           <FinanceScheduledCard key={`${userId}:${room?.room_id}`} rows={scheduled.rows} ready={scheduled.ready}
             error={scheduled.error} userId={userId ?? ''} categories={categoryById} onRetry={scheduled.refresh}
-            onEdit={definition => openFinanceComposer(() => { setEditingFixed(definition); setComposerOpen(true); })}
+            onOpenOptions={definition => {
+              if (definition.owner_user_id === userId) setSelectedFixed(definition);
+            }}
             onPaid={payment => {
               scheduled.acceptSaved(payment.occurrence);
               acceptMovement(payment.transaction);
@@ -259,6 +285,18 @@ export function FinancePage() {
         </div>
         {room?.room_id && userId ? (
           <FinanceTransactionSheet key={`${userId}:${room.room_id}`} isOpen={composerOpen} roomId={room.room_id} userId={userId}
+            quickCreateEntry={quickCreateEntry}
+            autoFocusAmount={!editingFixed}
+            onDeleteFixed={definition => {
+              if (definition.owner_user_id !== userId) return;
+              pendingFixedDelete.current = definition;
+              setComposerOpen(false);
+            }}
+            onExitComplete={() => {
+              const definition = pendingFixedDelete.current;
+              pendingFixedDelete.current = null;
+              if (definition) { setEditingFixed(null); setDeletingFixed(definition); }
+            }}
             editingFixed={editingFixed} onFixedEdited={definition => {
               setComposerOpen(false); setEditingFixed(null); scheduled.acceptEdited(definition);
               setToastMessage('Gasto fixo atualizado'); setToastOpen(true);
@@ -285,6 +323,24 @@ export function FinancePage() {
             setToastMessage('Movimentação excluída'); setToastOpen(true);
           }} />
         <FinanceToast isOpen={toastOpen} message={toastMessage} />
+        <FinanceFixedOptionsSheet key={`options-fixed:${userId}:${room?.room_id}`} definition={selectedFixed} userId={userId ?? ''}
+          onClose={() => { pendingFixedAction.current = null; setSelectedFixed(null); }}
+          onChoose={(action, definition) => {
+            if (definition.owner_user_id !== userId) return;
+            pendingFixedAction.current = { action, definition };
+            setSelectedFixed(null);
+          }} onExitComplete={() => {
+            const pending = pendingFixedAction.current;
+            pendingFixedAction.current = null;
+            if (!pending || pending.definition.owner_user_id !== userId) return;
+            if (pending.action === 'delete') setDeletingFixed(pending.definition);
+            else { setEditingFixed(pending.definition); setQuickCreateEntry(false); setComposerOpen(true); }
+          }} />
+        <FinanceFixedDeleteSheet key={`delete-fixed:${userId}:${room?.room_id}`} definition={deletingFixed} userId={userId ?? ''}
+          onClose={() => setDeletingFixed(null)} onDeleted={definition => {
+            setDeletingFixed(null); scheduled.acceptDeleted(definition);
+            setToastMessage('Gasto fixo excluído'); setToastOpen(true);
+          }} />
       </div>
     </PageTransition>
   );

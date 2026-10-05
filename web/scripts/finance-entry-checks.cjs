@@ -88,7 +88,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function sheetFixture({ categoryFailure = false, viewport, finePointer = false, pageCategories = false, editingFixed } = {}) {
+function sheetFixture({ categoryFailure = false, viewport, finePointer = false, pageCategories = false, editingFixed, autoFocusAmount } = {}) {
   const cells = [];
   const initialized = new Set();
   const effects = [];
@@ -158,7 +158,7 @@ function sheetFixture({ categoryFailure = false, viewport, finePointer = false, 
       if (pageCategories) categoryHook.useFinanceCategories(roomId, 'self');
       output = FinanceTransactionSheet({ isOpen, roomId, userId: 'self', onClose: () => { closed++; isOpen = false; dirty = true; },
         onSaved: (record) => { saved++; savedRecord = record; isOpen = false; dirty = true; },
-        onFixedSaved: (record) => { fixedSaved++; savedRecord = record; isOpen = false; dirty = true; }, editingFixed,
+        onFixedSaved: (record) => { fixedSaved++; savedRecord = record; isOpen = false; dirty = true; }, editingFixed, autoFocusAmount,
         onFixedEdited: (record) => { fixedEdited++; savedRecord = record; isOpen = false; dirty = true; } });
       visit(output, (node) => { if (node.props.ref) node.props.ref.current = { focus() {} }; });
       effects.splice(0).forEach((run) => run());
@@ -329,6 +329,10 @@ async function main() {
   assert.equal(mobile.field('0,00').props['data-dialog-initial-focus'], '');
   assert.equal(mobile.field('0,00').props.autoFocus, true);
   assert.equal(mobile.field('0,00').props.inputMode, 'decimal');
+  const neutral = sheetFixture({ autoFocusAmount: false }); await neutral.flush();
+  assert.equal(neutral.field('0,00').props.autoFocus, false);
+  assert.equal(neutral.field('0,00').props['data-dialog-initial-focus'], undefined, 'Dialog focus must not reopen the keyboard');
+  neutral.unmount();
   viewport.height = 400; viewport.offsetTop = 50;
   listeners.get('resize')(); mobile.render();
   assert.equal(mobile.style().marginBottom, 350, 'Raise sheet above overlaid keyboard');

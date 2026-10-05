@@ -1,3 +1,8 @@
+import { isIOSDevice } from '../../utils/device';
+
+export type NativeDownloadUrl = (photoId: string, kind: 'memoria' | 'conquista') => Promise<string>;
+export interface ImageDownloadTarget { imageUrl: string; photoId: string; }
+
 const extensionByMime: Record<string, string> = {
   'image/avif': 'avif',
   'image/gif': 'gif',
@@ -20,18 +25,30 @@ function downloadExtension(url: string, mime: string) {
   return 'jpg';
 }
 
-export async function downloadImage(imageUrl: string, dateValue: string, kind: 'memoria' | 'conquista' = 'memoria') {
-  const image = await prepareImageDownload(imageUrl, dateValue, kind);
+export async function downloadImage(imageUrl: string, dateValue: string, kind: 'memoria' | 'conquista' = 'memoria',
+  native?: { photoId: string; createUrl: NativeDownloadUrl }, position?: number, signal?: AbortSignal) {
+  if (isIOSDevice() && native) {
+    const url = await native.createUrl(native.photoId, kind);
+    if (signal?.aborted) return;
+    // A real backend attachment navigation lets Safari handle the file itself.
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = ''; anchor.rel = 'noopener'; anchor.referrerPolicy = 'no-referrer';
+    document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    return;
+  }
+  const image = await prepareImageDownload(imageUrl, dateValue, kind, position, signal);
   triggerImageDownload(image);
 }
 
-export async function downloadImageCollection(imageUrls: string[], dateValue: string, kind: 'memoria' | 'conquista') {
-  if (imageUrls.length === 1) return downloadImage(imageUrls[0], dateValue, kind);
+export async function downloadImageCollection(images: (string | ImageDownloadTarget)[], dateValue: string, kind: 'memoria' | 'conquista', createUrl?: NativeDownloadUrl) {
   // Keep one original in flight at a time, including on iPhone. Download never
   // opens navigator.share; sharing remains a separate explicit action.
-  for (let index = 0; index < imageUrls.length; index += 1) {
-    triggerImageDownload(await prepareImageDownload(imageUrls[index], dateValue, kind, index));
-    if (index < imageUrls.length - 1) await new Promise<void>((resolve) => window.setTimeout(resolve, 140));
+  for (let index = 0; index < images.length; index += 1) {
+    const image = images[index];
+    await downloadImage(typeof image === 'string' ? image : image.imageUrl, dateValue, kind,
+      typeof image !== 'string' && createUrl ? { photoId: image.photoId, createUrl } : undefined,
+      images.length > 1 ? index : undefined);
+    if (index < images.length - 1) await new Promise<void>((resolve) => window.setTimeout(resolve, 140));
   }
 }
 
@@ -69,8 +86,7 @@ export async function prepareImageDownload(
 }
 
 export function triggerImageDownload({ blob, filename, mime }: PreparedImageDownload) {
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const ios = isIOSDevice();
   // Mark the payload as a file rather than an inline image for WebKit. The
   // filename keeps its image extension; Android retains the original MIME.
   const downloadBlob = ios ? new Blob([blob], { type: 'application/octet-stream' }) : blob;

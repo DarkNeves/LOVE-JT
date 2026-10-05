@@ -58,6 +58,7 @@ function fixture(state, initiallyActive = true) {
     },
   };
   const jsx = (type, props) => ({ type, props });
+  react.useLayoutEffect = react.useEffect;
   const dependencies = {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-router-dom': { useLocation: () => location, useNavigate: () => navigate },
@@ -99,6 +100,7 @@ function fixture(state, initiallyActive = true) {
     index: () => index,
     nativeBack() { index--; active = false; render(); },
     normalEntry() { active = true; location = { ...initial, state: null, search: '', hash: '', key: 'tab-entry' }; render(); },
+    leaveTab() { active = false; render(); },
   };
 }
 
@@ -143,4 +145,18 @@ eventEntry.render();
 assert.equal(eventEntry.find('Modal').props.isOpen, true, 'Requested event remains open after consuming route state');
 assert.equal(eventEntry.find('Modal').props.title, 'Encontro');
 assert.equal(eventEntry.records[1].state.agendaOrigin, 'home');
+const weekEntry = fixture({ agendaMode: 'month', agendaDate: '2026-01-05' });
+weekEntry.render();
+weekEntry.find('CalendarMonth').props.onSelectDate('2026-01-05'); weekEntry.render();
+weekEntry.find('AgendaShell').props.onModeChange('week'); weekEntry.render();
+assert.equal(dates.localDateInputValue(weekEntry.find('AgendaWeekView').props.anchorDate), dates.localDateInputValue(new Date()),
+  'Opening Semana resets a stale month/selection to today');
+weekEntry.find('AgendaWeekView').props.onSelectDay('2026-01-05'); weekEntry.render();
+assert.equal(weekEntry.find('AgendaDayView').props.date, '2026-01-05', 'Explicit timeline day navigation is preserved');
+const cachedWeek = fixture({ agendaMode: 'week', agendaDate: '2026-01-05' });
+cachedWeek.render();
+assert.equal(dates.localDateInputValue(cachedWeek.find('AgendaWeekView').props.anchorDate), '2026-01-05', 'Explicit date links are preserved');
+cachedWeek.leaveTab(); cachedWeek.normalEntry();
+assert.equal(dates.localDateInputValue(cachedWeek.find('AgendaWeekView').props.anchorDate), dates.localDateInputValue(new Date()),
+  'Returning to a cached week uses today, not its old cursor');
 console.log('Home → Agenda: one-shot parameters, origin, inactive cache, event/date/mode and direct Home back passed.');

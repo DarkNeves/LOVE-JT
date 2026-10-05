@@ -7,15 +7,19 @@ import { Avatar } from '../../components/common/Avatar';
 import { Brand } from '../../components/common/Brand';
 import { useReportHomePrepared } from '../../components/common/BootPresentationContext';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
+import { usePhotoMediaViewer } from '../../components/common/usePhotoMediaViewer';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageTransition } from '../../components/motion/LoveMotion';
-import { decodeImageElement, isIOSWebKitImageEnvironment, markImageReady, preloadImage } from '../../services/imageLoading';
+import { decodeImageElement, isIOSWebKitImageEnvironment, markImageReady } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
+import type { CouplePost } from '../../types/domain';
 import { formatEventDate } from '../../utils/date';
 import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
+import { readSessionData } from '../../utils/sessionDataCache';
 import { deriveBoundedAgendaListOccurrences } from '../agenda/agendaOccurrenceSelectors';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { usePwaUpdate } from '../pwa/PwaUpdateProvider';
+import { GalleryPhotoViewer, type GalleryViewerSelection } from '../memories/GalleryPhotoViewer';
 import { HomeAgendaSmartCards } from './HomeAgendaSmartCards';
 import { HomeSection } from './HomeSection';
 import { RelationshipCardsCarousel } from './RelationshipCardsCarousel';
@@ -81,8 +85,11 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const reduceMotion = useReducedMotion();
-  const { user, partner, room } = useSessionBootstrap();
+  const { user, partner, room, userId } = useSessionBootstrap();
   const data = useHomeData();
+  const galleryViewer = usePhotoMediaViewer<GalleryViewerSelection>();
+  const galleryMemoryIdRef = useRef<string | null>(null);
+  const galleryPostByPhotoIdRef = useRef(new Map<string, string>());
   const agendaReferenceTime = useAgendaReferenceTime();
   const iosWebKit = isIOSWebKitImageEnvironment();
   const [isOpeningMonthlyGoal, setIsOpeningMonthlyGoal] = useState(false);
@@ -160,6 +167,39 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
       .slice(0, 3);
   }, [agendaReferenceTime, data.events, data.eventsWindowEnd]);
 
+  const openRecentPhoto = (post: CouplePost) => {
+    const photoId = postMediaItems(post).find((photo) => photo.id === `${post.id}:primary`)?.id;
+    if (!photoId) return;
+    // Reuse available gallery metadata without delaying the opening for a request.
+    const cached = readSessionData<CouplePost[]>(`memories:${room?.room_id ?? ''}:${userId ?? ''}`);
+    const posts = [...new Map([...(cached.hit ? cached.value : []), ...data.posts].map((item) => [item.id, item])).values()];
+    const date = (item: CouplePost) => {
+      const value = new Date(item.moment_date ? `${item.moment_date}T12:00:00` : item.created_at).getTime();
+      return Number.isNaN(value) ? 0 : value;
+    };
+    posts.sort((left, right) => date(right) - date(left) || new Date(right.created_at).getTime() - new Date(left.created_at).getTime());
+    galleryPostByPhotoIdRef.current = new Map();
+    const photos = posts.flatMap((item) => postMediaItems(item).map((media, position) => {
+      galleryPostByPhotoIdRef.current.set(media.id, item.id);
+      return {
+        id: media.id, imageUrl: media.url,
+        source: getCloudinaryImageUrl(media.url, iosWebKit ? 'feed-cell' : 'feed-feature'),
+        alt: 'Foto da Galeria', dateValue: item.created_at, kind: 'memoria' as const, position,
+      };
+    }));
+    galleryMemoryIdRef.current = null;
+    galleryViewer.open({ photos, photoId });
+  };
+
+  const finishGalleryViewer = () => {
+    galleryViewer.clear();
+    const photoId = galleryMemoryIdRef.current;
+    galleryMemoryIdRef.current = null;
+    const postId = photoId ? galleryPostByPhotoIdRef.current.get(photoId) : undefined;
+    galleryPostByPhotoIdRef.current.clear();
+    if (photoId && postId) navigate('/app/memories', { state: { photoId: postId, memoryPhotoId: photoId } });
+  };
+
   const sections = {
     'smart-summary': (
       <HomeSection
@@ -201,10 +241,7 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
                   key={post.id}
                   type="button"
                   aria-label={post.caption?.trim() ? `Abrir memória: ${post.caption}` : `Abrir memória ${index + 1}`}
-                  onClick={() => {
-                    if (!iosWebKit) void preloadImage(getCloudinaryImageUrl(post.media_url, 'viewer'), 'high');
-                    navigate('/app/memories', { state: { photoId: post.id } });
-                  }}
+                  onClick={() => openRecentPhoto(post)}
                 >
                   <span className="memory-preview-collage__image">
                     <img
@@ -361,7 +398,6 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
             state={{ fromHome: true, backgroundLocation: location }}
             aria-label="Abrir perfil"
           >
-            <span>Perfil</span>
             <Avatar src={user?.photo_url} name={user?.username} size="lg" />
           </Link>
         </header>
@@ -380,6 +416,10 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
           <RefreshCw className={data.isRefreshing ? 'spin' : ''} size={16} />
           {data.isRefreshing ? 'Atualizando…' : 'Atualizar início'}
         </button>
+
+        <GalleryPhotoViewer selection={galleryViewer.photo} isOpen={galleryViewer.isOpen}
+          onClose={galleryViewer.close} onExitComplete={finishGalleryViewer}
+          onGoToMemory={(photoId) => { galleryMemoryIdRef.current = photoId; galleryViewer.close(); }} />
 
       </div>
     </PageTransition>
