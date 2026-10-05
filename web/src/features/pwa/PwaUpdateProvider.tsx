@@ -39,7 +39,7 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
   const [pendingBuild, setPendingBuild] = useState<AppBuildManifest | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [homeReady, setHomeReady] = useState(false);
-  useDialogFocus(overlayRef, isApplyingUpdate, () => undefined);
+  useDialogFocus(overlayRef, isApplyingUpdate, () => undefined, false);
 
   useEffect(() => {
     if (!import.meta.env.PROD) return;

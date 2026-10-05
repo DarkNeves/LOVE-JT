@@ -1,8 +1,11 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
+import { registerNativeDialogBack } from './nativeDialogHistory';
 
 const focusableSelector = 'a[href], button, input, textarea, select, [tabindex], [contenteditable="true"]';
 const dialogs: HTMLElement[] = [];
 let unlockedOverflow = '';
+
+export function hasOpenDialog() { return Boolean(topDialog()); }
 
 function topDialog() {
   let top: HTMLElement | undefined;
@@ -78,7 +81,8 @@ export function useRouteLayerFocus(
 export function useDialogFocus(
   panelRef: RefObject<HTMLElement | null>,
   isOpen: boolean,
-  onClose: () => void
+  onClose: () => void,
+  nativeBack = true
 ) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -92,6 +96,7 @@ export function useDialogFocus(
       document.body.style.overflow = 'hidden';
     }
     dialogs.push(panel);
+    const releaseHistory = nativeBack ? registerNativeDialogBack(() => onCloseRef.current(), () => topDialog() === panel) : undefined;
     const frame = window.requestAnimationFrame(() => {
       if (topDialog() === panel) focusInside(panel);
     });
@@ -127,6 +132,7 @@ export function useDialogFocus(
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('focusin', handleFocus);
     return () => {
+      releaseHistory?.();
       window.cancelAnimationFrame(frame);
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('focusin', handleFocus);
@@ -141,5 +147,5 @@ export function useDialogFocus(
         previousFocus.focus({ preventScroll: true });
       } else if (remaining) focusInside(remaining);
     };
-  }, [isOpen, panelRef]);
+  }, [isOpen, nativeBack, panelRef]);
 }

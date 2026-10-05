@@ -1,5 +1,5 @@
 import { ArrowLeft, Bookmark, Download, Grid2X2, Heart, Images, Pencil, Plus, RefreshCw, Send, Trash2, Trophy } from 'lucide-react';
-import { Component, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
+import { Component, lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { BottomSheet } from '../../components/common/BottomSheet';
@@ -9,7 +9,7 @@ import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PhotoViewer } from '../../components/modals/PhotoViewer';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
-import { decodeImageElement, isIOSWebKitImageEnvironment, preloadImage } from '../../services/imageLoading';
+import { decodeImageElement, preloadImage } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import type { AppUser, CouplePost, MonthlyGoal } from '../../types/domain';
 import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
@@ -19,8 +19,9 @@ import { ConquestPhotoEditor, type ConquestPhotoUpdate } from './ConquestPhotoEd
 import { useMemories } from './useMemories';
 import { MemoryCardVisual } from './MemoryCardVisual';
 import { MonthlyGoalCardVisual } from './MonthlyGoalCardVisual';
+import { GalleryPhotoViewer, type GalleryViewerSelection } from './GalleryPhotoViewer';
 import { MemoryPhotoViewer, type MemoryViewerPhoto } from './MemoryPhotoViewer';
-import { downloadImage, prepareImageDownload, triggerImageDownload } from './memoryImageActions';
+import { downloadImageCollection } from './memoryImageActions';
 
 const MemoryShareStudio = lazy(() => import('./MemoryShareStudio').then((module) => ({ default: module.MemoryShareStudio })));
 
@@ -379,39 +380,6 @@ async function downloadGoalImages(goal: MonthlyGoal, fallbackImageUrl?: string) 
   );
 }
 
-async function downloadImageCollection(
-  imageUrls: string[],
-  dateValue: string,
-  kind: 'memoria' | 'conquista'
-) {
-  if (imageUrls.length === 0) return;
-  if (imageUrls.length === 1) return downloadImage(imageUrls[0], dateValue, kind);
-
-  const images = await Promise.all(imageUrls.map((imageUrl, index) => (
-    prepareImageDownload(imageUrl, dateValue, kind, index)
-  )));
-
-  if (isIOSDevice() && typeof navigator.share === 'function' && typeof File === 'function') {
-    const files = images.map((image) => new File([image.blob], image.filename, {
-      type: image.mime,
-      lastModified: Date.now()
-    }));
-    try {
-      if (typeof navigator.canShare !== 'function' || navigator.canShare({ files })) {
-        await navigator.share({ files });
-        return;
-      }
-    } catch (reason) {
-      if (reason && typeof reason === 'object' && (reason as { name?: unknown }).name === 'AbortError') return;
-    }
-  }
-
-  for (const image of images) {
-    triggerImageDownload(image);
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 140));
-  }
-}
-
 function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onShare, onInteraction, onRequest, onRespond }: {
   post: CouplePost;
   imageUrl: string;
@@ -525,7 +493,6 @@ function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onShare, onIn
 export function MemoriesPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const iosWebKit = isIOSWebKitImageEnvironment();
   const { user, partner, userId } = useSessionBootstrap();
   const requestedId = (location.state as { photoId?: string } | null)?.photoId
     ?? new URLSearchParams(location.search).get('memory') ?? undefined;
@@ -534,6 +501,9 @@ export function MemoriesPage() {
   const [requestedMemoryMissing, setRequestedMemoryMissing] = useState(false);
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const { photo: feedViewerPhoto, isOpen: isFeedViewerOpen, open: openFeedViewer, close: closeFeedViewer, clear: clearFeedViewer } = usePhotoMediaViewer<MemoryViewerPhoto>();
+  const galleryViewer = usePhotoMediaViewer<GalleryViewerSelection>();
+  const galleryMemoryIdRef = useRef<string | null>(null);
+  const [galleryMemoryAnchor, setGalleryMemoryAnchor] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'favorites'>('all');
   const [view, setView] = useState<'feed' | 'gallery'>('feed');
   const [profileSheetUser, setProfileSheetUser] = useState<AppUser | null>(null);
@@ -631,11 +601,48 @@ export function MemoriesPage() {
     return groups;
   }, [galleryPhotos]);
   const iosDevice = useMemo(isIOSDevice, []);
+  const galleryViewerPhotos = useMemo<MemoryViewerPhoto[]>(() => {
+    const metadata = new Map<string, { dateValue: string; kind: 'memoria' | 'conquista'; position: number }>();
+    for (const post of visibleItems) postMediaItems(post).forEach((media, position) => {
+      metadata.set(media.id, { dateValue: post.created_at, kind: 'memoria', position });
+    });
+    for (const goal of visibleGoals) goal.completion_photos.forEach((photo, position) => {
+      metadata.set(photo.id, { dateValue: goal.completion_date ?? goal.completed_at ?? goal.created_at, kind: 'conquista', position });
+    });
+    return galleryPhotos.map((photo) => ({
+      id: photo.id, imageUrl: photo.imageUrl, source: getCloudinaryImageUrl(photo.imageUrl, iosDevice ? 'feed-cell' : 'feed-feature'), alt: 'Foto da Galeria',
+      ...metadata.get(photo.id)!,
+    }));
+  }, [galleryPhotos, iosDevice, visibleGoals, visibleItems]);
+
+  const finishGalleryViewer = () => {
+    galleryViewer.clear();
+    const photoId = galleryMemoryIdRef.current;
+    galleryMemoryIdRef.current = null;
+    if (!photoId) return;
+    // Resolve the persisted photo ID to its owning memory, including conquests.
+    const post = memories.items.find((item) => postMediaItems(item).some((photo) => photo.id === photoId));
+    const goal = memories.monthlyGoals.find((item) => item.completion_photos.some((photo) => photo.id === photoId));
+    if (!post && !goal) return;
+    setFilter('all');
+    setView('feed');
+    setGalleryMemoryAnchor(post ? `memory-post-${post.id}` : `memory-goal-${goal!.id}`);
+  };
+
+  useEffect(() => {
+    if (view !== 'feed' || !galleryMemoryAnchor) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(galleryMemoryAnchor)?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      setGalleryMemoryAnchor(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [galleryMemoryAnchor, view]);
+
   const priorityGalleryIds = useMemo(
     () => new Set(galleryPhotos.slice(0, iosDevice ? 8 : 4).map((photo) => photo.id)),
     [galleryPhotos, iosDevice]
   );
-  const activeViewerPhotos = view === 'gallery' ? galleryPhotos : viewerPhotos;
+  const activeViewerPhotos = viewerPhotos;
   const selectedPhotoIndex = activeViewerPhotos.findIndex((photo) => photo.id === selectedPhotoId);
   const selectedPhoto = selectedPhotoIndex >= 0 ? activeViewerPhotos[selectedPhotoIndex] : null;
   const previousViewerPhoto = selectedPhotoIndex > 0 ? activeViewerPhotos[selectedPhotoIndex - 1] : null;
@@ -778,8 +785,8 @@ export function MemoriesPage() {
                             key={photo.id}
                             type="button"
                             onClick={() => {
-                              if (!iosWebKit) void preloadImage(getCloudinaryImageUrl(photo.imageUrl, 'viewer'), 'high');
-                              setSelectedPhotoId(photo.id);
+                              galleryMemoryIdRef.current = null;
+                              galleryViewer.open({ photos: galleryViewerPhotos, photoId: photo.id });
                             }}
                             aria-label={`Abrir ${photo.alt}`}
                           >
@@ -803,7 +810,7 @@ export function MemoriesPage() {
               <div className="memories-feed">
                 {feedEntries.map((entry, index) => {
                   if (entry.kind === 'goal') return (
-                    <MonthlyGoalMemoryCard
+                    <div key={`goal-${entry.id}`} id={`memory-goal-${entry.id}`}><MonthlyGoalMemoryCard
                       key={`goal-${entry.id}`}
                       goal={entry.goal}
                       currentUserId={userId}
@@ -821,7 +828,7 @@ export function MemoriesPage() {
                       onEditPhotos={() => setEditingGoalId(entry.goal.id)}
                       onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(entry.goal.id, liked, favorited)}
                       onDelete={() => memories.deleteMonthlyGoal(entry.goal.id)}
-                    />
+                    /></div>
                   );
                   const post = entry.post;
                   const author = authors.get(post.author_user_id) ?? { name: 'Seu amor', photo: null };
@@ -829,7 +836,7 @@ export function MemoriesPage() {
                     ? user
                     : post.author_user_id === partner?.user_id ? partner : null;
                   return (
-                    <MemoryCard
+                    <div key={post.id} id={`memory-post-${post.id}`}><MemoryCard
                       key={post.id}
                       post={post}
                       authorName={author.name}
@@ -850,7 +857,7 @@ export function MemoriesPage() {
                       onRequestDeletion={() => memories.requestDeletion(post.id)}
                       onRespondDeletion={(decision) => memories.respondToDeletion(post.delete_request!.id, decision)}
                       onOpenAuthor={authorProfile ? () => setProfileSheetUser(authorProfile) : undefined}
-                    />
+                    /></div>
                   );
                 })}
               </div>
@@ -865,6 +872,16 @@ export function MemoriesPage() {
           </button>
         ) : null}
 
+        <GalleryPhotoViewer
+          selection={galleryViewer.photo}
+          isOpen={galleryViewer.isOpen}
+          onClose={galleryViewer.close}
+          onExitComplete={finishGalleryViewer}
+          onGoToMemory={(photoId) => {
+            galleryMemoryIdRef.current = photoId;
+            galleryViewer.close();
+          }}
+        />
         <MemoryPhotoViewer
           photo={feedViewerPhoto}
           isOpen={isFeedViewerOpen}

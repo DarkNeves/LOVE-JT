@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Plus,
   SlidersHorizontal
 } from 'lucide-react';
@@ -34,6 +35,7 @@ interface AgendaShellProps {
   onModeChange: (mode: AgendaViewMode) => void;
   onFilterChange: (filter: AgendaFilterId) => void;
   onCreate: () => void;
+  onBack?: () => void;
   children: ReactNode;
 }
 
@@ -43,6 +45,7 @@ export function AgendaShell({
   onModeChange,
   onFilterChange,
   onCreate,
+  onBack,
   children
 }: AgendaShellProps) {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -65,6 +68,7 @@ export function AgendaShell({
   return (
     <div className="agenda-shell">
       <header className="agenda-shell__header">
+        {onBack ? <button type="button" className="icon-button agenda-home-back" aria-label="Voltar para Home" onClick={onBack}><ArrowLeft size={21} aria-hidden="true" /></button> : null}
         <div>
           <p className="eyebrow">MOMENTOS A DOIS</p>
           <h1>Agenda</h1>

@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect } from 'react';
+import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { focalPinchTransform, touchGeometry, type PinchTransform } from '../../utils/pinchGeometry';
 
@@ -6,7 +6,12 @@ export function useMemoryViewerGestures(
   viewportRef: RefObject<HTMLDivElement | null>,
   imageRef: RefObject<HTMLImageElement | null>,
   active: boolean,
+  navigation?: { photoId: string; onSwipe: (direction: -1 | 1) => void },
+  resetKey?: string,
 ) {
+  const swipeRef = useRef(navigation?.onSwipe);
+  swipeRef.current = navigation?.onSwipe;
+  const photoId = resetKey ?? navigation?.photoId;
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const image = imageRef.current;
@@ -19,6 +24,8 @@ export function useMemoryViewerGestures(
     let pinch: { ids: [number, number]; initial: ReturnType<typeof touchGeometry>; start: PinchTransform } | null = null;
     let pan: { id: number; x: number; y: number; start: PinchTransform } | null = null;
     let mouseId: number | null = null;
+    let swipe: { id: number; x: number; y: number } | null = null;
+    let multiTouchSequence = false;
     const options = { passive: false };
 
     function render(next: PinchTransform) {
@@ -64,13 +71,18 @@ export function useMemoryViewerGestures(
       measure();
       pinch = null;
       pan = null;
+      swipe = null;
       if (event.touches.length === 2) {
+        multiTouchSequence = true;
         const [first, second] = Array.from(event.touches);
         const initial = touchGeometry(first, second);
         if (initial.distance >= 1) pinch = { ids: [first.identifier, second.identifier], initial, start: { ...transform } };
       } else if (event.touches.length === 1 && transform.scale > 1) {
         const touch = event.touches[0];
         pan = { id: touch.identifier, x: touch.clientX, y: touch.clientY, start: { ...transform } };
+      } else if (event.touches.length === 1 && swipeRef.current && !multiTouchSequence) {
+        const touch = event.touches[0];
+        swipe = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
       }
     }
 
@@ -89,29 +101,46 @@ export function useMemoryViewerGestures(
     }
 
     function endTouches(event: TouchEvent) {
+      const touch = Array.from(event.changedTouches).find((item) => item.identifier === swipe?.id);
+      if (swipe && touch && event.touches.length === 0) finishSwipe(touch.clientX, touch.clientY);
       startTouches(event); // Rebase the remaining finger without a jump.
+      if (event.touches.length === 0) multiTouchSequence = false;
+    }
+
+    function finishSwipe(x: number, y: number) {
+      if (!swipe) return;
+      const dx = x - swipe.x;
+      const dy = y - swipe.y;
+      swipe = null;
+      multiTouchSequence = false;
+      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) swipeRef.current?.(dx < 0 ? 1 : -1);
     }
 
     function cancelTouches(event: TouchEvent) {
       block(event);
       pinch = null;
       pan = null;
+      swipe = null;
+      multiTouchSequence = false;
     }
 
     function safariGesture(event: Event) {
       block(event);
+      multiTouchSequence = true;
       if (event.type === 'gestureend') {
         pinch = null;
         pan = null;
       }
+      swipe = null;
     }
 
     function startMouse(event: PointerEvent) {
-      if (event.pointerType === 'touch' || event.button !== 0 || transform.scale <= 1) return;
+      if (event.pointerType === 'touch' || event.button !== 0 || (transform.scale <= 1 && !swipeRef.current)) return;
       block(event);
       measure();
       mouseId = event.pointerId;
-      pan = { id: event.pointerId, x: event.clientX, y: event.clientY, start: { ...transform } };
+      if (transform.scale > 1) pan = { id: event.pointerId, x: event.clientX, y: event.clientY, start: { ...transform } };
+      else swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
       viewport!.setPointerCapture(event.pointerId);
     }
 
@@ -123,6 +152,8 @@ export function useMemoryViewerGestures(
 
     function endMouse(event: PointerEvent) {
       if (event.pointerId !== mouseId) return;
+      if (event.type !== 'pointercancel') finishSwipe(event.clientX, event.clientY);
+      swipe = null;
       if (viewport!.hasPointerCapture(event.pointerId)) viewport!.releasePointerCapture(event.pointerId);
       mouseId = null;
       pan = null;
@@ -165,6 +196,10 @@ export function useMemoryViewerGestures(
     measure();
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
+      if (resetKey !== undefined) {
+        image.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        viewport.classList.remove('is-zoomed');
+      }
       if (mouseId !== null && viewport.hasPointerCapture(mouseId)) viewport.releasePointerCapture(mouseId);
       observer?.disconnect();
       image.removeEventListener('load', measure);
@@ -185,5 +220,5 @@ export function useMemoryViewerGestures(
       viewport.removeEventListener('wheel', wheel);
       viewport.removeEventListener('dblclick', doubleClick);
     };
-  }, [active, imageRef, viewportRef]);
+  }, [active, imageRef, viewportRef, photoId]);
 }

@@ -52,6 +52,7 @@ interface OccurrenceWindow {
 }
 
 interface AgendaNavigationState {
+  agendaOrigin?: 'home';
   openComposer?: boolean;
   openAgendaEvent?: CalendarEventOccurrence;
   agendaDate?: string;
@@ -120,12 +121,13 @@ function windowContains(container: OccurrenceWindow, candidate: OccurrenceWindow
   return candidate.start >= container.start && candidate.end <= container.end;
 }
 
-export function AgendaPage() {
+export function AgendaPage({ active = true }: { active?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const navigationState = location.state as AgendaNavigationState | null;
-  const openComposerFromNavigation = Boolean(navigationState?.openComposer);
-  const openEventFromNavigation = navigationState?.openAgendaEvent ?? null;
+  const fromHome = active && navigationState?.agendaOrigin === 'home';
+  const openComposerFromNavigation = active && Boolean(navigationState?.openComposer);
+  const openEventFromNavigation = active ? navigationState?.openAgendaEvent ?? null : null;
   const { calendar } = useAppServices();
   const { room, userId, user, partner } = useSessionBootstrap();
   const [dataWindow] = useState(createAgendaPrimaryDataWindow);
@@ -151,6 +153,7 @@ export function AgendaPage() {
   const [isDeletingEvent, setIsDeletingEvent] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const handledDeepLinkRef = useRef<string | null>(null);
+  const consumedNavigationRef = useRef<string | null>(null);
   const eventsRequestRef = useRef(0);
   const periodRequestRef = useRef(0);
   const periodEventsWindowRef = useRef<OccurrenceWindow | null>(null);
@@ -196,7 +199,9 @@ export function AgendaPage() {
   const pastMemoryFocusDate = memoryFocusDate && memoryFocusDate < todayDateKey ? memoryFocusDate : null;
 
   useEffect(() => {
-    if (!navigationState) return;
+    if (!active || consumedNavigationRef.current === location.key || !navigationState
+      || !(navigationState.agendaMode || navigationState.agendaDate || openComposerFromNavigation || openEventFromNavigation)) return;
+    consumedNavigationRef.current = location.key;
     if (navigationState.agendaMode) setMode(navigationState.agendaMode);
     if (navigationState.agendaDate) setCursorDate(navigationDate(navigationState.agendaDate));
     if (openComposerFromNavigation) {
@@ -211,15 +216,29 @@ export function AgendaPage() {
       setIsConfirmingDelete(false);
       setSelectedEvent(openEventFromNavigation);
     }
-    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+    // Only the active route may consume instructions. Cached tab locations can
+    // still hold old parameters after system back has already returned to Home.
+    const { agendaMode: _mode, agendaDate: _date, openComposer: _composer, openAgendaEvent: _event, ...retainedState } = navigationState;
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true,
+      state: Object.keys(retainedState).length ? retainedState : null });
   }, [
+    active,
+    location.key,
     location.pathname,
     location.search,
+    location.hash,
     navigate,
     navigationState,
     openComposerFromNavigation,
     openEventFromNavigation
   ]);
+
+  useEffect(() => {
+    if (active) return;
+    setIsComposerOpen(false);
+    setSelectedEvent(null);
+    setIsConfirmingDelete(false);
+  }, [active]);
 
   const load = useCallback(async (refreshing = false, silent = false) => {
     if (!room?.room_id || !userId) return;
@@ -337,7 +356,7 @@ export function AgendaPage() {
   }, [activePeriodWindow, load, loadPeriodWindow, mode, room?.room_id]);
 
   useEffect(() => {
-    if (!requestedEventId || handledDeepLinkRef.current === requestedEventId) return;
+    if (!active || !requestedEventId || handledDeepLinkRef.current === requestedEventId) return;
     const requestedEvent = events.find((event) => String(event.id) === requestedEventId);
     if (!requestedEvent) return;
     handledDeepLinkRef.current = requestedEventId;
@@ -345,7 +364,7 @@ export function AgendaPage() {
     setSelectedDate(eventDate);
     const parsedEventDate = new Date(`${eventDate}T12:00:00`);
     if (!Number.isNaN(parsedEventDate.getTime())) setCursorDate(parsedEventDate);
-  }, [events, requestedEventId]);
+  }, [active, events, requestedEventId]);
 
   const currentMonthUsesPrimaryWindow = windowContains(dataWindow, currentMonthWindow);
   const currentMonthUsesExtendedWindow = Boolean(
@@ -590,6 +609,7 @@ export function AgendaPage() {
           onModeChange={changeAgendaMode}
           onFilterChange={setActiveFilter}
           onCreate={openCreateComposer}
+          onBack={fromHome ? () => navigate(-1) : undefined}
         >
           {mode === 'month' ? (
             <>
@@ -731,7 +751,7 @@ export function AgendaPage() {
         ) : null}
 
         <EventComposerModal
-          isOpen={isComposerOpen || openComposerFromNavigation}
+          isOpen={active && (isComposerOpen || openComposerFromNavigation)}
           event={composerEvent}
           reminders={reminders}
           onClose={() => {
@@ -742,7 +762,7 @@ export function AgendaPage() {
         />
 
         <Modal
-          isOpen={Boolean(selectedEvent)}
+          isOpen={active && Boolean(selectedEvent)}
           onClose={closeEventDialog}
           backdropVariant="light-blur"
           motionPreset="fast"

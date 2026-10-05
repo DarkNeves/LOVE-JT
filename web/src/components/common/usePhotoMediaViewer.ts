@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { hasTopNativeDialogHistory } from './nativeDialogHistory';
 
 /** A same-URL history entry closes the photo without navigating its feed. */
 export function usePhotoMediaViewer<Photo>() {
@@ -32,6 +33,7 @@ export function usePhotoMediaViewer<Photo>() {
   useEffect(() => {
     if (!listening) return;
     const handleBack = (event: PopStateEvent) => {
+      if (hasTopNativeDialogHistory()) return;
       const entry = historyRef.current;
       if (!entry || window.location.href !== entry.url || window.history.state?.photoMediaViewer === entry.token) return;
       event.stopImmediatePropagation();

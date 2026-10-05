@@ -12,7 +12,7 @@ import { PageTransition } from '../../components/motion/LoveMotion';
 import { decodeImageElement, isIOSWebKitImageEnvironment, markImageReady, preloadImage } from '../../services/imageLoading';
 import { getCloudinaryImageUrl } from '../../services/posts';
 import { formatEventDate } from '../../utils/date';
-import { memoryFeedImageVariant, memoryFramingStyle, postMediaItems } from '../../utils/memoryDisplay';
+import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
 import { deriveBoundedAgendaListOccurrences } from '../agenda/agendaOccurrenceSelectors';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { usePwaUpdate } from '../pwa/PwaUpdateProvider';
@@ -214,7 +214,6 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
                       fetchPriority={iosWebKit ? (index === 0 ? 'high' : 'auto') : memoriesAreFirst ? (index === 0 ? 'high' : 'auto') : 'low'}
                       decoding="async"
                       onLoad={(event) => void decodeImageElement(event.currentTarget, source)}
-                      style={memoryFramingStyle(post)}
                     />
                   </span>
                 </button>
@@ -234,6 +233,7 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
         title="Agenda"
         icon={CalendarDays}
         href="/app/agenda"
+        navigationState={{ agendaOrigin: 'home' }}
         naturalHeight
         action={<SectionAction to="/app/create?event=1" label="Criar evento" />}
       >
@@ -244,7 +244,7 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
             {agendaPreviewEvents.map((event) => {
               const formatted = formatEventDate(event.start_time, event.start_timezone);
               return (
-                <Link key={event.occurrence_id} to="/app/agenda" className="event-preview">
+                <Link key={event.occurrence_id} to="/app/agenda" state={{ agendaOrigin: 'home' }} className="event-preview">
                   <span><CalendarDays size={15} /></span>
                   <span>
                     <strong>{event.title}</strong>
@@ -355,9 +355,15 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
             <Brand compact />
             <p>O espaço de {user?.username ?? 'vocês'} e {partner?.username ?? 'seu amor'}</p>
           </div>
-          <button className="avatar-button" type="button" onClick={() => navigate('/app/profile')} aria-label="Abrir perfil">
-            <Avatar src={user?.photo_url} name={user?.username} size="md" />
-          </button>
+          <Link
+            className="avatar-button home-profile-access"
+            to="/app/profile"
+            state={{ fromHome: true, backgroundLocation: location }}
+            aria-label="Abrir perfil"
+          >
+            <span>Perfil</span>
+            <Avatar src={user?.photo_url} name={user?.username} size="lg" />
+          </Link>
         </header>
 
         <RelationshipCardsCarousel

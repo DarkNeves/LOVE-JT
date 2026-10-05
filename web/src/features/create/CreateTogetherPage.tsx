@@ -1,4 +1,4 @@
-import { CalendarPlus, Camera, Heart, ImagePlus, NotebookPen, Send, X } from 'lucide-react';
+import { CalendarPlus, Camera, Heart, ImagePlus, NotebookPen, Send, Wallet, X } from 'lucide-react';
 import { useReducedMotion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -7,14 +7,18 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../../components/common/PageHeader';
 import { useDialogFocus } from '../../components/common/useDialogFocus';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
-import type { CalendarEvent } from '../../types/domain';
+import type { CalendarEvent, FinanceFixedOccurrence, FinanceTransaction } from '../../types/domain';
 import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { AGENDA_EVENT_QUERY_LIMIT, agendaEventCacheKey } from '../agenda/agendaData';
 import { EventComposerModal } from '../agenda/EventComposerModal';
 import { useAgendaReminders } from '../agenda/useAgendaReminders';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { FinanceTransactionSheet } from '../finance/FinanceTransactionSheet';
+import { openFinanceComposer } from '../finance/openFinanceComposer';
+import { useFinanceCategories } from '../finance/useFinanceCategories';
 
-export type QuickCreateAction = 'memory' | 'agenda' | 'note';
+export type QuickCreateAction = 'memory' | 'agenda' | 'note' | 'finance';
+export type QuickFinanceResult = { financeCreated: FinanceTransaction } | { financeFixedCreated: FinanceFixedOccurrence };
 
 const cards: ReadonlyArray<{
   id: QuickCreateAction;
@@ -47,6 +51,13 @@ const cards: ReadonlyArray<{
     icon: NotebookPen,
     to: '/app/note',
     accent: 'blush'
+  },
+  {
+    id: 'finance',
+    title: 'Lançar gasto ou entrada',
+    description: 'Registre uma saída ou entrada nas finanças.',
+    icon: Wallet,
+    accent: 'plain'
   }
 ] as const;
 
@@ -67,25 +78,31 @@ function CreateActionsIllustration() {
 interface QuickCreateSheetProps {
   isOpen: boolean;
   isClosing: boolean;
+  financeHandoff?: boolean;
   onClose: () => void;
   onExitComplete: () => void;
   onAction: (action: QuickCreateAction) => void;
+  onFinanceSaved: (result: QuickFinanceResult) => void;
 }
 
 export function QuickCreateSheet({
   isOpen,
   isClosing,
+  financeHandoff = false,
   onClose,
   onExitComplete,
   onAction
 }: QuickCreateSheetProps) {
+  const { room, userId } = useSessionBootstrap();
+  // Prepare cached data during exit without mounting the finance composer here.
+  useFinanceCategories(room?.room_id ?? '', userId ?? '', isOpen && isClosing && financeHandoff);
   const sheetRef = useRef<HTMLElement>(null);
   const reduceMotion = useReducedMotion();
   const requestClose = () => {
     if (!isClosing) onClose();
   };
   // Keep focus ownership and the existing scroll lock until the exit finishes.
-  useDialogFocus(sheetRef, isOpen, requestClose);
+  useDialogFocus(sheetRef, isOpen, requestClose, false);
 
   useEffect(() => {
     if (!isOpen || !isClosing) return;
@@ -94,15 +111,15 @@ export function QuickCreateSheet({
       return;
     }
     // animationend owns normal completion; one fallback covers interrupted CSS.
-    const timer = window.setTimeout(onExitComplete, 440);
+    const timer = window.setTimeout(onExitComplete, financeHandoff ? 180 : 440);
     return () => window.clearTimeout(timer);
-  }, [isClosing, isOpen, onExitComplete, reduceMotion]);
+  }, [financeHandoff, isClosing, isOpen, onExitComplete, reduceMotion]);
 
   if (!isOpen) return null;
 
   return createPortal(
     <div
-      className={`bottom-sheet-backdrop quick-create-backdrop${isClosing ? ' is-closing' : ''}`}
+      className={`bottom-sheet-backdrop quick-create-backdrop${isClosing ? ' is-closing' : ''}${financeHandoff ? ' is-finance-handoff' : ''}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) requestClose();
       }}
@@ -134,7 +151,8 @@ export function QuickCreateSheet({
           <div className="create-card-list">
             {cards.map(({ id, title, description, icon: Icon, accent }) => (
               <TapCard key={id} className={`create-action-card create-action-card--${accent}`}>
-                <button type="button" disabled={isClosing} onClick={() => onAction(id)}>
+                <button type="button" disabled={isClosing || (id === 'finance' && (!room?.room_id || !userId))}
+                  onClick={() => onAction(id)}>
                   <span className="create-action-card__icon"><Icon /></span>
                   <span><strong>{title}</strong><small>{description}</small></span>
                 </button>
@@ -153,6 +171,7 @@ export function CreateTogetherPage() {
   const { room, userId } = useSessionBootstrap();
   const [searchParams] = useSearchParams();
   const [isComposerOpen, setIsComposerOpen] = useState(searchParams.get('event') === '1');
+  const [financeOpen, setFinanceOpen] = useState(false);
   const reminders = useAgendaReminders();
 
   return (
@@ -176,7 +195,8 @@ export function CreateTogetherPage() {
                     <span><strong>{title}</strong><small>{description}</small></span>
                   </Link>
                 ) : (
-                  <button type="button" onClick={() => setIsComposerOpen(true)}>
+                  <button type="button" disabled={id === 'finance' && (!room?.room_id || !userId)}
+                    onClick={() => id === 'finance' ? openFinanceComposer(() => setFinanceOpen(true)) : setIsComposerOpen(true)}>
                     <span className="create-action-card__icon"><Icon /></span>
                     <span><strong>{title}</strong><small>{description}</small></span>
                   </button>
@@ -185,6 +205,11 @@ export function CreateTogetherPage() {
             ))}
           </div>
         </section>
+
+        {room?.room_id && userId ? <FinanceTransactionSheet key={`${userId}:${room.room_id}`} isOpen={financeOpen}
+          roomId={room.room_id} userId={userId} onClose={() => setFinanceOpen(false)}
+          onSaved={row => { setFinanceOpen(false); navigate('/app/finance', { state: { financeCreated: row } }); }}
+          onFixedSaved={row => { setFinanceOpen(false); navigate('/app/finance', { state: { financeFixedCreated: row } }); }} /> : null}
 
         <EventComposerModal
           isOpen={isComposerOpen}

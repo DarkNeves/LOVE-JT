@@ -124,7 +124,7 @@ function profileImage(user: AppUser, kind: ProfileImageKind) {
   return user.cover_url ?? null;
 }
 
-export function UserProfilePage({ mode }: { mode: ProfileMode }) {
+export function UserProfilePage({ mode, onRequestClose }: { mode: ProfileMode; onRequestClose?: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { cloudinary, posts, profiles, users } = useAppServices();
@@ -495,6 +495,8 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
         <header className="user-profile-topbar">
           {mode === 'partner' ? (
             <button className="user-profile-nav-button" type="button" onClick={() => navigate('/app/profile')} aria-label="Voltar ao meu perfil"><ArrowLeft /></button>
+          ) : onRequestClose ? (
+            <button className="user-profile-nav-button" type="button" onClick={onRequestClose} aria-label="Fechar perfil e voltar à tela anterior"><ArrowLeft /></button>
           ) : <span />}
           <div><span className="eyebrow">{isOwnProfile ? 'MEU ESPAÇO' : 'SEU AMOR'}</span><strong>Perfil</strong></div>
           {isOwnProfile ? (
@@ -581,7 +583,7 @@ export function UserProfilePage({ mode }: { mode: ProfileMode }) {
                   <ImagePlus aria-hidden="true" />
                   <strong>{isOwnProfile ? 'Seus momentos vão aparecer aqui.' : 'Ainda não há fotos por aqui.'}</strong>
                   <p>{isOwnProfile ? 'Publique uma memória para começar sua galeria.' : 'Quando novas memórias forem publicadas, as fotos aparecerão aqui.'}</p>
-                  {isOwnProfile ? <button type="button" onClick={() => navigate('/app/profile?quick-create=1')}>Adicionar primeira foto</button> : null}
+                  {isOwnProfile ? <button type="button" onClick={() => navigate('/app/profile?quick-create=1', { state: location.state })}>Adicionar primeira foto</button> : null}
                 </div>
               )}
             </section>

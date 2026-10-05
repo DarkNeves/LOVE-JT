@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useDialogFocus } from '../../components/common/useDialogFocus';
-import { canShareFile, isCanceledShare, isUnsupportedShare, shareImageFile } from '../../utils/imageFileShare';
-import { prepareImageDownload, triggerImageDownload, type PreparedImageDownload } from './memoryImageActions';
+import { useMemoryPhotoActions } from './useMemoryPhotoActions';
 import { useMemoryViewerGestures } from './useMemoryViewerGestures';
 
 export interface MemoryViewerPhoto {
@@ -27,16 +26,10 @@ function MemoryPhotoViewerPanel({ photo, onClose }: {
   const panelRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
-  const preparedRef = useRef<PreparedImageDownload | null>(null);
-  const actionRef = useRef(false);
-  const activeRef = useRef(isPresent);
-  const abortRef = useRef<AbortController | null>(null);
-  const [action, setAction] = useState<'download' | 'share' | null>(null);
-  const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
-  activeRef.current = isPresent;
+  const { action, feedback, runAction } = useMemoryPhotoActions(photo, isPresent);
 
-  useDialogFocus(panelRef, true, onClose);
+  useDialogFocus(panelRef, true, onClose, false);
   useMemoryViewerGestures(viewportRef, imageRef, isPresent);
 
   useEffect(() => {
@@ -52,58 +45,6 @@ function MemoryPhotoViewerPanel({ photo, onClose }: {
       for (const gesture of gestures) panel.removeEventListener(gesture, blockNativeGesture);
     };
   }, []);
-
-  useEffect(() => () => {
-    abortRef.current?.abort();
-    preparedRef.current = null;
-  }, []);
-
-  useEffect(() => {
-    if (isPresent) return;
-    abortRef.current?.abort();
-  }, [isPresent]);
-
-  const runAction = async (nextAction: 'download' | 'share') => {
-    if (actionRef.current || !activeRef.current) return;
-    actionRef.current = true;
-    setAction(nextAction);
-    setFeedback(null);
-    try {
-      if (!preparedRef.current) {
-        const controller = new AbortController();
-        abortRef.current = controller;
-        preparedRef.current = await prepareImageDownload(photo.imageUrl, photo.dateValue, photo.kind, photo.position, controller.signal);
-      }
-      if (!activeRef.current) return;
-      const image = preparedRef.current;
-      if (nextAction === 'download') {
-        triggerImageDownload(image);
-      } else {
-        const file = typeof File === 'function' ? new File([image.blob], image.filename, { type: image.mime }) : null;
-        if (!file || !canShareFile(file)) {
-          triggerImageDownload(image);
-          setFeedback({ error: false, message: 'Compartilhamento indisponível; a foto foi baixada.' });
-        } else {
-          try {
-            await shareImageFile(file);
-          } catch (reason) {
-            if (!activeRef.current || isCanceledShare(reason)) return;
-            if (isUnsupportedShare(reason)) {
-              triggerImageDownload(image);
-              setFeedback({ error: false, message: 'Compartilhamento indisponível; a foto foi baixada.' });
-            } else {
-              setFeedback({ error: true, message: 'A foto está pronta. Toque em Compartilhar novamente ou use Baixar.' });
-            }
-          }
-        }
-      }
-    } catch {
-      if (activeRef.current) setFeedback({ error: true, message: 'Não foi possível preparar esta foto. Tente novamente.' });
-    } finally {
-      actionRef.current = false;
-      if (activeRef.current) setAction(null);
-    }
-  };
 
   const duration = reduceMotion ? 0 : 0.22;
   return (

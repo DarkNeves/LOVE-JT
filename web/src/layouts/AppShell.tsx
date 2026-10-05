@@ -14,8 +14,10 @@ import { MAIN_TABS, type MainTab } from '../components/navigation/mainTabs';
 import { MainTabPage } from './MainTabPage';
 import {
   QuickCreateSheet,
-  type QuickCreateAction
+  type QuickCreateAction,
+  type QuickFinanceResult
 } from '../features/create/CreateTogetherPage';
+import { hasTopNativeDialogHistory } from '../components/common/nativeDialogHistory';
 import { FEED_PINCH_EVENT, type FeedPinchDetail } from '../features/profile/ProfileFeedPinchZoom';
 
 interface TabSlot { path: string; location: Location; }
@@ -46,7 +48,7 @@ interface ElasticPullGesture {
 type QuickCreateExit =
   | { kind: 'back' }
   | { kind: 'pop' }
-  | { kind: 'action'; action: QuickCreateAction };
+  | { kind: 'action'; action: QuickCreateAction; financeResult?: QuickFinanceResult };
 
 function captureQuickCreatePosition(phase: 'enter' | 'exit') {
   const sheet = document.querySelector<HTMLElement>('.quick-create-sheet');
@@ -192,8 +194,10 @@ function getRenderedTranslateY(element: HTMLElement) {
   }
 }
 
-export function AppShell({ bootReady }: { bootReady: boolean }) {
+export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolean; quickCreateLocation?: Location }) {
   const location = useLocation();
+  // A route layer may launch the existing global sheet while the main tab stays behind it.
+  const quickCreateRoute = quickCreateLocation ?? location;
   const navigate = useNavigate();
   // Keep the sheet's query-only navigation out of the existing page's location
   // context, preserving its scroll effects, requests and component state.
@@ -235,7 +239,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const tabIndex = MAIN_TABS.findIndex((tab) => tab.path === location.pathname);
   const previousTab = tabIndex > 0 ? MAIN_TABS[tabIndex - 1] : null;
   const nextTab = tabIndex >= 0 && tabIndex < MAIN_TABS.length - 1 ? MAIN_TABS[tabIndex + 1] : null;
-  const isQuickCreateOpen = new URLSearchParams(location.search).get('quick-create') === '1';
+  const isQuickCreateOpen = new URLSearchParams(quickCreateRoute.search).get('quick-create') === '1';
   const pageLocationContext = isQuickCreateOpen && quickCreateBackgroundRef.current.location.pathname === location.pathname
     ? quickCreateBackgroundRef.current : routeLocationContext;
   // A bounded pair: the active page and the last adjacent page, reused on return.
@@ -247,7 +251,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
   const slotOrderKey = orderedSlots.map((slot) => slot.path).join('|');
 
   const swipeBlocked = () => isQuickCreateOpen || isQuickCreateClosing || Boolean(
-    document.querySelector('[role="dialog"], [aria-modal="true"], .profile-feed-route-layer, .settings-subpage-route-layer')
+    document.querySelector('[role="dialog"], [aria-modal="true"], .profile-feed-route-layer, .settings-subpage-route-layer, .user-profile-route-layer')
   );
 
   const cancelSwipe = useCallback(() => {
@@ -303,14 +307,14 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
 
   const openQuickCreate = useCallback(() => {
     if (isQuickCreateOpen || quickCreateExitRef.current) return;
-    const searchParams = new URLSearchParams(location.search);
+    const searchParams = new URLSearchParams(quickCreateRoute.search);
     searchParams.set('quick-create', '1');
     navigate({
-      pathname: location.pathname,
+      pathname: quickCreateRoute.pathname,
       search: `?${searchParams.toString()}`,
-      hash: location.hash
-    }, { state: location.state });
-  }, [isQuickCreateOpen, location.hash, location.pathname, location.search, location.state, navigate]);
+      hash: quickCreateRoute.hash
+    }, { state: quickCreateRoute.state });
+  }, [isQuickCreateOpen, quickCreateRoute.hash, quickCreateRoute.pathname, quickCreateRoute.search, quickCreateRoute.state, navigate]);
 
   const closeQuickCreate = useCallback(() => {
     if (!isQuickCreateOpen || quickCreateExitRef.current) return;
@@ -335,11 +339,14 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     } else if (exit.action === 'memory') {
       navigate('/app/memories/new', { replace: true });
     } else if (exit.action === 'agenda') {
-      navigate('/app/agenda', { replace: true, state: { openComposer: true } });
+      navigate('/app/agenda', { replace: true, state: { openComposer: true,
+        ...(quickCreateRoute.pathname === '/app/home' ? { agendaOrigin: 'home' } : {}) } });
+    } else if (exit.action === 'finance') {
+      navigate('/app/finance', { replace: true, state: exit.financeResult ?? { financeOpen: true } });
     } else {
       navigate('/app/note', { replace: true });
     }
-  }, [navigate]);
+  }, [navigate, quickCreateRoute.pathname]);
 
   useLayoutEffect(() => {
     quickCreateExitRef.current = null;
@@ -350,9 +357,10 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
     const previousScrollRestoration = window.history.scrollRestoration;
     window.history.scrollRestoration = 'manual';
     const deferBrowserBack = (event: PopStateEvent) => {
+      if (hasTopNativeDialogHistory()) return;
       if (quickCreateExitCompletedRef.current) return;
       window.history.scrollRestoration = 'manual';
-      if (event.state?.key === location.key) {
+      if (event.state?.key === quickCreateRoute.key) {
         // Forward can return to the open entry while its exit is still running.
         // Cancel that exit instead of replaying a stale back navigation.
         captureQuickCreatePosition('enter');
@@ -370,7 +378,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
       window.removeEventListener('popstate', deferBrowserBack, true);
       window.history.scrollRestoration = previousScrollRestoration;
     };
-  }, [beginQuickCreateExit, isQuickCreateOpen, location.key]);
+  }, [beginQuickCreateExit, isQuickCreateOpen, quickCreateRoute.key]);
 
   const clearElasticPullStyles = useCallback(() => {
     if (elasticSettleTimerRef.current) {
@@ -958,7 +966,7 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
                     className="app-tab-swipe__page-content"
                   >
                     <UNSAFE_LocationContext.Provider value={slotLocationContext}>
-                      <MainTabPage path={slot.path} homeReady={active && bootReady} />
+                      <MainTabPage path={slot.path} homeReady={active && bootReady} active={active} />
                     </UNSAFE_LocationContext.Provider>
                   </div>
                 </div>
@@ -989,9 +997,11 @@ export function AppShell({ bootReady }: { bootReady: boolean }) {
       <QuickCreateSheet
         isOpen={isQuickCreateOpen}
         isClosing={isQuickCreateClosing}
+        financeHandoff={isQuickCreateClosing && quickCreateExitRef.current?.kind === 'action' && quickCreateExitRef.current.action === 'finance'}
         onClose={closeQuickCreate}
         onExitComplete={finishQuickCreateExit}
         onAction={selectQuickCreateAction}
+        onFinanceSaved={result => beginQuickCreateExit({ kind: 'action', action: 'finance', financeResult: result })}
       />
     </div>
   );

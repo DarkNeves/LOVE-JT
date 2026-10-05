@@ -17,6 +17,7 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 
+import { Modal } from '../../components/common/Modal';
 import type { CalendarEvent } from '../../types/domain';
 import {
   calculateCoupleAvailability,
@@ -179,6 +180,7 @@ function cardNavigation(target: HomeAgendaSmartCardTarget) {
     return {
       to: `/app/agenda?event=${encodeURIComponent(target.event.source_event_id || target.event.id)}`,
       state: {
+        agendaOrigin: 'home',
         openAgendaEvent: target.event,
         agendaDate: eventDate,
         agendaMode: 'day'
@@ -188,9 +190,25 @@ function cardNavigation(target: HomeAgendaSmartCardTarget) {
   return {
     to: '/app/agenda',
     state: {
+      agendaOrigin: 'home',
       agendaDate: target.localDate,
       agendaMode: target.kind
     }
+  };
+}
+
+export function specialDatePopupDetails(card: HomeAgendaSmartCard, today: string) {
+  const target = card.target;
+  const date = target.kind === 'special-date' ? target.item.date
+    : target.kind === 'event' ? dateKeyInTimeZone(target.event.start_time, target.event.start_timezone) : null;
+  if (!date) return null;
+  const days = Math.max(0, Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000));
+  const description = target.kind === 'special-date' && target.item.categoryId === 'anniversary'
+      ? 'Mais um capítulo da história de vocês. Uma data para celebrar esse amor.'
+      : 'Uma data cheia de carinho para celebrar e guardar no coração.';
+  return {
+    date, days, description,
+    dateLabel: new Date(`${date}T12:00:00Z`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
   };
 }
 
@@ -200,6 +218,7 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
 }: HomeAgendaSmartCardsProps) {
   const { room, user, partner } = useSessionBootstrap();
   const referenceTime = useMinuteReferenceTime();
+  const [specialDateCard, setSpecialDateCard] = useState<HomeAgendaSmartCard | null>(null);
   const timezone = user?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const today = dateKeyInTimeZone(referenceTime.toISOString(), timezone);
   const dayRange = useMemo(
@@ -291,12 +310,26 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
     );
   }
 
-  return (
+  const specialDateDetails = specialDateCard ? specialDatePopupDetails(specialDateCard, today) : null;
+  return (<>
     <div className="home-agenda-smart-list">
       {cards.map((card) => {
         const { Icon, color } = cardIcon(card);
         const navigation = cardNavigation(card.target);
         const style = color ? { '--home-agenda-card-accent': color } as CSSProperties : undefined;
+        const content = <>
+          <span className="home-agenda-smart-card__icon" aria-hidden="true"><Icon size={18} /></span>
+          <span className="home-agenda-smart-card__content">
+            <small>{card.eyebrow}</small><strong>{card.title}</strong><span>{card.detail}</span>
+            {card.support ? <em>{card.support}</em> : null}
+          </span>
+          <ChevronRight size={17} aria-hidden="true" />
+        </>;
+        if (card.kind === 'special-date') return (
+          <button key={card.id} type="button" className={`home-agenda-smart-card is-${card.kind}`}
+            style={style} aria-label={`${card.eyebrow}: ${card.title}`} aria-haspopup="dialog"
+            onClick={() => setSpecialDateCard(card)}>{content}</button>
+        );
         return (
           <Link
             key={card.id}
@@ -306,17 +339,20 @@ export const HomeAgendaSmartCards = memo(function HomeAgendaSmartCards({
             style={style}
             aria-label={`${card.eyebrow}: ${card.title}`}
           >
-            <span className="home-agenda-smart-card__icon" aria-hidden="true"><Icon size={18} /></span>
-            <span className="home-agenda-smart-card__content">
-              <small>{card.eyebrow}</small>
-              <strong>{card.title}</strong>
-              <span>{card.detail}</span>
-              {card.support ? <em>{card.support}</em> : null}
-            </span>
-            <ChevronRight size={17} aria-hidden="true" />
+            {content}
           </Link>
         );
       })}
     </div>
-  );
+    <Modal isOpen={Boolean(specialDateCard && specialDateDetails)} onClose={() => setSpecialDateCard(null)}
+      title={specialDateCard?.title ?? 'Nossa próxima data especial'} size="sm" motionPreset="fast"
+      className="home-special-date-popup">
+      {specialDateDetails ? <div className="home-special-date-popup__content">
+        <span className="home-special-date-popup__heart" aria-hidden="true"><Heart size={25} /></span>
+        <time dateTime={specialDateDetails.date}>{specialDateDetails.dateLabel}</time>
+        <p>{specialDateDetails.description}</p>
+        {Number.isFinite(specialDateDetails.days) ? <strong>{specialDateDetails.days === 0 ? 'É hoje! 💙' : `Faltam ${specialDateDetails.days} ${specialDateDetails.days === 1 ? 'dia' : 'dias'} 💙`}</strong> : null}
+      </div> : null}
+    </Modal>
+  </>);
 });

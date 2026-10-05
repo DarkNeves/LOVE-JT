@@ -1,0 +1,291 @@
+import {
+  ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight,
+  Plus, ReceiptText, Trash2, UsersRound, Wallet,
+} from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+
+import { Button } from '../../components/common/Button';
+import { PageHeader } from '../../components/common/PageHeader';
+import { EmptyState, ErrorState } from '../../components/common/PageStatus';
+import { PageTransition } from '../../components/motion/LoveMotion';
+import type { FinanceFixedExpense, FinanceFixedOccurrence, FinanceTransaction, ListFinanceTransactionsInput } from '../../types/domain';
+import { handleRadioGroupKeyDown } from '../../utils/radioKeyboard';
+import { formatDateOnly } from '../../utils/date';
+import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
+import { HomeSection } from '../home/HomeSection';
+import { FinanceTransactionSheet } from './FinanceTransactionSheet';
+import { FinanceToast } from './FinanceToast';
+import { financeTotals, formatFinanceCents } from './financeMonth';
+import { useFinanceMonth } from './useFinanceMonth';
+import { useFinanceCategories } from './useFinanceCategories';
+import { financeCategoryIcon } from './financeCategoryIcons';
+import { useFinanceFixed } from './useFinanceFixed';
+import { FinanceScheduledCard } from './FinanceScheduledCard';
+import { FinanceCategoryTotalsCard } from './FinanceCategoryTotalsCard';
+import { FinanceDeleteSheet } from './FinanceDeleteSheet';
+import { openFinanceComposer } from './openFinanceComposer';
+
+type FinanceView = ListFinanceTransactionsInput['view'];
+
+const MONTH_FORMAT = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
+const VIEWS: ReadonlyArray<{ id: FinanceView; label: string; accessibleLabel: string }> = [
+  { id: 'couple', label: 'Nós', accessibleLabel: 'Nós: ver finanças do casal' },
+  { id: 'mine', label: 'Meu', accessibleLabel: 'Meu: ver minhas finanças' },
+];
+
+function FinancePeriodHeader({ month, onChange }: { month: Date; onChange: (month: Date) => void }) {
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const shiftMonth = (offset: number) => onChange(new Date(year, monthIndex + offset, 1, 12));
+
+  return (
+    <nav className="finance-period" aria-label="Período financeiro">
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Mês anterior"
+        disabled={year === 1000 && monthIndex === 0}
+        onClick={() => shiftMonth(-1)}
+      >
+        <ChevronLeft size={20} aria-hidden="true" />
+      </button>
+      <p className="finance-period__label" aria-live="polite" aria-atomic="true">
+        <time dateTime={`${year}-${String(monthIndex + 1).padStart(2, '0')}`}>
+          {MONTH_FORMAT.format(month)}
+        </time>
+      </p>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Próximo mês"
+        disabled={year === 9999 && monthIndex === 11}
+        onClick={() => shiftMonth(1)}
+      >
+        <ChevronRight size={20} aria-hidden="true" />
+      </button>
+    </nav>
+  );
+}
+
+function FinanceSummaryCard({ income, expense, balance, negative }: { income: string; expense: string; balance: string; negative: boolean }) {
+  return (
+    <HomeSection id="finance-month-summary" title="Resumo do mês" icon={Wallet} naturalHeight>
+      <dl className="finance-summary">
+        <div className={`finance-summary__balance${negative ? ' is-negative' : ''}`}>
+          <dt>Saldo</dt>
+          <dd>{balance}</dd>
+        </div>
+        <div className="finance-summary__total finance-summary__total--income">
+          <dt><ArrowDownLeft size={16} aria-hidden="true" /> Entradas</dt>
+          <dd>{income}</dd>
+        </div>
+        <div className="finance-summary__total finance-summary__total--expense">
+          <dt><ArrowUpRight size={16} aria-hidden="true" /> Saídas</dt>
+          <dd>{expense}</dd>
+        </div>
+      </dl>
+    </HomeSection>
+  );
+}
+
+export function FinancePage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { partner, room, userId } = useSessionBootstrap();
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [editingFixed, setEditingFixed] = useState<FinanceFixedExpense | null>(null);
+  const [deletingRow, setDeletingRow] = useState<FinanceTransaction | null>(null);
+  const [toastOpen, setToastOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState('Movimentação adicionada');
+  const [selectedView, setSelectedView] = useState<FinanceView>('couple');
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const today = new Date();
+    return new Date(today.getFullYear(), today.getMonth(), 1, 12);
+  });
+  const isCouple = selectedView === 'couple';
+  const partnerName = partner?.username?.trim() || 'Seu amor';
+  const data = useFinanceMonth(room?.room_id ?? '', userId ?? '', selectedView, selectedMonth);
+  const scheduled = useFinanceFixed(room?.room_id ?? '', userId ?? '', selectedView, selectedMonth);
+  const categoryData = useFinanceCategories(room?.room_id ?? '', userId ?? '');
+  const categoryById = useMemo(() => new Map(categoryData.categories.map((category) => [category.id, category])), [categoryData.categories]);
+  const totals = useMemo(() => data.ready ? financeTotals(data.transactions) : null, [data.ready, data.transactions]);
+  const display = (value: bigint | undefined) => value === undefined ? '—' : formatFinanceCents(value);
+
+  useLayoutEffect(() => {
+    setComposerOpen(false);
+    setEditingFixed(null);
+    setDeletingRow(null);
+    setToastOpen(false);
+  }, [room?.room_id, userId]);
+
+  useLayoutEffect(() => {
+    const state = location.state as { financeOpen?: boolean; financeCreated?: FinanceTransaction; financeFixedCreated?: FinanceFixedOccurrence } | null;
+    if (!state || !room?.room_id || !userId) return;
+    const row = state.financeCreated;
+    const fixed = state.financeFixedCreated;
+    if (row?.room_id === room.room_id && row.owner_user_id === userId) {
+      data.acceptSaved(row);
+      const [year, month] = row.occurred_at.split('-').map(Number);
+      setSelectedMonth(new Date(year, month - 1, 1, 12));
+      if (row.scope === 'personal') setSelectedView('mine');
+      setToastMessage('Movimentação adicionada'); setToastOpen(true);
+    }
+    if (fixed?.room_id === room.room_id && fixed.owner_user_id === userId) {
+      scheduled.acceptSaved(fixed, true);
+      const [year, month] = fixed.month.split('-').map(Number);
+      setSelectedMonth(new Date(year, month - 1, 1, 12));
+      if (fixed.scope === 'personal') setSelectedView('mine');
+      setToastMessage('Gasto fixo adicionado'); setToastOpen(true);
+    }
+    if (state.financeOpen) { setEditingFixed(null); setComposerOpen(true); }
+    if (state.financeOpen || row || fixed) {
+      const { financeOpen: _open, financeCreated: _created, financeFixedCreated: _fixed, ...rest } = state;
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: rest });
+    }
+  }, [location.key, location.state, room?.room_id, userId, data.acceptSaved, scheduled.acceptSaved, navigate]);
+
+  useEffect(() => {
+    if (!toastOpen) return;
+    const timer = window.setTimeout(() => setToastOpen(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [toastOpen, toastMessage]);
+
+  const acceptMovement = (row: FinanceTransaction) => {
+    data.acceptSaved(row);
+    const [year, month] = row.occurred_at.split('-').map(Number);
+    setSelectedMonth(new Date(year, month - 1, 1, 12));
+    if (row.scope === 'personal' && selectedView === 'couple') setSelectedView('mine');
+  };
+
+  return (
+    <PageTransition>
+      <div className="app-page finance-page">
+        <PageHeader
+          eyebrow="PLANOS E CONQUISTAS"
+          title="Finanças"
+          action={
+            <Button
+              type="button"
+              className="button--compact finance-add-button"
+              icon={<Plus size={22} aria-hidden="true" />}
+              aria-label="Adicionar movimentação"
+              aria-haspopup="dialog"
+              title="Nova movimentação"
+              disabled={!room?.room_id || !userId}
+              onClick={() => openFinanceComposer(() => { setToastOpen(false); setEditingFixed(null); setComposerOpen(true); })}
+            />
+          }
+        />
+
+        <div className="finance-controls">
+          <FinancePeriodHeader month={selectedMonth} onChange={setSelectedMonth} />
+          <div
+            className="agenda-mode-switch finance-scope-switch"
+            data-view={selectedView}
+            role="radiogroup"
+            data-tab-swipe-ignore
+            aria-label="Visão financeira"
+            onKeyDown={handleRadioGroupKeyDown}
+          >
+            <span className="agenda-mode-switch__indicator" aria-hidden="true" />
+            {VIEWS.map((view) => (
+              <button
+                key={view.id}
+                type="button"
+                role="radio"
+                aria-checked={selectedView === view.id}
+                aria-label={view.accessibleLabel}
+                tabIndex={selectedView === view.id ? 0 : -1}
+                onClick={() => setSelectedView(view.id)}
+              >
+                {view.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="finance-sections">
+          <FinanceSummaryCard income={display(totals?.income)} expense={display(totals?.expense)} balance={display(totals?.balance)} negative={Boolean(totals && totals.balance < 0n)} />
+
+          {isCouple ? (
+            <HomeSection title="No casal" icon={UsersRound} naturalHeight>
+              <dl className="finance-couple-summary">
+                <div><dt>Você</dt><dd>{display(totals ? totals.byOwner.get(userId ?? '')?.moved ?? 0n : undefined)}</dd></div>
+                <div><dt>{partnerName}</dt><dd>{display(totals ? totals.byOwner.get(partner?.user_id ?? '')?.moved ?? 0n : undefined)}</dd></div>
+              </dl>
+              <p className="finance-couple-summary__hint">Total movimentado por pessoa no mês.</p>
+            </HomeSection>
+          ) : null}
+
+          <FinanceScheduledCard key={`${userId}:${room?.room_id}`} rows={scheduled.rows} ready={scheduled.ready}
+            error={scheduled.error} userId={userId ?? ''} categories={categoryById} onRetry={scheduled.refresh}
+            onEdit={definition => openFinanceComposer(() => { setEditingFixed(definition); setComposerOpen(true); })}
+            onPaid={payment => {
+              scheduled.acceptSaved(payment.occurrence);
+              acceptMovement(payment.transaction);
+              setToastMessage('Pagamento confirmado');
+              setToastOpen(true);
+            }} />
+
+          <FinanceCategoryTotalsCard transactions={data.transactions} categories={categoryById} ready={data.ready} />
+
+          <HomeSection title="Movimentações" icon={ReceiptText} naturalHeight>
+            {data.error ? <ErrorState compact title={data.ready ? 'Não foi possível atualizar' : 'Movimentações indisponíveis'} message={data.error} onRetry={data.refresh} /> : null}
+            {data.transactions.length > 0 ? (
+              <ul className="finance-transactions">
+                {data.transactions.map((row) => {
+                  const category = row.category_id ? categoryById.get(row.category_id) : undefined;
+                  const Icon = financeCategoryIcon(category);
+                  return (
+                    <li key={row.id} className={`finance-transaction finance-transaction--${row.type}`}>
+                      <span className="finance-transaction__icon" aria-hidden="true"><Icon size={18} /></span>
+                      <div className="finance-transaction__details"><strong>{row.title}</strong>
+                        <small>{row.type === 'income' ? 'Entrada' : 'Saída'} · {formatDateOnly(row.occurred_at, { day: '2-digit', month: 'short' })} · {row.scope === 'couple' ? 'Do casal' : 'Só eu'}</small>
+                      </div>
+                      <span className="finance-transaction__amount">{formatFinanceCents(BigInt(row.amount_cents) * (row.type === 'expense' ? -1n : 1n))}</span>
+                      {row.owner_user_id === userId ? <button type="button" className="finance-transaction__delete"
+                        aria-label={`Excluir movimentação: ${row.title}`} onClick={() => setDeletingRow(row)}><Trash2 size={15} aria-hidden="true" /></button> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : data.ready && !data.error ? (
+              <EmptyState compact icon={ReceiptText}
+                title={isCouple ? 'Nenhuma movimentação do casal neste mês' : 'Você ainda não registrou movimentações neste mês'}
+                description="Use o + para adicionar uma entrada ou saída." />
+            ) : null}
+          </HomeSection>
+        </div>
+        {room?.room_id && userId ? (
+          <FinanceTransactionSheet key={`${userId}:${room.room_id}`} isOpen={composerOpen} roomId={room.room_id} userId={userId}
+            editingFixed={editingFixed} onFixedEdited={definition => {
+              setComposerOpen(false); setEditingFixed(null); scheduled.acceptEdited(definition);
+              setToastMessage('Gasto fixo atualizado'); setToastOpen(true);
+            }}
+            onClose={() => setComposerOpen(false)} onSaved={(row) => {
+              setComposerOpen(false);
+              acceptMovement(row);
+              setToastMessage('Movimentação adicionada');
+              setToastOpen(true);
+            }} onFixedSaved={row => {
+              setComposerOpen(false);
+              scheduled.acceptSaved(row, true);
+              const [year, month] = row.month.split('-').map(Number);
+              setSelectedMonth(new Date(year, month - 1, 1, 12));
+              if (row.scope === 'personal' && selectedView === 'couple') setSelectedView('mine');
+              setToastMessage('Gasto fixo adicionado');
+              setToastOpen(true);
+            }} />
+        ) : null}
+        <FinanceDeleteSheet key={`delete:${userId}:${room?.room_id}`} row={deletingRow} userId={userId ?? ''}
+          onClose={() => setDeletingRow(null)} onDeleted={(row, result) => {
+            setDeletingRow(null); data.acceptDeleted(row);
+            if (result.occurrence) scheduled.acceptSaved(result.occurrence, false, true);
+            setToastMessage('Movimentação excluída'); setToastOpen(true);
+          }} />
+        <FinanceToast isOpen={toastOpen} message={toastMessage} />
+      </div>
+    </PageTransition>
+  );
+}

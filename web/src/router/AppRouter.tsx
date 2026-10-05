@@ -5,7 +5,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AppShell } from '../layouts/AppShell';
 import { BootPresentationContext } from '../components/common/BootPresentationContext';
 import { useRouteLayerFocus } from '../components/common/useDialogFocus';
+import { useAnimatedRouteBack } from '../components/common/useAnimatedRouteBack';
 import { AgendaPage } from '../features/agenda/AgendaPage';
+import { FinancePage } from '../features/finance/FinancePage';
 import { BootstrapErrorScreen, BootstrapScreen } from '../features/auth/BootstrapScreen';
 import { AuthPage } from '../features/auth/AuthPage';
 import { PairingPage } from '../features/auth/PairingPage';
@@ -37,6 +39,11 @@ function isAuthPath(pathname: string) {
 type ProfileFeedOverlayState = {
   backgroundLocation?: Location;
   fromProfile?: boolean;
+};
+
+type UserProfileOverlayState = {
+  backgroundLocation?: Location;
+  fromHome?: boolean;
 };
 
 type SettingsSubpageView = Exclude<ProfileSettingsView, 'hub'>;
@@ -91,20 +98,31 @@ function settingsHubOverlayMode(location: Location) {
   return null;
 }
 
-function SettingsRouteOverlay({
+function userProfileOverlayMode(location: Location) {
+  const state = location.state as UserProfileOverlayState | null;
+  const backgroundLocation = state?.fromHome ? state.backgroundLocation : undefined;
+  if (location.pathname === '/app/profile' && backgroundLocation?.pathname === '/app/home') {
+    return { backgroundLocation };
+  }
+  return null;
+}
+
+function ProfileRouteOverlay({
   view,
   covered = false
 }: {
-  view: ProfileSettingsView;
+  view?: ProfileSettingsView;
   covered?: boolean;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const reduceMotion = useReducedMotion();
   const layerRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef(0);
   const closingRef = useRef(false);
   const closedRef = useRef(false);
   const [isClosing, setIsClosing] = useState(false);
+  const nativeFinishRef = useRef<() => boolean>(() => false);
 
   const finishClose = useCallback(() => {
     if (closedRef.current) return;
@@ -113,7 +131,7 @@ function SettingsRouteOverlay({
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = 0;
     }
-    navigate(-1);
+    if (!nativeFinishRef.current()) navigate(-1);
   }, [navigate]);
 
   const requestClose = useCallback(() => {
@@ -128,6 +146,12 @@ function SettingsRouteOverlay({
   }, [finishClose, reduceMotion]);
 
   useRouteLayerFocus(layerRef, requestClose, covered);
+  nativeFinishRef.current = useAnimatedRouteBack(!covered, location.key, requestClose, () => {
+    window.clearTimeout(closeTimerRef.current);
+    closingRef.current = false;
+    closedRef.current = false;
+    setIsClosing(false);
+  });
 
   useEffect(() => () => {
     if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
@@ -136,7 +160,7 @@ function SettingsRouteOverlay({
   return (
     <div
       ref={layerRef}
-      className={`settings-subpage-route-layer${isClosing ? ' is-closing' : ''}`}
+      className={`${view ? 'settings-subpage-route-layer' : 'user-profile-route-layer'}${isClosing ? ' is-closing' : ''}`}
       role="main"
       aria-hidden={covered ? true : undefined}
       aria-busy={isClosing}
@@ -146,7 +170,7 @@ function SettingsRouteOverlay({
         if (event.target === event.currentTarget && event.animationName === 'profile-route-layer-exit' && isClosing) finishClose();
       }}
     >
-      <ProfilePage view={view} onRequestClose={requestClose} />
+      {view ? <ProfilePage view={view} onRequestClose={requestClose} /> : <UserProfilePage mode="self" onRequestClose={requestClose} />}
     </div>
   );
 }
@@ -164,6 +188,11 @@ export function AppRouter() {
     ?? (settingsSubpageOverlay ? settingsHubOverlayMode(settingsSubpageOverlay.backgroundLocation) : null);
   const settingsRouteOverlayActive = Boolean(settingsHubOverlay || settingsSubpageOverlay);
   const routeOverlay = profileFeedOverlay ?? settingsHubOverlay ?? settingsSubpageOverlay;
+  // Recover the Profile location from its child layers so Home and Profile stay mounted.
+  const profileLocation = profileFeedOverlay?.backgroundLocation ?? settingsHubOverlay?.backgroundLocation ?? location;
+  const userProfileOverlay = userProfileOverlayMode(profileLocation);
+  const userProfileOverlayActive = Boolean(userProfileOverlay);
+  const surfaceCovered = Boolean(routeOverlay || userProfileOverlay);
   const isBootstrapLoading = authStatus === 'loading' || status === 'auth-loading'
     || (status === 'loading' && pathname !== '/reset-password');
   const [showWakeExperience, setShowWakeExperience] = useState(isBootstrapLoading);
@@ -252,6 +281,12 @@ export function AppRouter() {
     return () => document.documentElement.classList.remove('has-settings-subpage-overlay');
   }, [settingsRouteOverlayActive]);
 
+  useLayoutEffect(() => {
+    if (!userProfileOverlayActive) return;
+    document.documentElement.classList.add('has-user-profile-overlay');
+    return () => document.documentElement.classList.remove('has-user-profile-overlay');
+  }, [userProfileOverlayActive]);
+
   const routeContent = (() => {
     if (authStatus === 'loading' || status === 'auth-loading') return null;
     if (pathname === '/reset-password') return <PasswordRecoveryPage />;
@@ -281,11 +316,11 @@ export function AppRouter() {
     return (
       <>
         <div
-          className={`app-route-surface${routeOverlay ? ' is-covered' : ''}`}
-          aria-hidden={routeOverlay ? true : undefined}
-          inert={routeOverlay ? true : undefined}
+          className={`app-route-surface${surfaceCovered ? ' is-covered' : ''}`}
+          aria-hidden={surfaceCovered ? true : undefined}
+          inert={surfaceCovered ? true : undefined}
         >
-          <Routes location={routeOverlay?.backgroundLocation ?? location}>
+          <Routes location={userProfileOverlay?.backgroundLocation ?? routeOverlay?.backgroundLocation ?? location}>
             <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
             <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
             <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
@@ -294,12 +329,13 @@ export function AppRouter() {
             <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
             <Route path="/onboarding/pair" element={<PairingPage />} />
 
-            <Route path="/app" element={<AppShell bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} />}>
+            <Route path="/app" element={<AppShell bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} quickCreateLocation={userProfileOverlay ? location : undefined} />}>
               <Route path="home" element={<HomePage bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} />} />
               <Route path="memories" element={<MemoriesPage />} />
               <Route path="memories/new" element={<MemoryComposerPage />} />
               <Route path="create" element={<CreateTogetherPage />} />
               <Route path="agenda" element={<AgendaPage />} />
+              <Route path="finance" element={<FinancePage />} />
               <Route path="note" element={<SharedNotePage />} />
               <Route path="monthly-goal" element={<MonthlyGoalPage />} />
               <Route path="profile" element={<UserProfilePage mode="self" />} />
@@ -318,9 +354,14 @@ export function AppRouter() {
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </div>
+        {userProfileOverlay ? (
+          <Routes location={profileLocation}>
+            <Route path="/app/profile" element={<ProfileRouteOverlay covered={Boolean(routeOverlay)} />} />
+          </Routes>
+        ) : null}
         {profileFeedOverlay ? <ProfileFeedPage mode={profileFeedOverlay.mode} overlay /> : null}
-        {settingsHubOverlay ? <SettingsRouteOverlay view="hub" covered={Boolean(settingsSubpageOverlay)} /> : null}
-        {settingsSubpageOverlay ? <SettingsRouteOverlay view={settingsSubpageOverlay.view} /> : null}
+        {settingsHubOverlay ? <ProfileRouteOverlay view="hub" covered={Boolean(settingsSubpageOverlay)} /> : null}
+        {settingsSubpageOverlay ? <ProfileRouteOverlay view={settingsSubpageOverlay.view} /> : null}
       </>
     );
   })();

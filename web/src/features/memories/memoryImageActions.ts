@@ -25,6 +25,16 @@ export async function downloadImage(imageUrl: string, dateValue: string, kind: '
   triggerImageDownload(image);
 }
 
+export async function downloadImageCollection(imageUrls: string[], dateValue: string, kind: 'memoria' | 'conquista') {
+  if (imageUrls.length === 1) return downloadImage(imageUrls[0], dateValue, kind);
+  // Keep one original in flight at a time, including on iPhone. Download never
+  // opens navigator.share; sharing remains a separate explicit action.
+  for (let index = 0; index < imageUrls.length; index += 1) {
+    triggerImageDownload(await prepareImageDownload(imageUrls[index], dateValue, kind, index));
+    if (index < imageUrls.length - 1) await new Promise<void>((resolve) => window.setTimeout(resolve, 140));
+  }
+}
+
 export interface PreparedImageDownload {
   blob: Blob;
   filename: string;
@@ -59,11 +69,16 @@ export async function prepareImageDownload(
 }
 
 export function triggerImageDownload({ blob, filename, mime }: PreparedImageDownload) {
-  const objectUrl = URL.createObjectURL(blob);
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // Mark the payload as a file rather than an inline image for WebKit. The
+  // filename keeps its image extension; Android retains the original MIME.
+  const downloadBlob = ios ? new Blob([blob], { type: 'application/octet-stream' }) : blob;
+  const objectUrl = URL.createObjectURL(downloadBlob);
   const anchor = document.createElement('a');
   anchor.href = objectUrl;
   anchor.download = filename;
-  anchor.type = mime;
+  anchor.type = downloadBlob.type || mime;
   anchor.rel = 'noopener';
   document.body.appendChild(anchor);
   anchor.click();

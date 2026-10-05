@@ -11,6 +11,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { Avatar } from '../../components/common/Avatar';
 import { useRouteLayerFocus } from '../../components/common/useDialogFocus';
+import { useAnimatedRouteBack } from '../../components/common/useAnimatedRouteBack';
 import { usePhotoMediaViewer } from '../../components/common/usePhotoMediaViewer';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
@@ -115,6 +116,7 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
   const closedRef = useRef(false);
   const closeTimerRef = useRef(0);
   const viewer = usePhotoMediaViewer<MemoryViewerPhoto>();
+  const nativeFinishRef = useRef<() => boolean>(() => false);
 
   useEffect(() => {
     const photo = viewer.photo;
@@ -349,6 +351,7 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = 0;
     }
+    if (nativeFinishRef.current()) return;
     if (locationState?.fromProfile) navigate(-1);
     else navigate(mode === 'self' ? '/app/profile' : '/app/profile/partner', { replace: true });
   }, [locationState?.fromProfile, mode, navigate]);
@@ -366,6 +369,12 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
   }, [finishClose, overlay, reduceMotion]);
 
   useRouteLayerFocus(scrollViewportRef, goBack, !overlay);
+  nativeFinishRef.current = useAnimatedRouteBack(overlay, location.key, goBack, () => {
+    window.clearTimeout(closeTimerRef.current);
+    closingRef.current = false;
+    closedRef.current = false;
+    setIsClosing(false);
+  });
 
   const authorName = targetUser?.username ?? (mode === 'self' ? 'Você' : 'Seu amor');
   const authorPhotoSource = targetUser?.avatar_url ?? targetUser?.photo_url ?? null;

@@ -7,7 +7,9 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
-const tabs = ['/app/home', '/app/memories', '/app/agenda', '/app/profile'].map((path) => ({ path }));
+// Exercise the real tab order, including Finance, rather than a stale copy.
+const tabs = [...read('src/components/navigation/mainTabs.ts').matchAll(/\bpath:\s*['"]([^'"]+)['"]/g)]
+  .map((match) => ({ path: match[1] }));
 
 function load(source, globals, dependencies = {}) {
   const code = ts.transpileModule(source, { compilerOptions: {
@@ -156,6 +158,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
     '../components/navigation/mainTabs': { MAIN_TABS: tabs },
     './MainTabPage': { MainTabPage: 'real-tab-page' },
     '../features/create/CreateTogetherPage': { QuickCreateSheet: 'create-sheet' },
+    '../components/common/nativeDialogHistory': { hasTopNativeDialogHistory: () => false },
     '../features/profile/ProfileFeedPinchZoom': { FEED_PINCH_EVENT: 'love-jt:feed-pinch' }
   };
   const globals = { document, window, Element, HTMLElement: Element, Node: Element, performance: { now: () => clock },
@@ -176,6 +179,8 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
     if (node.props.className === 'app-tab-swipe__viewport') node.props.ref.current = viewport;
     if (node.props.className === 'app-tab-swipe__stage') { stageNode = node; node.props.ref.current = stage; }
     if (node.type === 'bottom-nav') navNode = node;
+    if (node.type === 'real-tab-page') assert.equal(node.props.active, node.props.path === location.pathname,
+      'Cached and preview Agenda pages receive inactive state');
     if (node.key && tabs.some((tab) => tab.path === node.key)) {
       const existing = slots.get(node.key);
       if (existing) assert.equal(existing.node.type, node.type, 'A promoted slot must retain its element type');
@@ -274,7 +279,11 @@ partial.unmount();
 
 for (const { direction, from, to } of [
   { direction: -1, from: '/app/memories', to: '/app/agenda' },
-  { direction: 1, from: '/app/agenda', to: '/app/memories' }
+  { direction: 1, from: '/app/agenda', to: '/app/memories' },
+  { direction: -1, from: '/app/agenda', to: '/app/finance' },
+  { direction: 1, from: '/app/finance', to: '/app/agenda' },
+  { direction: -1, from: '/app/finance', to: '/app/profile' },
+  { direction: 1, from: '/app/profile', to: '/app/finance' },
 ]) {
   for (const fast of [false, true]) {
     const swipe = fixture({ pathname: from });

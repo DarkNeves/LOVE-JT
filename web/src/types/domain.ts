@@ -1,3 +1,96 @@
+export type FinanceTransactionType = 'income' | 'expense';
+export type FinanceTransactionScope = 'personal' | 'couple';
+export type FinanceCategoryType = FinanceTransactionType | 'both';
+
+export interface FinanceCategory {
+  id: string;
+  code: string;
+  name: string;
+  type: FinanceCategoryType;
+  room_id: string | null;
+  owner_user_id: string | null;
+  scope: FinanceTransactionScope | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceTransaction {
+  id: string;
+  room_id: string;
+  owner_user_id: string;
+  type: FinanceTransactionType;
+  scope: FinanceTransactionScope;
+  title: string;
+  category_id: string | null;
+  /** Positive safe integer in cents; type determines the sign. */
+  amount_cents: number;
+  currency: string;
+  /** Calendar day YYYY-MM-DD. Do not convert through a UTC instant. */
+  occurred_at: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateFinanceTransactionInput {
+  room_id: string;
+  type: FinanceTransactionType;
+  scope: FinanceTransactionScope;
+  title: string;
+  category_id?: string | null;
+  amount_cents: number;
+  currency?: string;
+  occurred_at: string;
+  notes?: string | null;
+}
+
+export type UpdateFinanceTransactionInput = Partial<Omit<CreateFinanceTransactionInput, 'room_id'>>;
+
+export interface ListFinanceTransactionsInput {
+  room_id: string;
+  /** mine includes every owned transaction; couple includes only shared rows. */
+  view: 'mine' | 'couple';
+  /** Inclusive from and exclusive to, in YYYY-MM-DD. Maximum 366 days. */
+  from: string;
+  to: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface FinanceTransactionPage {
+  transactions: FinanceTransaction[];
+  next_offset: number | null;
+}
+
+export interface CreateFinanceFixedExpenseInput extends Pick<CreateFinanceTransactionInput,
+  'room_id' | 'scope' | 'title' | 'category_id' | 'amount_cents'> {
+  due_day: number;
+  start_month: string;
+}
+
+export interface FinanceFixedOccurrence extends Omit<CreateFinanceFixedExpenseInput, 'start_month'> {
+  definition?: FinanceFixedExpense | null;
+  id: string;
+  fixed_expense_id: string;
+  owner_user_id: string;
+  month: string;
+  due_at: string;
+  currency: string;
+  status: 'pending' | 'paid';
+  transaction_id: string | null;
+  paid_at: string | null;
+}
+
+export interface FinanceFixedPayment {
+  occurrence: FinanceFixedOccurrence;
+  transaction: FinanceTransaction;
+}
+
+export interface FinanceFixedExpense extends CreateFinanceFixedExpenseInput { id: string; owner_user_id: string; }
+export type UpdateFinanceFixedExpenseInput = Omit<CreateFinanceFixedExpenseInput, 'room_id' | 'start_month'>;
+export interface FinanceDeleteResult { occurrence: FinanceFixedOccurrence | null; }
+
 export interface AppUser {
   user_id: string;
   email: string;

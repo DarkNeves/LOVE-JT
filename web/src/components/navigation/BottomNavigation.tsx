@@ -1,18 +1,7 @@
 import { CirclePlus } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { MAIN_TABS } from './mainTabs';
-
-type NavigationItem =
-  | { to: string; label: string; icon: LucideIcon }
-  | { action: 'quick-create'; label: string; icon: LucideIcon };
-
-const items: readonly NavigationItem[] = [
-  ...MAIN_TABS.slice(0, 2).map(({ path, label, icon }) => ({ to: path, label, icon })),
-  { action: 'quick-create', label: 'Adicionar', icon: CirclePlus },
-  ...MAIN_TABS.slice(2).map(({ path, label, icon }) => ({ to: path, label, icon }))
-] as const;
 
 interface BottomNavigationProps {
   isQuickCreateOpen: boolean;
@@ -20,29 +9,40 @@ interface BottomNavigationProps {
 }
 
 export function BottomNavigation({ isQuickCreateOpen, onQuickCreate }: BottomNavigationProps) {
-  const navigationRef = useRef<HTMLElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
 
   useEffect(() => {
-    const navigation = navigationRef.current;
+    const navigation = dockRef.current;
     if (!navigation) return;
 
-    let previousY = Math.max(0, window.scrollY);
+    let maxScrollY = 0;
+    const measureScrollLimit = () => {
+      maxScrollY = Math.max(0, (document.scrollingElement?.scrollHeight ?? 0) - window.innerHeight);
+    };
+    measureScrollLimit();
+    const scrollY = () => Math.min(maxScrollY, Math.max(0, window.scrollY));
+    let previousY = scrollY();
+    let docked = false;
     let direction: 'up' | 'down' | null = null;
     let distanceInDirection = 0;
     let frame = 0;
 
-    const show = () => navigation.classList.remove('is-hidden');
+    const setDocked = (next: boolean) => {
+      if (docked === next) return;
+      docked = next;
+      navigation.classList.toggle('is-docked', next);
+    };
     const update = () => {
       frame = 0;
-      const currentY = Math.max(0, window.scrollY);
+      const currentY = scrollY();
       const delta = currentY - previousY;
       previousY = currentY;
 
-      if (currentY < 72) {
+      if (currentY <= 8) {
         direction = null;
         distanceInDirection = 0;
-        show();
+        setDocked(false);
         return;
       }
 
@@ -51,11 +51,11 @@ export function BottomNavigation({ isQuickCreateOpen, onQuickCreate }: BottomNav
         || activeElement instanceof HTMLTextAreaElement
         || activeElement instanceof HTMLSelectElement
         || (activeElement instanceof HTMLElement && activeElement.isContentEditable);
-      if (navigation.contains(activeElement)) {
-        show();
+      if (isEditing || document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        direction = null;
+        distanceInDirection = 0;
         return;
       }
-      if (isEditing || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
 
       if (Math.abs(delta) < 1) return;
       const nextDirection = delta > 0 ? 'down' : 'up';
@@ -65,11 +65,11 @@ export function BottomNavigation({ isQuickCreateOpen, onQuickCreate }: BottomNav
       }
       distanceInDirection += Math.abs(delta);
 
-      if (direction === 'down' && distanceInDirection >= 24) {
-        navigation.classList.add('is-hidden');
+      if (direction === 'down' && distanceInDirection >= 18) {
+        setDocked(true);
         distanceInDirection = 0;
-      } else if (direction === 'up' && distanceInDirection >= 14) {
-        show();
+      } else if (direction === 'up' && distanceInDirection >= 12) {
+        setDocked(false);
         distanceInDirection = 0;
       }
     };
@@ -78,49 +78,56 @@ export function BottomNavigation({ isQuickCreateOpen, onQuickCreate }: BottomNav
       if (!frame) frame = window.requestAnimationFrame(update);
     };
 
-    show();
+    navigation.classList.remove('is-docked');
+    // Cache the scroll range on resize/content changes, never during scrolling.
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measureScrollLimit) : null;
+    observer?.observe(document.body);
+    window.addEventListener('resize', measureScrollLimit, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', measureScrollLimit);
+      observer?.disconnect();
       if (frame) window.cancelAnimationFrame(frame);
     };
   }, [location.pathname]);
 
   return (
-    <nav ref={navigationRef} className="bottom-navigation" aria-label="Navegação principal" onFocus={() => navigationRef.current?.classList.remove('is-hidden')}>
-      {items.map((item) => {
-        const Icon = item.icon;
-        if ('action' in item) {
+    <div ref={dockRef} className="bottom-navigation-dock">
+      <nav
+        className="bottom-navigation"
+        style={{ gridTemplateColumns: `repeat(${MAIN_TABS.length}, minmax(0, 1fr))` }}
+        aria-label="Navegação principal"
+      >
+        {MAIN_TABS.map((item) => {
+          const Icon = item.icon;
           return (
-            <button
-              key={item.action}
-              type="button"
-              className="bottom-navigation__item is-primary"
+            <NavLink
+              key={item.path}
+              to={item.path}
+              className={({ isActive }) => `bottom-navigation__item${isActive ? ' is-active' : ''}`}
               aria-label={item.label}
-              aria-haspopup="dialog"
-              aria-expanded={isQuickCreateOpen}
-              onClick={onQuickCreate}
             >
               <span className="bottom-navigation__icon" aria-hidden="true">
-                <Icon size={24} strokeWidth={2.2} />
+                <Icon size={21} strokeWidth={1.8} />
               </span>
-            </button>
+              <span>{item.label}</span>
+            </NavLink>
           );
-        }
-        return (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            className={({ isActive }) => `bottom-navigation__item${isActive ? ' is-active' : ''}`}
-            aria-label={item.label}
-          >
-            <span className="bottom-navigation__icon" aria-hidden="true">
-              <Icon size={21} strokeWidth={1.8} />
-            </span>
-            <span>{item.label}</span>
-          </NavLink>
-        );
-      })}
-    </nav>
+        })}
+      </nav>
+      <button
+        type="button"
+        className="bottom-navigation__item is-primary bottom-navigation-dock__create"
+        aria-label="Adicionar"
+        aria-haspopup="dialog"
+        aria-expanded={isQuickCreateOpen}
+        onClick={onQuickCreate}
+      >
+        <span className="bottom-navigation__icon" aria-hidden="true">
+          <CirclePlus size={24} strokeWidth={2.2} />
+        </span>
+      </button>
+    </div>
   );
 }

@@ -47,7 +47,8 @@ const dialog = load('src/components/common/useDialogFocus.ts', {
     requestAnimationFrame: (callback) => { frames.set(++frameId, callback); return frameId; },
     cancelAnimationFrame: (id) => frames.delete(id)
   }
-}, { react: { useEffect: (effect) => effects.push(effect()), useLayoutEffect: (effect) => effects.push(effect()), useRef: (value) => ({ current: value }) } });
+}, { react: { useEffect: (effect) => effects.push(effect()), useLayoutEffect: (effect) => effects.push(effect()), useRef: (value) => ({ current: value }) },
+  './nativeDialogHistory': { registerNativeDialogBack: () => () => {} } });
 const flushFrames = () => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(); } };
 const key = (value, shift = false) => {
   const event = { key: value, shiftKey: shift, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() { this.stopped = true; } };

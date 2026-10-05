@@ -9,12 +9,13 @@ interface HomeSectionProps extends PropsWithChildren {
   title: string;
   icon: LucideIcon;
   href?: string;
+  navigationState?: unknown;
   onNavigate?: MouseEventHandler<HTMLAnchorElement>;
   action?: ReactNode;
   naturalHeight?: boolean;
 }
 
-export function HomeSection({ id, title, icon: Icon, href, onNavigate, action, naturalHeight, children }: HomeSectionProps) {
+export function HomeSection({ id, title, icon: Icon, href, navigationState, onNavigate, action, naturalHeight, children }: HomeSectionProps) {
   const reduceMotion = useReducedMotion();
   const titleContent = (
     <>
@@ -32,7 +33,7 @@ export function HomeSection({ id, title, icon: Icon, href, onNavigate, action, n
       transition={reduceMotion ? { duration: 0 } : { duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
     >
       <header>
-        {href ? <Link to={href} onClick={onNavigate}>{titleContent}</Link> : <div>{titleContent}</div>}
+        {href ? <Link to={href} state={navigationState} onClick={onNavigate}>{titleContent}</Link> : <div>{titleContent}</div>}
         {action}
       </header>
       <div className={`home-section__body${naturalHeight ? ' home-section__body--natural' : ''}`}>{children}</div>

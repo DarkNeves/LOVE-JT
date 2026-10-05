@@ -5,6 +5,7 @@ import { useSupabaseAuth } from '../features/auth/SupabaseAuthProvider';
 import { createCalendarService, type CalendarService } from './calendar';
 import { createCloudinaryService, type CloudinaryService } from './cloudinary';
 import { ApiClient } from './http';
+import { createFinanceService, type FinanceService } from './finance';
 import { createNoteService, type NoteService } from './notes';
 import { createMonthlyGoalService, type MonthlyGoalService } from './monthlyGoals';
 import { createNotificationService, type NotificationService } from './notifications';
@@ -14,6 +15,7 @@ import { createRoomService, type RoomService } from './rooms';
 import { createUserService, type UserService } from './users';
 
 export interface AppServices {
+  finance: FinanceService;
   users: UserService;
   rooms: RoomService;
   posts: PostService;
@@ -32,6 +34,7 @@ export function AppServicesProvider({ children }: PropsWithChildren) {
   const services = useMemo(() => {
     const api = new ApiClient(env.apiBaseUrl, getAccessToken);
     return {
+      finance: createFinanceService(api),
       users: createUserService(api),
       rooms: createRoomService(api),
       posts: createPostService(api),
