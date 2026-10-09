@@ -60,7 +60,7 @@ module.exports.run=async({page,fixture,requests,browserErrors,purchaseFault,cach
  await summary.getByText('R$ 100,00 em faturas',{exact:true}).waitFor();
  await after.getByText('R$ 1.400,00',{exact:true}).waitFor();
  assert.match(await page.locator('.finance-summary').textContent(),/1\.500,00/,'Caixinha deducted once');
- assert.equal(requests.filter(r=>r.path==='/finance/cards').length,0,'Entry loads only summary');
+ assert.equal(requests.filter(r=>r.path==='/finance/cards').length,1,'Home loads summary and wallet metadata');
  const expandedRequests=()=>requests.filter(r=>/\/future$|\/invoices$/.test(r.path)||r.path==='/finance/card-recurring').length;
  assert.equal(expandedRequests(),0);
  await page.getByRole('button',{name:'Abrir meus cartões'}).click();await openCard(page,first.id);

@@ -4,7 +4,7 @@ module.exports.run=async({page,fixture,requests,browserErrors,cache,setFailSave}
  const {scalar,purchase}=fixture;
  await page.getByRole('radio',{name:'Nós: ver finanças do casal'}).waitFor();assert.equal(await page.locator('.finance-credit-summary').count(),0);
  await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();await page.getByText('Nenhum cartão cadastrado.',{exact:true}).waitFor();
- assert.equal(requests.filter(r=>r.path==='/finance/cards').length,0);
+ assert.equal(requests.filter(r=>r.path==='/finance/cards').length,1,'Home loads wallet metadata for its preview');
  await page.getByRole('button',{name:'Abrir meus cartões'}).click();
  const wallet=page.getByRole('dialog',{name:'Cartões',exact:true});await wallet.getByRole('heading',{name:'Nenhum cartão cadastrado',exact:true}).waitFor();
  await wallet.getByRole('button',{name:'Adicionar cartão',exact:true}).click();
@@ -24,8 +24,8 @@ module.exports.run=async({page,fixture,requests,browserErrors,cache,setFailSave}
  await wallet.getByRole('button',{name:'Abrir detalhes de Meu Nubank',exact:true}).waitFor();
  assert.equal(requests.filter(r=>r.method==='POST'&&r.path==='/finance/cards').length,before+1);
  assert.equal(await detail(page).count(),0,'Save returns to deck');assert.equal(await page.locator('.finance-credit-details').count(),0,'No details on wallet entry');
- assert.equal(await page.locator('.finance-physical-card__number').textContent(),'•••• 1234');assert.equal(await page.locator('.finance-physical-card__holder').textContent(),'Maria Silva');
- assert.equal(await page.locator('.finance-physical-card').evaluate(e=>getComputedStyle(e).color),'rgb(17, 17, 17)');
+ assert.equal(await wallet.locator('.finance-physical-card__number').textContent(),'•••• 1234');assert.equal(await wallet.locator('.finance-physical-card__holder').textContent(),'Maria Silva');
+ assert.equal(await wallet.locator('.finance-physical-card').evaluate(e=>getComputedStyle(e).color),'rgb(17, 17, 17)');
  const firstId=await scalar('select id as value from public.finance_credit_cards');assert.equal(await scalar('select color_hex as value from public.finance_credit_cards'),'#FFFFFF');
  for(const [issuer,name]of[['PicPay','Meu PicPay'],['Inter','Meu Inter'],['Outro','Outro cartão']]){
   await wallet.getByRole('button',{name:'Adicionar novo cartão',exact:true}).click();await fill(name,issuer);await save().click();await wallet.getByRole('button',{name:`Abrir detalhes de ${name}`,exact:true}).waitFor();
@@ -43,7 +43,7 @@ module.exports.run=async({page,fixture,requests,browserErrors,cache,setFailSave}
  await cardMenu(page,'Arquivar cartão');await page.getByRole('button',{name:'Cancelar',exact:true}).click();assert.equal(await wallet.locator('.finance-credit-deck__card').count(),4);
  await cardMenu(page,'Arquivar cartão');await page.getByRole('button',{name:'Arquivar',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.finance-credit-deck__card').length===3);
  await openCard(page);await cardMenu(page,'Excluir cartão');await page.getByRole('button',{name:'Excluir',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.finance-credit-deck__card').length===2);
- await closeWallet(page);await page.getByText(/2 cartões ativos/).waitFor();await page.getByRole('radio',{name:'Nós: ver finanças do casal'}).click();assert.equal(await page.locator('.finance-credit-summary').count(),0);
+ await closeWallet(page);await page.getByText(/2 cartões na carteira/).waitFor();await page.getByRole('radio',{name:'Nós: ver finanças do casal'}).click();assert.equal(await page.locator('.finance-credit-summary').count(),0);
  assert.equal(Number(await scalar('select count(*) as value from public.finance_credit_purchases')),1);assert.equal(Number(await scalar('select count(*) as value from public.finance_transactions')),0);assert.deepEqual(browserErrors,[]);
  console.log('PASS: carteira vazia, +/presets/cores/prévia/titular, validação/erro/double submit, deck lazy, detalhes explícitos, edição/histórico, menu/arquivo/exclusão e Nós.');
 };

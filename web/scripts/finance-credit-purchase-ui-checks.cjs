@@ -75,7 +75,7 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
   assert.equal(requests.filter(r=>r.path.startsWith('/finance/card')).length,0,'No personal credit requests in Nós');
   await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
   await page.getByText('Nenhum cartão cadastrado.',{exact:true}).waitFor();
-  assert.equal(requests.filter(r=>r.path==='/finance/cards').length,0,'Monthly analytics does not load cards/history');
+  assert.equal(requests.filter(r=>r.path==='/finance/cards').length,1,'Home preview loads metadata without card details/history');
   await open();assert.equal(await page.getByRole('radio',{name:'Saldo',exact:true}).getAttribute('aria-checked'),'true');
   await page.getByRole('radio',{name:'Entrada',exact:true}).click();assert.equal(await page.getByRole('radio',{name:'Cartão de crédito',exact:true}).count(),0);
   await page.getByRole('radio',{name:'Saída',exact:true}).click();

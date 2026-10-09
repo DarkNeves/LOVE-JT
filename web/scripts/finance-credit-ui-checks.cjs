@@ -10,11 +10,12 @@ const esbuild = require('esbuild');
 const { chromium } = require('../node_modules/.cache/finance-credit-ui/node_modules/playwright');
 const { setup, load, self, partner } = require('./finance-credit-check-helpers.cjs');
 const { creditReadFixture } = require('./finance-credit-read-fixture.cjs');
+const homeStage = process.env.FINANCE_CREDIT_HOME_UI === '1';
 const visualStage = process.env.FINANCE_CREDIT_VISUAL_UI === '1';
 const settlementStage = process.env.FINANCE_CREDIT_SETTLEMENTS_UI === '1';
 const refinementStage = process.env.FINANCE_CREDIT_REFINEMENT_UI === '1';
 const installmentStage = process.env.FINANCE_CREDIT_INSTALLMENTS_UI === '1';
-const purchaseStage = process.env.FINANCE_CREDIT_PURCHASE_UI === '1' || installmentStage || settlementStage || refinementStage || visualStage;
+const purchaseStage = process.env.FINANCE_CREDIT_PURCHASE_UI === '1' || installmentStage || settlementStage || refinementStage || visualStage || homeStage;
 const root = path.resolve(__dirname,'..');
 const cache = path.join(root,'node_modules/.cache/finance-credit-ui/preview');
 function loadWeb(file, dependencies={}) {
@@ -199,7 +200,7 @@ async function main() {
     const url=`http://127.0.0.1:${server.address().port}`;
     await page.goto(url);
     if(purchaseStage) {
-      await require(visualStage?'./finance-credit-visual-ui-checks.cjs':refinementStage?'./finance-credit-refinement-ui-checks.cjs':settlementStage?'./finance-credit-settlements-ui-checks.cjs':installmentStage?'./finance-credit-installments-ui-checks.cjs':'./finance-credit-purchase-ui-checks.cjs').run({page,fixture,requests,browserErrors,purchaseFault,cache,loadWeb,url,controllers,model});
+      await require(homeStage?'./finance-credit-home-ui-checks.cjs':visualStage?'./finance-credit-visual-ui-checks.cjs':refinementStage?'./finance-credit-refinement-ui-checks.cjs':settlementStage?'./finance-credit-settlements-ui-checks.cjs':installmentStage?'./finance-credit-installments-ui-checks.cjs':'./finance-credit-purchase-ui-checks.cjs').run({page,fixture,requests,browserErrors,purchaseFault,cache,loadWeb,url,controllers,model});
       return;
     }
     await require('./finance-credit-wallet-ui-checks.cjs').run({page,fixture,requests,browserErrors,cache,setFailSave:()=>{failNextSave=true;}});

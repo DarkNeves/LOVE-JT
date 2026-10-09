@@ -16,7 +16,7 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
  await page.reload();await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
  await page.locator('.finance-credit-summary').getByText('R$ 0,00 em faturas',{exact:true}).waitFor();
  assert.equal(requests.filter(r=>r.path.endsWith('/future')||r.path==='/finance/card-recurring').length,0,'No future/recurring reads on entry');
- assert.equal(requests.filter(r=>r.path==='/finance/cards').length,0,'Entry never loads the card list');
+ assert.equal(requests.filter(r=>r.path==='/finance/cards').length,1,'Home preview loads card metadata');
  const cats=(await db.query('select * from public.finance_categories')).rows;const cat=cats.find(c=>c.id===category);
  const form=()=>page.locator('.finance-transaction-sheet');const save=()=>form().getByRole('button',{name:'Adicionar',exact:true});
  const chooseCategory=async()=>{await form().getByRole('button',{name:/Categoria /}).click();await page.getByRole('dialog',{name:'Selecionar categoria'}).getByRole('radio',{name:cat.name,exact:true}).click();};
@@ -96,6 +96,7 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
  fs.mkdirSync(path.join(cache,'artifacts'),{recursive:true});
  for(const [width,height,theme]of[[320,568,'light'],[375,812,'dark'],[393,851,'light']]) {
   await page.setViewportSize({width,height});await page.evaluate(theme=>document.documentElement.dataset.appearance=theme,theme);
+  await page.waitForFunction(({width,height})=>{const e=document.querySelector('[role="dialog"][aria-label="Detalhes do cartão"]');if(!e)return false;const r=e.getBoundingClientRect();return r.width<=width&&r.y>=0&&r.y+r.height<=height+1;},{width,height});
   const box=await detail(page).boundingBox();assert.ok(box.width<=width&&box.y>=0&&box.y+box.height<=height+1);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.screenshot({path:path.join(cache,`artifacts/stage4-${width}-${theme}.png`)});

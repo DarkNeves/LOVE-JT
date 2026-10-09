@@ -23,7 +23,7 @@ module.exports.run=async({page,fixture,requests,browserErrors,cache,url})=>{
    assert.ok(metrics.x>=0&&metrics.y>=0&&metrics.x+metrics.w<=width+1&&metrics.y+metrics.h<=813&&metrics.scroll<=metrics.client+1,JSON.stringify({count,theme,width,metrics}));
    const plus=await wallet.getByRole('button',{name:'Adicionar novo cartão',exact:true}).boundingBox();assert.ok(plus.width>=44&&plus.height>=44);assert.equal(await wallet.getByRole('button',{name:'Adicionar novo cartão',exact:true}).evaluate(e=>getComputedStyle(e).borderRadius),'50%');
    if(count){const ratio=await wallet.locator('.finance-credit-deck__card[data-depth="0"] .finance-physical-card').evaluate(e=>e.clientWidth/e.clientHeight);assert.ok(ratio>1.55&&ratio<1.62);assert.equal(await wallet.locator('.finance-physical-card__holder').first().textContent(),'Maria Silva');
-    if(count>1){const last=wallet.locator(`.finance-credit-deck__card[data-depth="${Math.min(count-1,3)}"]`);const strip=await last.evaluate(e=>{const r=e.getBoundingClientRect();let visible=0;for(let dy=1;dy<80;dy++){const hit=document.elementFromPoint(r.x+r.width/2,r.y+dy);if(hit&&e.contains(hit))visible++;}return visible;});assert.ok(strip>=44,`Rear strip ${count}/${width}: ${strip}`);}
+    if(count>1){const last=wallet.locator(`.finance-credit-deck__card[data-depth="${Math.min(count-1,2)}"]`);const strip=await last.evaluate(e=>{const r=e.getBoundingClientRect();let visible=0;for(let dy=1;dy<80;dy++){const hit=document.elementFromPoint(r.x+r.width/2,r.y+dy);if(hit&&e.contains(hit))visible++;}return visible;});assert.ok(strip>=44,`Rear strip ${count}/${width}: ${strip}`);}
    }
    await wallet.screenshot({path:path.join(artifacts,`wallet-${count}-${theme}-${width}.png`)});screenCount++;
   }

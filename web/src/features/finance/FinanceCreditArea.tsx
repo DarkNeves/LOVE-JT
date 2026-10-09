@@ -20,13 +20,14 @@ import { FinanceCreditSkeleton, FinanceCreditStatus } from './FinanceCreditFeedb
 
 const today = () => dateKeyInTimeZone(new Date().toISOString(), 'America/Manaus');
 type Mode = 'overview' | 'create' | 'edit' | 'menu' | 'archive' | 'delete';
-export default function FinanceCreditArea({ isOpen, onClose, store, onToast, onAddPurchase, onEditRecurring, onCash }: {
+export default function FinanceCreditArea({ isOpen, onClose, selectedId, onSelect: setSelectedId, store, onToast, onAddPurchase, onEditRecurring, onCash }: {
   isOpen: boolean; onClose: () => void; store: FinanceCreditStore; onToast: (message: string) => void;
+  selectedId: string; onSelect: (id: string) => void;
   onAddPurchase: (cardId: string) => void; onEditRecurring: (rule: CreditRecurringRule) => void;
   onCash: (result: import('../../types/domain').CreditSettlementResult) => void;
 }) {
   const { finance } = useAppServices();
-  const [mode, setMode] = useState<Mode>('overview'), [selectedId, setSelectedId] = useState('');
+  const [mode, setMode] = useState<Mode>('overview');
   const [detailId, setDetailId] = useState(''), [choosing, setChoosing] = useState(false), [purchasesOpen, setPurchasesOpen] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [date, setDate] = useState(today);
   const busyRef = useRef(false), mounted = useRef(true);
@@ -65,7 +66,8 @@ export default function FinanceCreditArea({ isOpen, onClose, store, onToast, onA
         if (!mounted.current) return; store.acceptSaved(archived);
       } else { await finance.removeCreditCard(selected.id); if (!mounted.current) return; store.acceptDeleted(selected.id); }
       onToast(mode === 'archive' ? 'Cartão arquivado' : 'Cartão excluído');
-      setSelectedId(''); setDetailId(''); setMode('overview');
+      if (front?.id === selected.id) setSelectedId('');
+      setDetailId(''); setMode('overview');
     } catch (reason) { if (mounted.current) setError(reason instanceof Error ? reason.message : 'Não foi possível concluir. Tente novamente.'); }
     finally { if (mounted.current) setSaving(false); }
   };
