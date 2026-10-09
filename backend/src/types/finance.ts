@@ -16,6 +16,7 @@ export interface FinanceCategory {
 }
 
 export interface FinanceTransaction {
+  source?: 'manual' | 'credit_invoice_payment';
   id: string;
   room_id: string;
   owner_user_id: string;

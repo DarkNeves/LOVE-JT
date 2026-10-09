@@ -1,5 +1,5 @@
 import type { FinanceService } from '../../services/finance';
-import type { FinanceTransaction, ListFinanceTransactionsInput } from '../../types/domain';
+import type { FinanceTransaction, ListFinanceTransactionsInput, CreditAnalyticInstallment } from '../../types/domain';
 
 export type FinanceMonthQuery = Pick<ListFinanceTransactionsInput, 'room_id' | 'view' | 'from' | 'to'>;
 
@@ -75,19 +75,27 @@ export function financeTotals(rows: readonly FinanceTransaction[]) {
   return { income, expense, balance: income - expense, byOwner };
 }
 
-export function financeCategoryTotals(rows: readonly FinanceTransaction[]) {
+export function financeCategoryTotals(rows: readonly FinanceTransaction[], installments: readonly CreditAnalyticInstallment[] = []) {
   const groups = new Map<string | null, bigint>();
   let total = 0n;
-  for (const row of rows) {
-    if (row.type !== 'expense') continue;
+  for (const row of new Map(rows.map(row => [row.id, row])).values()) {
+    if (row.type !== 'expense' || row.source === 'credit_invoice_payment') continue;
     validateAmount(row);
     const amount = BigInt(row.amount_cents);
     const category = row.category_id ?? null;
     groups.set(category, (groups.get(category) ?? 0n) + amount);
     total += amount;
   }
+  for (const purchase of new Map(installments.map(row => [row.installment_id, row])).values()) {
+    if (!Number.isSafeInteger(purchase.amount_cents) || (purchase.amount_cents <= 0 && !purchase.adjustment)) throw new Error('Parcela com valor inválido.');
+    const amount = BigInt(purchase.amount_cents);
+    groups.set(purchase.category_id, (groups.get(purchase.category_id) ?? 0n) + amount);
+    total += amount;
+  }
   // Only the visual percentage is fractional; financial arithmetic stays in integer cents.
-  return [...groups].map(([categoryId, amount]) => ({ categoryId, amount, percent: Number(amount * 10000n / total) / 100 }))
+  const positiveTotal = [...groups.values()].reduce((sum, amount) => sum + (amount > 0n ? amount : 0n), 0n);
+  return [...groups].filter(([, amount]) => amount !== 0n).map(([categoryId, amount]) => ({ categoryId, amount,
+    percent: positiveTotal > 0n && amount > 0n ? Number(amount * 10000n / positiveTotal) / 100 : 0 }))
     .sort((a, b) => a.amount === b.amount ? (a.categoryId ?? '').localeCompare(b.categoryId ?? '') : a.amount > b.amount ? -1 : 1);
 }
 

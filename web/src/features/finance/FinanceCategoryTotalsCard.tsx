@@ -1,16 +1,19 @@
 import { Grid2X2 } from 'lucide-react';
-import { EmptyState } from '../../components/common/PageStatus';
-import type { FinanceCategory, FinanceTransaction } from '../../types/domain';
+import { EmptyState, ErrorState } from '../../components/common/PageStatus';
+import type { FinanceCategory, FinanceTransaction, CreditAnalyticInstallment } from '../../types/domain';
 import { HomeSection } from '../home/HomeSection';
 import { financeCategoryIcon } from './financeCategoryIcons';
 import { financeCategoryTotals, formatFinanceCents } from './financeMonth';
 
-export function FinanceCategoryTotalsCard({ transactions, categories, ready }: {
+export function FinanceCategoryTotalsCard({ transactions, categories, ready, installments = [], error, onRetry }: {
   transactions: readonly FinanceTransaction[]; categories: ReadonlyMap<string, FinanceCategory>; ready: boolean;
+  installments?: readonly CreditAnalyticInstallment[]; error?: string | null; onRetry?: () => void;
 }) {
-  const groups = financeCategoryTotals(transactions);
+  const groups = financeCategoryTotals(transactions, installments);
   return (
     <HomeSection title="Gastos por categoria" icon={Grid2X2} naturalHeight>
+      {error ? <ErrorState compact title="Compras do período indisponíveis" message={error} onRetry={onRetry} /> : null}
+      {!ready && !error ? <p role="status">Atualizando gastos do período…</p> : null}
       {groups.length ? (
         <ul className="finance-category-totals">
           {groups.map(group => {
@@ -31,7 +34,7 @@ export function FinanceCategoryTotalsCard({ transactions, categories, ready }: {
             );
           })}
         </ul>
-      ) : ready ? <EmptyState compact icon={Grid2X2} title="Nenhuma despesa neste mês" description="As despesas confirmadas aparecerão aqui por categoria." /> : null}
+      ) : ready && !error ? <EmptyState compact icon={Grid2X2} title="Nenhuma despesa neste mês" description="As despesas confirmadas aparecerão aqui por categoria." /> : null}
     </HomeSection>
   );
 }

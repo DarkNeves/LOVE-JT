@@ -1,11 +1,11 @@
 import { ChevronDown, X } from 'lucide-react';
-import { type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { Button } from '../../components/common/Button';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { ApiError } from '../../services/http';
-import type { FinanceFixedExpense, FinanceFixedOccurrence, FinanceTransaction, FinanceTransactionScope, FinanceTransactionType } from '../../types/domain';
+import type { FinanceFixedExpense, FinanceFixedOccurrence, FinanceTransaction, FinanceTransactionScope, FinanceTransactionType, FinancePaymentMethod, CreditPurchaseResult, CreditRecurringRule } from '../../types/domain';
 import { handleRadioGroupKeyDown } from '../../utils/radioKeyboard';
 import {
   compatibleFinanceCategories, createFinanceEntryInput, FINANCE_TITLE_MAX_LENGTH,
@@ -14,6 +14,15 @@ import {
 import { FinanceCategorySheet } from './FinanceCategorySheet';
 import { useFinanceCategories } from './useFinanceCategories';
 import { createFixedExpenseInput } from './financeFixed';
+import { FinanceCreditStore } from './FinanceCreditStore';
+import { createCreditPurchaseFields, CreditPurchaseAttempt, creditInstallmentPreview } from './financeCreditPurchase';
+import { dateKeyInTimeZone } from '../../utils/date';
+import { formatFinanceCents } from './financeMonth';
+import { FinanceCreditCardPicker, FinanceCreditInstallmentPicker } from './FinanceCreditPickers';
+import { FinanceCreditSheet } from './FinanceCreditSheet';
+import './financeCredit.css';
+
+const FinanceCreditComposer = lazy(() => import('./FinanceCreditComposer').then(module => ({ default: module.FinanceCreditComposer })));
 
 function useSheetViewport(isOpen: boolean) {
   const [style, setStyle] = useState<CSSProperties>();
@@ -55,13 +64,18 @@ function SegmentedControl<T extends string>({ label, value, options, disabled, o
 
 const TYPES = [{ id: 'expense', label: 'Saída' }, { id: 'income', label: 'Entrada' }] as const;
 const SCOPES = [{ id: 'personal', label: 'Só eu' }, { id: 'couple', label: 'Do casal' }] as const;
+const PAYMENTS = [{ id: 'cash', label: 'Saldo' }, { id: 'credit_card', label: 'Cartão de crédito' }] as const;
 
-export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSaved, onFixedSaved, editingFixed, onFixedEdited, onDeleteFixed, onExitComplete, quickCreateEntry = false, autoFocusAmount = true }: {
+export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSaved, onFixedSaved, editingFixed, onFixedEdited, onDeleteFixed, onExitComplete, quickCreateEntry = false, autoFocusAmount = true,
+  allowCredit = false, creditStore, initialPaymentMethod = 'cash', initialCardId = '', onCreditSaved, editingRecurring, onRecurringEdited }: {
   isOpen: boolean; roomId: string; userId: string; onClose: () => void; onSaved: (row: FinanceTransaction) => void;
   onFixedSaved: (row: FinanceFixedOccurrence) => void;
   editingFixed?: FinanceFixedExpense | null; onFixedEdited?: (definition: FinanceFixedExpense) => void;
   onDeleteFixed?: (definition: FinanceFixedExpense) => void; onExitComplete?: () => void; quickCreateEntry?: boolean;
   autoFocusAmount?: boolean;
+  allowCredit?: boolean; creditStore?: FinanceCreditStore; initialPaymentMethod?: FinancePaymentMethod; initialCardId?: string;
+  onCreditSaved?: (result: CreditPurchaseResult) => void;
+  editingRecurring?: CreditRecurringRule | null; onRecurringEdited?: (rule: CreditRecurringRule) => void;
 }) {
   const { finance } = useAppServices();
   const [type, setType] = useState<FinanceTransactionType>('expense');
@@ -77,6 +91,21 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
   const [error, setError] = useState<string | null>(null);
   const [invalidField, setInvalidField] = useState<FinanceEntryError['field'] | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<FinancePaymentMethod>('cash');
+  const [cardId, setCardId] = useState('');
+  const [purchaseDate, setPurchaseDate] = useState(() => dateKeyInTimeZone(new Date().toISOString(), 'America/Manaus'));
+  const [installmentCount, setInstallmentCount] = useState(1), [recurring, setRecurring] = useState(false), [recurrenceDay, setRecurrenceDay] = useState('');
+  const preview = creditInstallmentPreview(parseBrlAmount(amount) ?? 0, installmentCount);
+  const [addingCard, setAddingCard] = useState(false), [cardBusy, setCardBusy] = useState(false);
+  const [cardPickerOpen, setCardPickerOpen] = useState(false), [installmentPickerOpen, setInstallmentPickerOpen] = useState(false);
+  const [, renderCredit] = useState(0);
+  const attempt = useRef(new CreditPurchaseAttempt());
+  const cardRef = useRef<HTMLButtonElement>(null), dateRef = useRef<HTMLInputElement>(null);
+  const creditEligible = allowCredit && Boolean(creditStore && onCreditSaved) && !editingFixed && type === 'expense' && scope === 'personal';
+  const isCredit = creditEligible && paymentMethod === 'credit_card';
+  const cardData = creditStore?.read();
+  useEffect(() => creditStore?.subscribe(() => renderCredit(value => value + 1)), [creditStore]);
+  useEffect(() => { if (isOpen && isCredit) void creditStore?.ensureCards(); }, [creditStore, isOpen, isCredit]);
   const submittingRef = useRef(false);
   const mountedRef = useRef(true);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -99,20 +128,26 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
     if (!isOpen) return;
     setType('expense');
     setScope(editingFixed?.scope ?? 'personal');
-    setAmount(editingFixed ? formatBrlAmount(editingFixed.amount_cents) : '');
-    setTitle(editingFixed?.title ?? '');
+    setAmount(editingFixed ? formatBrlAmount(editingFixed.amount_cents) : editingRecurring ? formatBrlAmount(editingRecurring.amount_cents) : '');
+    setTitle(editingFixed?.title ?? editingRecurring?.title ?? '');
     setIsFixed(Boolean(editingFixed));
     setDueDay(String(editingFixed?.due_day ?? new Date().getDate()));
-    setCategoryId(editingFixed?.category_id ?? '');
+    setCategoryId(editingFixed?.category_id ?? editingRecurring?.category_id ?? '');
     setCategoryOpen(false);
+    setCardPickerOpen(false); setInstallmentPickerOpen(false);
     setError(null);
     setInvalidField(null);
-  }, [isOpen, editingFixed]);
+    setPaymentMethod(allowCredit && !editingFixed ? editingRecurring ? 'credit_card' : initialPaymentMethod : 'cash');
+    setCardId(editingRecurring?.card_id ?? initialCardId); setPurchaseDate(dateKeyInTimeZone(new Date().toISOString(), 'America/Manaus')); setAddingCard(false);
+    setInstallmentCount(1); setRecurring(Boolean(editingRecurring)); setRecurrenceDay(String(editingRecurring?.recurrence_day ?? new Date().getDate()));
+    attempt.current = new CreditPurchaseAttempt();
+  }, [isOpen, editingFixed, editingRecurring, initialPaymentMethod, initialCardId, allowCredit]);
 
-  const requestClose = () => { if (!submittingRef.current) onClose(); };
+  const requestClose = () => { if (!submittingRef.current && !cardBusy) onClose(); };
   const clearError = () => { setError(null); setInvalidField(null); };
   const changeClassification = (nextType: FinanceTransactionType, nextScope: FinanceTransactionScope) => {
     setType(nextType);
+    if (nextType !== 'expense' || nextScope !== 'personal') setPaymentMethod('cash');
     if (nextType === 'income') setIsFixed(false);
     setScope(nextScope);
     if (categoryId && !compatibleFinanceCategories(categories, nextType, nextScope, roomId)
@@ -126,15 +161,21 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
     clearError();
     let input;
     let fixedInput;
+    let creditInput;
     try {
       input = createFinanceEntryInput({ type, scope, amount, title, categoryId }, roomId, categories);
-      if (isFixed && type === 'expense') fixedInput = createFixedExpenseInput(input, dueDay);
+      if (isCredit) {
+        if (recurring && (!/^\d{1,2}$/.test(recurrenceDay) || Number(recurrenceDay) < 1 || Number(recurrenceDay) > 31)) throw new FinanceEntryError('date', 'Informe um dia da recorrência de 1 a 31.');
+        creditInput = attempt.current.input(createCreditPurchaseFields({ type, scope, amount, title, categoryId, cardId, purchaseDate, installmentCount: recurring ? 1 : installmentCount }, roomId, userId, categories, cardData?.cards ?? []));
+      }
+      else if (isFixed && type === 'expense') fixedInput = createFixedExpenseInput(input, dueDay);
     } catch (reason) {
       if (reason instanceof FinanceEntryError) {
         setError(reason.message);
         setInvalidField(reason.field);
         const control = reason.field === 'amount' ? amountRef.current
-          : reason.field === 'title' ? titleRef.current : reason.field === 'due_day' ? dueDayRef.current : categoryRef.current;
+          : reason.field === 'title' ? titleRef.current : reason.field === 'due_day' ? dueDayRef.current
+            : reason.field === 'card' ? cardRef.current : reason.field === 'date' ? dateRef.current : categoryRef.current;
         control?.focus();
       }
       return;
@@ -142,7 +183,19 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
     submittingRef.current = true;
     setIsSaving(true);
     try {
-      if (fixedInput && editingFixed) {
+      if (creditInput) {
+        const fields = { title: creditInput.title, category_id: creditInput.category_id, amount_cents: creditInput.total_amount_cents, recurrence_day: Number(recurrenceDay) };
+        if (editingRecurring) {
+          const rule = await finance.editCreditRecurring(editingRecurring.id, fields);
+          if (mountedRef.current) onRecurringEdited?.(rule);
+        } else if (recurring) {
+          const saved = await finance.createCreditRecurring(attempt.current.input({ ...fields, card_id: cardId, starts_on: purchaseDate }));
+          if (mountedRef.current) { creditStore?.acceptRecurring(saved.rule); onCreditSaved?.(saved.result); }
+        } else {
+          const saved = await finance.createCreditPurchase(creditInput);
+          if (mountedRef.current) onCreditSaved?.(saved);
+        }
+      } else if (fixedInput && editingFixed) {
         const { room_id: _room, start_month: _month, ...update } = fixedInput;
         const saved = await finance.editFixedExpense(editingFixed.id, update);
         if (mountedRef.current) onFixedEdited?.(saved);
@@ -164,17 +217,17 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
 
   return (
     <>
-    <BottomSheet isOpen={isOpen} onClose={requestClose} ariaLabel={editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}
-      className="finance-transaction-sheet" style={sheetStyle} onExitComplete={onExitComplete} motionPreset={quickCreateEntry ? 'finance' : 'default'}>
+    <BottomSheet isOpen={isOpen} onClose={requestClose} ariaLabel={editingRecurring ? 'Editar recorrência' : editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}
+      className={`finance-transaction-sheet${isCredit ? ' finance-transaction-sheet--credit' : ''}`} style={sheetStyle} onExitComplete={onExitComplete} motionPreset={isCredit ? 'credit' : quickCreateEntry ? 'finance' : 'default'}>
       <span className="memory-options-sheet__handle" aria-hidden="true" />
       <header className="finance-transaction-sheet__header">
-        <h2>{editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}</h2>
+        <h2>{editingRecurring ? 'Editar recorrência' : editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}</h2>
         <button type="button" className="icon-button" onClick={requestClose} disabled={isSaving}
           data-dialog-initial-focus={!autoFocusAmount ? '' : undefined}
           aria-label="Fechar nova movimentação"><X size={18} aria-hidden="true" /></button>
       </header>
       <form className="form-stack finance-entry-form" onSubmit={submit} noValidate aria-busy={isSaving}>
-        {!editingFixed ? <SegmentedControl label="Tipo de movimentação" value={type} options={TYPES} disabled={isSaving}
+        {!editingFixed && !editingRecurring ? <SegmentedControl label="Tipo de movimentação" value={type} options={TYPES} disabled={isSaving}
           onChange={(value) => changeClassification(value, scope)} /> : null}
         <label className="field finance-entry-amount">
           <span>Valor</span>
@@ -216,9 +269,44 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
             <Button type="button" variant="ghost" disabled={isSaving} onClick={categoryData.retry}>Tentar novamente</Button>
           </div>
         ) : null}
-        <SegmentedControl label="Escopo da movimentação" value={scope} options={SCOPES} disabled={isSaving}
-          onChange={(value) => changeClassification(type, value)} />
-        {type === 'expense' ? (
+        {!editingRecurring ? <SegmentedControl label="Escopo da movimentação" value={scope} options={SCOPES} disabled={isSaving}
+          onChange={(value) => changeClassification(type, value)} /> : null}
+        {creditEligible && !editingRecurring ? <div className="field"><span>Forma de pagamento</span>
+          <SegmentedControl label="Forma de pagamento" value={paymentMethod} options={PAYMENTS} disabled={isSaving}
+            onChange={value => { setPaymentMethod(value); if (value === 'credit_card') setIsFixed(false); clearError(); }} />
+        </div> : null}
+        <div className={`finance-credit-entry-fields${isCredit ? ' is-open' : ''}`} aria-hidden={!isCredit} inert={!isCredit}>
+          <div className="finance-credit-entry-fields__content">
+            {isCredit && cardData?.cardsError ? <p className="form-error" role="alert">{cardData.cardsError}
+              <Button type="button" variant="ghost" onClick={() => void creditStore?.ensureCards(true)}>Tentar novamente</Button></p> : null}
+            {isCredit && !cardData?.ready && !cardData?.cardsError ? <p role="status">Carregando cartões…</p> : null}
+            {isCredit && cardData?.ready && !cardData.cards.length ? <div><p>Nenhum cartão cadastrado.</p>
+              <Button type="button" variant="secondary" onClick={() => setAddingCard(true)}>Adicionar cartão</Button></div> : null}
+            {isCredit && cardData?.cards.length ? <div className="field"><span>Cartão</span>
+              <button ref={cardRef} type="button" className="finance-credit-select" aria-label="Cartão" aria-haspopup="dialog" disabled={isSaving || Boolean(editingRecurring)} aria-invalid={invalidField === 'card' || undefined}
+                aria-describedby={invalidField === 'card' ? errorId : undefined} onClick={() => setCardPickerOpen(true)}>
+                <span>{cardData.cards.find(card => card.id === cardId)?.name ?? 'Selecione um cartão'}</span><ChevronDown size={18} aria-hidden="true" />
+              </button>
+              {cardData.cards.find(card => card.id === cardId) ? <small>Disponível: {formatFinanceCents(BigInt(cardData.cards.find(card => card.id === cardId)!.limit.available_limit_cents))}</small> : null}
+            </div> : null}
+            {isCredit ? <>{!editingRecurring ? <label className="field"><span>Data da compra</span>
+              <input ref={dateRef} type="date" value={purchaseDate} min="1000-01-01" max="9999-12-31" required disabled={isSaving}
+                aria-invalid={invalidField === 'date' || undefined} aria-describedby={invalidField === 'date' ? errorId : undefined}
+                onChange={event => { setPurchaseDate(event.target.value); if (!recurring) setRecurrenceDay(String(Number(event.target.value.slice(8,10)))); clearError(); }} /></label> : null}
+              {!recurring ? <div className="field"><span>Parcelas</span><button type="button" className="finance-credit-select" aria-label="Parcelas" aria-haspopup="dialog" disabled={isSaving}
+                onClick={() => setInstallmentPickerOpen(true)}><span>{installmentCount}x</span><ChevronDown size={18} aria-hidden="true" /></button>
+                <small className="finance-credit-installment-preview">{preview.map(row => `${row.count}x de ${formatFinanceCents(row.amount)}`).join(' · ')}</small></div>
+                : <p className="finance-credit-hint">Uma cobrança mensal, em 1x.</p>}
+              <div className="finance-fixed-toggle"><span id={`${errorId}-recurring`}>Recorrente</span>
+                <button type="button" role="switch" className="finance-fixed-switch" aria-checked={recurring} aria-labelledby={`${errorId}-recurring`}
+                  disabled={isSaving || Boolean(editingRecurring)} onClick={() => { setRecurring(value => !value); setInstallmentCount(1); setRecurrenceDay(String(Number(purchaseDate.slice(8,10)))); clearError(); }}><span aria-hidden="true" /></button></div>
+              {recurring ? <label className="field"><span>Dia da recorrência</span><input type="text" inputMode="numeric" value={recurrenceDay} maxLength={2}
+                disabled={isSaving} aria-label="Dia da recorrência" onChange={event => { if (/^\d{0,2}$/.test(event.target.value)) { setRecurrenceDay(event.target.value); clearError(); } }} />
+                <small>{editingRecurring ? 'Alterações valem a partir do próximo mês. O histórico permanece igual.' : 'Dias 29, 30 e 31 usam o último dia em meses mais curtos. A primeira compra será registrada na data escolhida.'}</small></label> : null}
+            </> : null}
+          </div>
+        </div>
+        {type === 'expense' && !isCredit ? (
           <div className="finance-fixed-fields">
             {!editingFixed ? (
               <div className="finance-fixed-toggle">
@@ -245,8 +333,8 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
         ) : null}
         {error ? <p className="form-error" id={errorId} role="alert">{error}</p> : null}
         <footer className="finance-entry-form__footer">
-          <Button type="submit" fullWidth isLoading={isSaving} disabled={categoriesStatus !== 'ready'}>
-            {isSaving ? 'Salvando…' : editingFixed ? 'Salvar alterações' : 'Adicionar'}
+          <Button type="submit" fullWidth isLoading={isSaving} disabled={categoriesStatus !== 'ready' || (isCredit && !cardData?.ready)}>
+            {isSaving ? 'Salvando…' : editingFixed || editingRecurring ? 'Salvar alterações' : 'Adicionar'}
           </Button>
         </footer>
       </form>
@@ -259,6 +347,15 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
         clearError();
         setCategoryOpen(false);
       }} />
+    <FinanceCreditCardPicker isOpen={isOpen && isCredit && cardPickerOpen} cards={cardData?.cards ?? []} selectedId={cardId}
+      onClose={() => setCardPickerOpen(false)} onSelect={id => { setCardId(id); clearError(); setCardPickerOpen(false); }} />
+    <FinanceCreditInstallmentPicker isOpen={isOpen && isCredit && !recurring && installmentPickerOpen} value={installmentCount}
+      onClose={() => setInstallmentPickerOpen(false)} onSelect={count => { setInstallmentCount(count); clearError(); setInstallmentPickerOpen(false); }} />
+    {addingCard && creditStore ? <FinanceCreditSheet isOpen={isOpen && addingCard} onClose={() => { if (!cardBusy) setAddingCard(false); }}
+      title="Adicionar cartão" closeLabel="Fechar cadastro de cartão" busy={cardBusy}>
+      <Suspense fallback={<p role="status">Abrindo cadastro…</p>}><FinanceCreditComposer roomId={roomId} onBusy={setCardBusy}
+        onSaved={card => { creditStore.acceptSaved(card); setCardId(card.id); setAddingCard(false); clearError(); }} /></Suspense>
+    </FinanceCreditSheet> : null}
     </>
   );
 }

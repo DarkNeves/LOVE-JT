@@ -1,5 +1,6 @@
 import { Router } from "express";
 import * as financeController from "../controllers/financeController";
+import * as creditController from "../controllers/financeCreditController";
 
 const router = Router();
 router.use((_req, res, next) => {
@@ -8,6 +9,25 @@ router.use((_req, res, next) => {
   next();
 });
 router.get("/categories", financeController.listCategories);
+router.get('/cards', creditController.listCards);
+router.post('/cards', creditController.createCard);
+router.get('/cards/summary', creditController.getSummary);
+router.get('/cards/:cardId', creditController.getDetails);
+router.patch('/cards/:cardId', creditController.editCard);
+router.post('/cards/:cardId/archive', creditController.archiveCard);
+router.delete('/cards/:cardId', creditController.deleteCard);
+router.post('/card-purchases', creditController.createPurchase);
+router.post('/card-invoices/:invoiceId/pay', creditController.payInvoice);
+router.get('/card-invoices/:invoiceId', creditController.getInvoice);
+router.get('/cards/:cardId/invoices', creditController.listInvoices);
+router.post('/card-purchases/:purchaseId/refund', creditController.refundPurchase);
+router.get('/card-purchases', creditController.listPurchases);
+router.get('/card-installments', creditController.listInstallments);
+router.get('/cards/:cardId/future', creditController.getFuture);
+router.get('/card-recurring', creditController.listRecurring);
+router.post('/card-recurring', creditController.createRecurring);
+router.patch('/card-recurring/:ruleId', creditController.editRecurring);
+router.post('/card-recurring/:ruleId/cancel', creditController.cancelRecurring);
 router.get('/savings', financeController.getSavings);
 router.post('/savings/movements', financeController.moveSavings);
 router.get("/transactions", financeController.listTransactions);

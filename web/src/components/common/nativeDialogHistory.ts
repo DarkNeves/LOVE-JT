@@ -74,8 +74,9 @@ export function registerNativeDialogBack(onClose: () => void, isTop = () => true
   const index = window.history.state?.idx;
   const entry: DialogEntry = { url: window.location.href, key: window.history.state?.key,
     index: Number.isInteger(index) ? index : 0, active: true, restoring: false, onClose, isTop };
-  // A direct entry has no earlier in-app route to restore; own one same-URL step.
-  if (!Number.isInteger(index) || index === 0) {
+  // A direct entry needs one same-URL step for the whole dialog stack.
+  // Nested sheets restore that step; closing them must not pop the parent.
+  if ((!Number.isInteger(index) || index === 0) && !entries.some(item => item.active && item.ownedToken)) {
     entry.ownedToken = `love-dialog:${++sequence}`;
     window.history.pushState({ ...window.history.state, loveDialogBack: entry.ownedToken }, '', entry.url);
   }

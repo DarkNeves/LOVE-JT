@@ -95,6 +95,21 @@ assert.equal(directClosed, 1); assert.equal(direct.index(), 0);
 assert.deepEqual(direct.traversals, [-1], 'Direct-entry native close never traverses twice');
 assert.equal(direct.routerPops(), 0);
 
+const directStack = fixture(true); let walletClosed = 0, detailsClosed = 0, walletRelease, detailsRelease;
+walletRelease = directStack.history.registerNativeDialogBack(() => { walletClosed++; walletRelease(); });
+detailsRelease = directStack.history.registerNativeDialogBack(() => { detailsClosed++; detailsRelease(); });
+assert.equal(directStack.records.length, 2, 'Direct nested sheets share one history step');
+directStack.window.history.back(); directStack.flush();
+assert.equal(detailsClosed, 1); assert.equal(walletClosed, 0);
+assert.equal(directStack.index(), 1, 'Native detail close restores the wallet history step');
+const actionRelease = directStack.history.registerNativeDialogBack(() => assert.fail('Programmatic action close'));
+const currentRelease = directStack.history.registerNativeDialogBack(() => assert.fail('Programmatic detail close'));
+actionRelease(); currentRelease(); directStack.flush();
+assert.equal(walletClosed, 0, 'Closing multiple child sheets cannot dismiss the wallet');
+assert.equal(directStack.index(), 1);
+walletRelease(); directStack.flush();
+assert.equal(directStack.index(), 0); assert.equal(directStack.routerPops(), 0);
+
 function routeFixture() {
   const fixtureState = fixture();
   let close = 0, cancel = 0, dialogOpen = false;

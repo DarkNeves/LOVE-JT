@@ -15,7 +15,7 @@ import type {
   CreateFinanceSavingsMovementInput, FinanceSavingsSnapshot, FinanceSavingsResult,
 } from "../types/finance";
 
-const TRANSACTION_COLUMNS = "id, room_id, owner_user_id, type, scope, title, category_id, amount_cents, currency, occurred_at, notes, created_at, updated_at";
+const TRANSACTION_COLUMNS = "id, room_id, owner_user_id, type, scope, title, category_id, amount_cents, currency, occurred_at, notes, created_at, updated_at, source";
 
 export async function getSavings(roomId: string): Promise<FinanceSavingsSnapshot> {
   const { data, error } = await supabase.rpc('get_finance_savings', { p_room_id: roomId });

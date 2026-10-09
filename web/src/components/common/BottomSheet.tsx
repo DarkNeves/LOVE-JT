@@ -15,7 +15,7 @@ interface BottomSheetProps extends PropsWithChildren {
   ariaLabel: string;
   className?: string;
   backdropClassName?: string;
-  motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance';
+  motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit';
   onExitComplete?: () => void;
   style?: CSSProperties;
 }
@@ -35,7 +35,8 @@ export function BottomSheet({
   const reduceMotion = useReducedMotion();
   const isQuickCreateMotion = motionPreset === 'quick-create';
   const isProfileMotion = motionPreset === 'profile';
-  const isFinanceMotion = motionPreset === 'finance';
+  const isCreditMotion = motionPreset === 'credit';
+  const isFinanceMotion = motionPreset === 'finance' || isCreditMotion;
   useDialogFocus(sheetRef, isOpen, onClose);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
@@ -55,11 +56,11 @@ export function BottomSheet({
               transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.18 : isProfileMotion ? 0.28 : 0.2, ease: 'easeOut' }
             }),
             closed: (reduced: boolean) => ({
-              opacity: 0,
+              opacity: isCreditMotion ? 0.96 : 0,
               transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.26 : isProfileMotion ? 0.38 : 0.2, ease: 'easeOut' }
             })
           }}
-          initial={reduceMotion ? false : { opacity: 0 }}
+          initial={reduceMotion ? false : { opacity: isCreditMotion ? 0.96 : 0 }}
           animate="open"
           exit="closed"
         >
@@ -80,14 +81,14 @@ export function BottomSheet({
               }),
               closed: (reduced: boolean) => ({
                 y: reduced ? 0 : isQuickCreateMotion ? 52 : '100%',
-                opacity: isQuickCreateMotion ? 0 : isProfileMotion ? 0.86 : 0.72,
+                opacity: isCreditMotion ? 0.96 : isQuickCreateMotion ? 0 : isProfileMotion ? 0.86 : 0.72,
                 transition: {
                   duration: reduced ? 0 : isQuickCreateMotion ? 0.21 : isProfileMotion ? 0.4 : 0.24,
                   ease: isQuickCreateMotion ? [0.4, 0, 1, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : [0.22, 1, 0.36, 1]
                 }
               })
             }}
-            initial={reduceMotion ? false : { y: isQuickCreateMotion ? 68 : '100%', opacity: 0.72 }}
+            initial={reduceMotion ? false : { y: isCreditMotion ? 8 : isQuickCreateMotion ? 68 : '100%', opacity: isCreditMotion ? 0.96 : 0.72 }}
             animate="open"
             exit="closed"
           >

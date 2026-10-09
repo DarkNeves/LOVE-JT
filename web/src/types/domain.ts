@@ -16,6 +16,7 @@ export interface FinanceCategory {
 }
 
 export interface FinanceTransaction {
+  source?: 'manual' | 'credit_invoice_payment';
   id: string;
   room_id: string;
   owner_user_id: string;
@@ -408,3 +409,12 @@ export interface CreateFinanceSavingsMovementInput {
   room_id: string; month: string; type: FinanceSavingsMovementType; amount_cents: number; request_id: string;
 }
 export interface FinanceSavingsResult { snapshot: FinanceSavingsSnapshot; movement: FinanceSavingsMovement; }
+export type { CreateCreditCardInput, UpdateCreditCardInput, FinanceCreditCard, CreditCardLimitSummary,
+  CreditInvoiceCycle, FinanceCreditCardSummary, FinanceCreditCardDetails, CreateCreditPurchaseInput,
+  FinanceCreditPurchase, CreditPurchaseResult, CreditInvoicePurchase, ListCreditPurchasesInput, FinanceCreditPurchasePage } from '../../../backend/src/types/financeCredit';
+export type FinancePaymentMethod = 'cash' | 'credit_card';
+export type { CreditAnalyticInstallment, CreditInstallmentPage, CreditFutureMonth, CreditFuturePage, CreditRecurringFields,
+  CreateCreditRecurringInput, CreditRecurringRule, CreditRecurringResult, CreditRecurringPage } from '../../../backend/src/types/financeCredit';
+
+export type { CreditSettlementResult, CreditInvoiceBalance, CreditInvoicePayment, CreditRefund } from '../../../backend/src/types/financeCredit';
+export type { CreditInvoicePage, CreditInvoiceDetails } from '../../../backend/src/types/financeCredit';

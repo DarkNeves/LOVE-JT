@@ -86,6 +86,11 @@ async function main() {
     'react-router-dom': { useLocation: () => ({ key: 'finance', pathname: '/app/finance', search: '', state: null }), useNavigate: () => () => {} },
     '../auth/SessionBootstrapProvider': { useSessionBootstrap: () => ({ userId: 'self', room: { room_id: 'ROOM' } }) },
     './financeMonth': month, './FinanceSavingsStore': savings, './useFinanceSavings': hook,
+    './useFinanceCreditCards': { useFinanceCreditCards: () => ({ summary: null, summaryError: null, store: {
+      readPeriod: () => ({ installments: [], ready: true, error: null }), ensurePeriod: async () => {},
+      refreshCash: () => {},
+    } }) },
+    './FinanceCreditSummaryCard': { FinanceCreditSummaryCard: 'FinanceCreditSummaryCard' },
     './useFinanceMonth': { useFinanceMonth: () => ({ ready: true, transactions: grossRows }) },
     './useFinanceFixed': { useFinanceFixed: () => ({ rows: [], ready: true }) },
     './useFinanceCategories': { useFinanceCategories: () => ({ categories: [] }) },
@@ -103,11 +108,13 @@ async function main() {
   const { FinancePage } = load('src/features/finance/FinancePage.tsx', pageDeps, pageFixture.globals);
   let tree = pageFixture.render(FinancePage);
   assert.equal(nodes(tree).some(n => n.type === 'FinanceSavingsCard'), false); assert.equal(pageReads, 0, 'Nós does not query private savings');
+  assert.equal(nodes(tree).some(n => n.type === 'FinanceCreditSummaryCard'), false, 'Nós has no personal cards');
   const summary = output => nodes(output).find(n => typeof n.type === 'function' && n.type.name === 'FinanceSummaryCard');
   assert.equal(summary(tree).props.balance, month.formatFinanceCents(100000n));
   nodes(tree).find(n => n.props?.['aria-label'] === 'Meu: ver minhas finanças').props.onClick();
   pageFixture.render(FinancePage); await new Promise(setImmediate); tree = pageFixture.render(FinancePage);
   const card = nodes(tree).find(n => n.type === 'FinanceSavingsCard'); assert.ok(card);
+  assert.ok(nodes(tree).some(n => n.type === 'FinanceCreditSummaryCard'), 'Meu contains the compact card summary');
   assert.equal(pageReads, 1); assert.equal(card.props.available, 80000n);
   assert.equal(summary(tree).props.income, month.formatFinanceCents(100000n)); assert.equal(summary(tree).props.expense, month.formatFinanceCents(0n));
   assert.equal(month.financeCategoryTotals(grossRows).length, 0);

@@ -5,7 +5,7 @@ import { localDateInputValue } from '../../utils/date';
 export const FINANCE_TITLE_MAX_LENGTH = 160;
 
 export class FinanceEntryError extends Error {
-  constructor(readonly field: 'amount' | 'title' | 'category' | 'room' | 'due_day', message: string) {
+  constructor(readonly field: 'amount' | 'title' | 'category' | 'room' | 'due_day' | 'card' | 'date', message: string) {
     super(message);
   }
 }

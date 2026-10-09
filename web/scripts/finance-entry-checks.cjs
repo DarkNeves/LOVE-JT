@@ -21,6 +21,8 @@ function load(file, dependencies = {}, globals = {}) {
 const dates = load('src/utils/date.ts');
 const entry = load('src/features/finance/financeEntry.ts', { '../../utils/date': dates });
 const fixedEntry = load('src/features/finance/financeFixed.ts', { './financeEntry': entry });
+const creditEntry = load('src/features/finance/financeCreditPurchase.ts', { './financeEntry': entry, '../../utils/date': dates });
+const month = load('src/features/finance/financeMonth.ts');
 const backend = load('../backend/src/domain/finance.ts');
 const { createFinanceService } = load('src/services/finance.ts');
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -115,6 +117,7 @@ function sheetFixture({ categoryFailure = false, viewport, finePointer = false, 
     }
   };
   const react = {
+    lazy: () => 'lazy-composer', Suspense: 'suspense',
     useState(initial) {
       const index = cursor++;
       if (!initialized.has(index)) { cells[index] = initial; initialized.add(index); }
@@ -141,8 +144,11 @@ function sheetFixture({ categoryFailure = false, viewport, finePointer = false, 
     '../../services/AppServicesProvider': { useAppServices: () => ({ finance }) },
     '../../services/http': { ApiError }, '../../utils/radioKeyboard': { handleRadioGroupKeyDown() {} }, './financeEntry': entry,
     './FinanceCategorySheet': { FinanceCategorySheet: 'category-sheet' },
+    './FinanceCreditSheet': { FinanceCreditSheet: 'credit-sheet' },
+    './FinanceCreditPickers': { FinanceCreditCardPicker: 'card-picker', FinanceCreditInstallmentPicker: 'installment-picker' },
     './useFinanceCategories': categoryHook,
     './financeFixed': fixedEntry,
+    './financeCreditPurchase': creditEntry, '../../utils/date': dates, './financeMonth': month, './financeCredit.css': {},
   }, { window: { innerHeight: 800, visualViewport: viewport, matchMedia: () => ({ matches: finePointer }) } });
   function visit(node, callback) {
     if (!node || typeof node !== 'object' || !node.props) return;
