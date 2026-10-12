@@ -19,7 +19,7 @@ export function FinanceDeleteSheet({ row, userId, onClose, onDeleted }: {
   useEffect(() => { setError(''); }, [row?.id]);
   const close = () => { if (!submitting.current) onClose(); };
   const remove = async () => {
-    if (!row || row.owner_user_id !== userId || submitting.current) return;
+    if (!row || row.owner_user_id !== userId || row.credit_purchase_id || submitting.current) return;
     submitting.current = true; setSaving(true); setError('');
     try {
       const result = await finance.remove(row.id);
@@ -52,8 +52,8 @@ export function FinanceFixedOptionsSheet({ definition, userId, onClose, onChoose
   return <Modal isOpen={Boolean(definition && definition.owner_user_id === userId)} onClose={onClose}
     onExitComplete={onExitComplete} title="Gasto programado" size="sm" motionPreset="fast"
     className="finance-fixed-delete-modal"
-    footer={<><Button type="button" variant="secondary" onClick={() => choose('edit')}>Editar</Button>
-      <Button type="button" variant="danger" onClick={() => choose('delete')}>Excluir</Button></>}>
+    footer={<><Button type="button" variant="secondary" disabled={definition?.credit_recurring_rule?.is_active === false} onClick={() => choose('edit')}>Editar</Button>
+      <Button type="button" variant="danger" disabled={definition?.credit_recurring_rule?.is_active === false} onClick={() => choose('delete')}>{definition?.credit_recurring_rule ? 'Cancelar futuras cobranças' : 'Excluir'}</Button></>}>
     {definition ? <p><strong>{definition.title}</strong> · {formatFinanceCents(BigInt(definition.amount_cents))}</p> : null}
   </Modal>;
 }
@@ -74,19 +74,20 @@ export function FinanceFixedDeleteSheet({ definition, userId, onClose, onDeleted
     if (!definition || definition.owner_user_id !== userId || submitting.current) return;
     submitting.current = true; setSaving(true); setError('');
     try {
-      await finance.removeFixedExpense(definition.id);
+      if (definition.credit_recurring_rule) await finance.cancelCreditRecurring(definition.credit_recurring_rule.id);
+      else await finance.removeFixedExpense(definition.id);
       if (mounted.current) onDeleted(definition);
     } catch (reason) {
       if (mounted.current) setError(reason instanceof Error ? reason.message : 'Não foi possível excluir. Tente novamente.');
     } finally { submitting.current = false; if (mounted.current) setSaving(false); }
   };
   return <Modal isOpen={Boolean(definition && definition.owner_user_id === userId)} onClose={close}
-    title="Excluir gasto fixo?" description="Deseja excluir este gasto programado?" size="sm" motionPreset="fast"
+    title={definition?.credit_recurring_rule ? 'Cancelar gasto fixo?' : 'Excluir gasto fixo?'} description="Deseja interromper este gasto programado?" size="sm" motionPreset="fast"
     className="finance-fixed-delete-modal"
     footer={<><Button type="button" variant="ghost" onClick={close} disabled={saving}>Cancelar</Button>
-      <Button type="button" variant="danger" onClick={() => void remove()} isLoading={saving}>Excluir</Button></>}>
+      <Button type="button" variant="danger" onClick={() => void remove()} isLoading={saving}>{definition?.credit_recurring_rule ? 'Confirmar cancelamento' : 'Excluir'}</Button></>}>
     {definition ? <p><strong>{definition.title}</strong> · {formatFinanceCents(BigInt(definition.amount_cents))}</p> : null}
-    <p>O gasto sairá de Programados e não gerará novos vencimentos. As movimentações de pagamentos já realizados serão preservadas.</p>
+    <p>{definition?.credit_recurring_rule ? 'Novas cobranças serão interrompidas. Compras, faturas e acompanhamentos históricos serão preservados.' : 'O gasto sairá de Programados e não gerará novos vencimentos. As movimentações de pagamentos já realizados serão preservadas.'}</p>
     {error ? <p className="form-error" role="alert">{error}</p> : null}
   </Modal>;
 }

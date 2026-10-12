@@ -205,7 +205,7 @@ function fixture({ pathname = '/app/memories', android = true, reduced = false, 
       bind(output);
       const retainedKeys = new Set((stageNode.props.children ?? []).map((node) => node.key));
       for (const key of slots.keys()) if (!retainedKeys.has(key)) slots.delete(key);
-      assert.ok(slots.size <= 2, 'At most active and one real neighbor');
+      assert.ok(slots.size <= (source.includes('const MAIN_TAB_SWIPE_ENABLED = true') ? 2 : 3), 'Bounded cache: active, previous and visited Finance');
       for (const run of effects.splice(0)) run();
     } while (dirty);
   };

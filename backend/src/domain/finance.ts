@@ -11,7 +11,7 @@ export class FinanceError extends Error {
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const WRITABLE_FIELDS = ["type", "scope", "title", "category_id", "amount_cents", "currency", "occurred_at", "notes"];
+const WRITABLE_FIELDS = ["type", "scope", "title", "category_id", "amount_cents", "currency", "occurred_at", "notes", "payer_user_id", "payment_method"];
 
 function invalid(message: string): never {
   throw new FinanceError(400, message);
@@ -51,6 +51,16 @@ function dateOnly(value: unknown): string {
 
 function transactionFields(input: Record<string, unknown>): UpdateFinanceTransactionInput {
   const result: UpdateFinanceTransactionInput = {};
+  if ('payer_user_id' in input || 'payment_method' in input) {
+    if (!('payer_user_id' in input) || !('payment_method' in input)) invalid('Informe pagador e forma de pagamento juntos.');
+    result.payer_user_id = input.payer_user_id === null ? null : financeUuid(input.payer_user_id);
+    if (input.payment_method !== null && input.payment_method !== 'cash' && input.payment_method !== 'credit_card') invalid('Forma de pagamento inválida.');
+    result.payment_method = input.payment_method as 'cash' | 'credit_card' | null;
+    if ((result.payer_user_id === null) !== (result.payment_method === null)) invalid('Informe pagador e forma de pagamento juntos.');
+    if (result.payer_user_id !== null && ((input.type !== undefined && input.type !== 'expense') || (input.scope !== undefined && input.scope !== 'couple'))) {
+      invalid('Pagador é permitido somente em saídas do casal.');
+    }
+  }
   if ("type" in input) {
     if (input.type !== "income" && input.type !== "expense") invalid("Tipo financeiro inválido.");
     result.type = input.type;
@@ -95,6 +105,7 @@ export function parseCreateFinanceTransaction(value: unknown): CreateFinanceTran
     if (!(field in input)) invalid("Informe tipo, título, valor em centavos e data financeira.");
   }
   const fields = transactionFields(input);
+  if (fields.payer_user_id != null && (fields.type !== 'expense' || fields.scope !== 'couple')) invalid('Pagador é permitido somente em saídas do casal.');
   return {
     room_id: financeRoomId(input.room_id),
     type: fields.type!,
@@ -105,6 +116,7 @@ export function parseCreateFinanceTransaction(value: unknown): CreateFinanceTran
     currency: fields.currency ?? "BRL",
     occurred_at: fields.occurred_at!,
     notes: fields.notes ?? null,
+    ...('payer_user_id' in fields ? { payer_user_id: fields.payer_user_id, payment_method: fields.payment_method } : {}),
   };
 }
 

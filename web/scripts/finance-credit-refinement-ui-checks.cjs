@@ -57,9 +57,9 @@ module.exports.run=async({page,fixture,requests,browserErrors,purchaseFault,cach
  await identity(self);
  await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
  const summary=page.locator('.finance-credit-summary'), after=page.locator('.finance-credit-after');
- await summary.getByText('R$ 100,00 em faturas',{exact:true}).waitFor();
- await after.getByText('R$ 1.400,00',{exact:true}).waitFor();
- assert.match(await page.locator('.finance-summary').textContent(),/1\.500,00/,'Caixinha deducted once');
+ assert.equal(await summary.locator('.finance-credit-summary__text').count(),0);
+ assert.equal(await after.count(),0);
+ await page.locator('#finance-month-summary .finance-month-figures__result').getByText('+ R$ 1.500,00',{exact:true}).waitFor();
  assert.equal(requests.filter(r=>r.path==='/finance/cards').length,1,'Home loads summary and wallet metadata');
  const expandedRequests=()=>requests.filter(r=>/\/future$|\/invoices$/.test(r.path)||r.path==='/finance/card-recurring').length;
  assert.equal(expandedRequests(),0);
@@ -100,26 +100,24 @@ module.exports.run=async({page,fixture,requests,browserErrors,purchaseFault,cach
  await recurring.locator('summary').click();await recurring.getByText('Nenhuma cobrança recorrente.',{exact:true}).waitFor();
  await recurring.locator('summary').click();
  await closeWallet(page);
- // Savings and ordinary cash update the indicator immediately through existing state.
- await page.getByRole('button',{name:'Guardar dinheiro',exact:true}).click();
- const savings=page.getByRole('dialog',{name:'Guardar na Caixinha',exact:true});
- await savings.getByLabel('Valor em reais',{exact:true}).fill('100,00');
- await savings.getByRole('button',{name:'Guardar',exact:true}).click();
- await after.getByText('R$ 1.300,00',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Fechar Caixinha'}).click();
+ // Savings UI is temporarily hidden; seed existing reserve data to verify unchanged cash behavior.
+ assert.equal(await page.getByRole('button',{name:'Guardar dinheiro',exact:true}).count(),0);
+ await scalar("select public.move_finance_savings('ROOM','2026-10-01','deposit',10000,'12345678-1234-4234-8234-123456789abc') value");
+ await page.goto(url);await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
+ assert.equal(await after.count(),0);
  await page.getByRole('button',{name:'Adicionar movimentação',exact:true}).click();
  const composer=page.getByRole('dialog',{name:'Nova movimentação',exact:true});
  await composer.getByRole('radio',{name:/Entrada/}).click();
  await composer.getByLabel('O que foi?').fill('Extra');await composer.getByLabel('Valor em reais').fill('100,00');
  await composer.getByRole('button',{name:'Adicionar',exact:true}).click();
- await after.getByText('R$ 1.400,00',{exact:true}).waitFor();
+ assert.equal(await after.count(),0);
  assert.deepEqual(await scalar('select jsonb_agg(to_jsonb(p) order by id) value from public.finance_credit_purchases p'),currentPurchases);
  // Archive is availability only. Its overdue debt stays in the summary/history.
  const archived=await card(200000,8,15), old=await purchase(archived.id,20000,1,'archived-debt','2026-09-01');
  await scalar('select public.archive_finance_credit_card($1) value',[archived.id]);
  await page.reload();await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
- await summary.getByText('R$ 300,00 em faturas',{exact:true}).waitFor();
- await summary.getByText(/Vencida em.*15 de set/).waitFor();
+ assert.equal(await summary.locator('.finance-credit-summary__text').count(),0);
+ assert.equal(await summary.getByText(/Vencida em/).count(),0);
  await page.getByRole('button',{name:'Abrir meus cartões'}).click();await openCard(page,first.id);
  await page.locator('.finance-credit-details__amount').getByText('R$ 100,00',{exact:true}).waitFor();
  assert.equal(await page.locator('.finance-credit-deck__card').count(),2);
@@ -136,8 +134,8 @@ module.exports.run=async({page,fixture,requests,browserErrors,purchaseFault,cach
  await invoice.getByText(/^Paga · Vencimento/).waitFor();
  await invoice.getByRole('button',{name:'Voltar',exact:true}).click();
  await closeWallet(page);
- await summary.getByText('R$ 100,00 em faturas',{exact:true}).waitFor();
- await after.getByText('R$ 1.200,00',{exact:true}).waitFor();
+ assert.equal(await summary.locator('.finance-credit-summary__text').count(),0);
+ assert.equal(await after.count(),0);
  await identity(partner);await denied(()=>model.getInvoice(old.invoices[0].id,0),'P0002');await denied(()=>model.listInvoices(archived.id,0),'P0002');await identity(self);
  // Long content / large amounts / themes / viewport, then keyboard height and motion.
  await page.getByRole('button',{name:'Abrir meus cartões'}).click();await openCard(page,first.id);
@@ -175,8 +173,8 @@ module.exports.run=async({page,fixture,requests,browserErrors,purchaseFault,cach
  // Negative amount is visible, using the existing Finance negative treatment.
  const extra=await purchase(first.id,150000,1,'negative','2026-10-08');assert.ok(extra.purchase.id);
  await page.goto(url);await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
- await page.locator('.finance-credit-after.is-negative').waitFor();
- assert.match(await after.textContent(),/-/);
+ assert.equal(await page.locator('.finance-credit-after').count(),0);
+ assert.equal(await after.count(),0);
  await page.getByRole('radio',{name:'Nós: ver finanças do casal'}).click();assert.equal(await summary.count(),0);
  assert.deepEqual(browserErrors,[]);
  console.log('Etapa 6 UI/API/DB: R$100 atuais + R$500 futuras; após R$1400; caixa/Caixinha, histórico 6/página, badges, arquivados, privacidade, cache/SWR, 320/375/393/768 claro/escuro, teclado e reduced motion OK.');

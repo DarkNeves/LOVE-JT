@@ -1,14 +1,15 @@
 import {
-  ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight,
-  Plus, CreditCard, ReceiptText, Trash2, UsersRound, Wallet,
+  ChevronLeft, ChevronRight,
+  Plus, CreditCard, ReceiptText, UsersRound,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
+import { hasDialogHistory } from '../../components/common/nativeDialogHistory';
 import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
-import { PageTransition } from '../../components/motion/LoveMotion';
+import { MainTabMotionContext, PageTransition } from '../../components/motion/LoveMotion';
 import type { FinanceFixedExpense, FinanceFixedOccurrence, FinanceTransaction, ListFinanceTransactionsInput, CreditRecurringRule } from '../../types/domain';
 import { handleRadioGroupKeyDown } from '../../utils/radioKeyboard';
 import { formatDateOnly } from '../../utils/date';
@@ -16,7 +17,7 @@ import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { HomeSection } from '../home/HomeSection';
 import { FinanceTransactionSheet } from './FinanceTransactionSheet';
 import { FinanceToast } from './FinanceToast';
-import { financeMonthRange, financeTotals, formatFinanceCents } from './financeMonth';
+import { financeAnalyticMovements, financeCashTotals, financeMonthRange, financeTotals, formatFinanceCents, formatFinanceResult } from './financeMonth';
 import { useFinanceMonth } from './useFinanceMonth';
 import { useFinanceCategories } from './useFinanceCategories';
 import { financeCategoryIcon } from './financeCategoryIcons';
@@ -30,10 +31,15 @@ import { FinanceSavingsCard } from './FinanceSavingsCard';
 import { availableFinanceBalance } from './FinanceSavingsStore';
 import { useFinanceCreditCards } from './useFinanceCreditCards';
 import { FinanceCreditSummaryCard } from './FinanceCreditSummaryCard';
+import { FinanceMonthSummary } from './FinanceMonthSummary';
+import { FinanceTransactionOptionsSheet } from './FinanceTransactionOptionsSheet';
+import './financeInteraction.css';
 
 type FinanceView = ListFinanceTransactionsInput['view'];
 
 const MONTH_FORMAT = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
+// UI flag only: reserve data, history and cash calculations remain available for reactivation.
+const SHOW_FINANCE_SAVINGS_CARD = false;
 const VIEWS: ReadonlyArray<{ id: FinanceView; label: string; accessibleLabel: string }> = [
   { id: 'couple', label: 'Nós', accessibleLabel: 'Nós: ver finanças do casal' },
   { id: 'mine', label: 'Meu', accessibleLabel: 'Meu: ver minhas finanças' },
@@ -73,28 +79,8 @@ function FinancePeriodHeader({ month, onChange }: { month: Date; onChange: (mont
   );
 }
 
-function FinanceSummaryCard({ income, expense, balance, negative, personal }: { income: string; expense: string; balance: string; negative: boolean; personal: boolean }) {
-  return (
-    <HomeSection id="finance-month-summary" title="Resumo do mês" icon={Wallet} naturalHeight>
-      <dl className="finance-summary">
-        <div className={`finance-summary__balance${negative ? ' is-negative' : ''}`}>
-          <dt>{personal ? 'Saldo disponível' : 'Saldo'}</dt>
-          <dd>{balance}</dd>
-        </div>
-        <div className="finance-summary__total finance-summary__total--income">
-          <dt><ArrowDownLeft size={16} aria-hidden="true" /> Entradas</dt>
-          <dd>{income}</dd>
-        </div>
-        <div className="finance-summary__total finance-summary__total--expense">
-          <dt><ArrowUpRight size={16} aria-hidden="true" /> Saídas</dt>
-          <dd>{expense}</dd>
-        </div>
-      </dl>
-    </HomeSection>
-  );
-}
-
 export function FinancePage() {
+  const mainTabActive = useContext(MainTabMotionContext);
   const location = useLocation();
   const navigate = useNavigate();
   const { partner, room, userId } = useSessionBootstrap();
@@ -107,7 +93,11 @@ export function FinancePage() {
   const pendingFixedAction = useRef<{ action: 'edit' | 'delete'; definition: FinanceFixedExpense } | null>(null);
   const pendingFixedDelete = useRef<FinanceFixedExpense | null>(null);
   const [editingFixed, setEditingFixed] = useState<FinanceFixedExpense | null>(null);
+  const [editingTransaction, setEditingTransaction] = useState<FinanceTransaction | null>(null);
   const [deletingRow, setDeletingRow] = useState<FinanceTransaction | null>(null);
+  const [selectedTransaction, setSelectedTransaction] = useState<FinanceTransaction | null>(null);
+  const [requestedCard, setRequestedCard] = useState<{ id: string; date: string } | null>(null);
+  const pendingTransactionAction = useRef<{ action: 'edit' | 'delete'; row: FinanceTransaction } | null>(null);
   const [toastOpen, setToastOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('Movimentação adicionada');
   const [selectedView, setSelectedView] = useState<FinanceView>('couple');
@@ -121,15 +111,40 @@ export function FinancePage() {
   const savings = useFinanceSavings(room?.room_id ?? '', userId ?? '', !isCouple);
   const credit = useFinanceCreditCards(room?.room_id ?? '', userId ?? '', !isCouple);
   const creditPeriod = financeMonthRange(selectedMonth);
-  const analytic = credit.store.readPeriod(creditPeriod.from, creditPeriod.to);
+  const analytic = isCouple ? credit.store.readSharedPeriod(creditPeriod.from, creditPeriod.to) : credit.store.readPeriod(creditPeriod.from, creditPeriod.to);
   useEffect(() => {
-    if (!isCouple) void credit.store.ensurePeriod(creditPeriod.from, creditPeriod.to);
-  }, [credit.store, isCouple, creditPeriod.from, creditPeriod.to, credit.analyticVersion]);
+    const refresh = () => {
+      if (mainTabActive === false || document.visibilityState !== 'visible') return;
+      if (isCouple) void credit.store.ensureSharedPeriod(creditPeriod.from, creditPeriod.to);
+      else void credit.store.ensurePeriod(creditPeriod.from, creditPeriod.to);
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refresh, 60_000);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(timer);
+    };
+  }, [credit.store, isCouple, creditPeriod.from, creditPeriod.to, credit.analyticVersion, mainTabActive]);
   const scheduled = useFinanceFixed(room?.room_id ?? '', userId ?? '', selectedView, selectedMonth);
+  useEffect(() => { if (credit.analyticVersion) scheduled.refresh(); }, [credit.analyticVersion, scheduled.refresh]);
   const categoryData = useFinanceCategories(room?.room_id ?? '', userId ?? '');
   const categoryById = useMemo(() => new Map(categoryData.categories.map((category) => [category.id, category])), [categoryData.categories]);
-  const totals = useMemo(() => data.ready ? financeTotals(data.transactions) : null, [data.ready, data.transactions]);
-  const available = totals ? availableFinanceBalance(totals.balance, selectedView, savings.snapshot) : undefined;
+  const totals = useMemo(() => data.ready && (!isCouple || analytic.ready) ? financeTotals(data.transactions, isCouple ? analytic.installments : []) : null, [data.ready, data.transactions, isCouple, analytic.ready, analytic.installments]);
+  const available = totals ? availableFinanceBalance(financeCashTotals(data.transactions).balance, selectedView, savings.snapshot) : undefined;
+  const monthlyInstallments = analytic.installments;
+  const monthlyMovements = financeAnalyticMovements(data.transactions, monthlyInstallments);
+  const transactionById = new Map(data.transactions.map(row => [`cash:${row.id}`, row]));
+  const cardById = new Map([...credit.cards, ...credit.archivedCards].map(card => [card.id, card]));
+  const summaryReady = data.ready && analytic.ready;
+  const summaryError = data.error || analytic.error;
+  const retrySummary = () => {
+    data.refresh();
+    if (isCouple) void credit.store.ensureSharedPeriod(creditPeriod.from, creditPeriod.to, true);
+    else void credit.store.ensurePeriod(creditPeriod.from, creditPeriod.to, true);
+  };
   const display = (value: bigint | undefined) => value === undefined ? '—' : formatFinanceCents(value);
 
   useLayoutEffect(() => {
@@ -141,15 +156,20 @@ export function FinancePage() {
     pendingFixedAction.current = null;
     pendingFixedDelete.current = null;
     setEditingFixed(null);
+    setEditingTransaction(null);
     setDeletingRow(null);
+    setSelectedTransaction(null);
+    setRequestedCard(null);
+    pendingTransactionAction.current = null;
     setToastOpen(false);
   }, [room?.room_id, userId]);
 
   useLayoutEffect(() => {
-    const state = location.state as { financeOpen?: boolean; financeCreated?: FinanceTransaction; financeFixedCreated?: FinanceFixedOccurrence } | null;
+    const state = location.state as { financeOpen?: boolean; financeCreated?: FinanceTransaction; financeFixedCreated?: FinanceFixedOccurrence; financeCreditCreated?: import('../../types/domain').CreditPurchaseResult } | null;
     if (!state || !room?.room_id || !userId) return;
     const row = state.financeCreated;
     const fixed = state.financeFixedCreated;
+    const createdCredit = state.financeCreditCreated;
     if (row?.room_id === room.room_id && row.owner_user_id === userId) {
       data.acceptSaved(row);
       const [year, month] = row.occurred_at.split('-').map(Number);
@@ -164,9 +184,16 @@ export function FinancePage() {
       if (fixed.scope === 'personal') setSelectedView('mine');
       setToastMessage('Gasto fixo adicionado'); setToastOpen(true);
     }
-    if (state.financeOpen) { setEditingRecurring(null); setPurchaseCardId(''); setEditingFixed(null); setQuickCreateEntry(true); setComposerOpen(true); }
-    if (state.financeOpen || row || fixed) {
-      const { financeOpen: _open, financeCreated: _created, financeFixedCreated: _fixed, ...rest } = state;
+    if (createdCredit?.purchase.owner_user_id === userId && createdCredit.installments.length) {
+      const [year, month] = (createdCredit.installments[0].analytic_competence_date ?? createdCredit.installments[0].competence_date).split('-').map(Number);
+      setSelectedMonth(new Date(year, month - 1, 1, 12));
+      setSelectedView(row?.credit_purchase_id ? 'couple' : 'mine');
+      data.refresh(); scheduled.refresh(); credit.store.refreshSharedPeriods();
+      setToastMessage('Gasto vinculado ao cartão.'); setToastOpen(true);
+    }
+    if (state.financeOpen) { setEditingTransaction(null); setEditingRecurring(null); setPurchaseCardId(''); setEditingFixed(null); setQuickCreateEntry(true); setComposerOpen(true); }
+    if (state.financeOpen || row || fixed || createdCredit) {
+      const { financeOpen: _open, financeCreated: _created, financeFixedCreated: _fixed, financeCreditCreated: _credit, ...rest } = state;
       navigate(`${location.pathname}${location.search}`, { replace: true, state: rest });
     }
   }, [location.key, location.state, room?.room_id, userId, data.acceptSaved, scheduled.acceptSaved, navigate]);
@@ -183,10 +210,11 @@ export function FinancePage() {
     const [year, month] = row.occurred_at.split('-').map(Number);
     setSelectedMonth(new Date(year, month - 1, 1, 12));
     if (row.scope === 'personal' && selectedView === 'couple') setSelectedView('mine');
+    if (row.scope === 'couple' && row.payer_user_id && row.payer_user_id !== userId) setSelectedView('couple');
   };
 
   return (
-    <PageTransition>
+    <PageTransition entrance="finance">
       <div className="app-page finance-page">
         <PageHeader
           eyebrow="PLANOS E CONQUISTAS"
@@ -200,7 +228,7 @@ export function FinancePage() {
               aria-haspopup="dialog"
               title="Nova movimentação"
               disabled={!room?.room_id || !userId}
-              onClick={() => openFinanceComposer(() => { setEditingRecurring(null); setPurchaseCardId(''); setQuickCreateEntry(false); setToastOpen(false); setEditingFixed(null); setComposerOpen(true); })}
+              onClick={() => openFinanceComposer(() => { setEditingTransaction(null); setEditingRecurring(null); setPurchaseCardId(''); setQuickCreateEntry(false); setToastOpen(false); setEditingFixed(null); setComposerOpen(true); })}
             />
           }
         />
@@ -233,9 +261,11 @@ export function FinancePage() {
         </div>
 
         <div className="finance-sections">
-          <FinanceSummaryCard income={display(totals?.income)} expense={display(totals?.expense)} balance={display(available)} negative={available !== undefined && available < 0n} personal={!isCouple} />
+          <FinanceMonthSummary key={`summary:${userId}:${room?.room_id}:${selectedView}`} month={selectedMonth}
+            movements={monthlyMovements} cards={[...credit.cards, ...credit.archivedCards]} categories={categoryById}
+            ready={summaryReady} error={summaryError} onRetry={retrySummary} />
 
-          {!isCouple && room?.room_id && userId ? <FinanceSavingsCard key={`savings:${userId}:${room.room_id}`}
+          {SHOW_FINANCE_SAVINGS_CARD && !isCouple && room?.room_id && userId ? <FinanceSavingsCard key={`savings:${userId}:${room.room_id}`}
             roomId={room.room_id} month={financeMonthRange(selectedMonth).from} snapshot={savings.snapshot}
             available={available} error={savings.error} onRetry={savings.refresh}
             onSaved={result => {
@@ -248,10 +278,17 @@ export function FinancePage() {
 
           {!isCouple && room?.room_id && userId ? <FinanceCreditSummaryCard key={`credit:${userId}:${room.room_id}`}
             summary={credit.summary} error={credit.summaryError} store={credit.store}
-            availableBalance={credit.summary?.as_of?.slice(0, 7) === creditPeriod.from.slice(0, 7) ? available : undefined}
+            requestedCard={requestedCard} onCloseRequestedCard={() => setRequestedCard(null)}
             onAddPurchase={id => { setEditingRecurring(null); setPurchaseCardId(id); setEditingFixed(null); setQuickCreateEntry(false); setComposerOpen(true); }}
             onCash={result => { if (result.transaction) data.acceptSaved(result.transaction); }}
             onEditRecurring={rule => { setEditingRecurring(rule); setPurchaseCardId(rule.card_id); setEditingFixed(null); setQuickCreateEntry(false); setComposerOpen(true); }}
+            onFixedScheduled={saved => {
+              scheduled.acceptSaved(saved.occurrence, true); scheduled.refresh();
+              const [year, month] = saved.occurrence.month.split('-').map(Number);
+              setSelectedMonth(new Date(year, month - 1, 1, 12)); setSelectedView(saved.occurrence.scope === 'couple' ? 'couple' : 'mine');
+              setToastMessage('Gasto fixo vinculado a Programados'); setToastOpen(true);
+            }}
+            onShowMonth={month => { const [year, number] = month.split('-').map(Number); setSelectedMonth(new Date(year, number - 1, 1, 12)); setSelectedView('mine'); }}
             onToast={message => { setToastMessage(message); setToastOpen(true); }} /> : null}
 
           {isCouple ? (
@@ -274,33 +311,53 @@ export function FinancePage() {
               acceptMovement(payment.transaction);
               setToastMessage('Pagamento confirmado');
               setToastOpen(true);
+            }} onCardTracked={saved => {
+              scheduled.acceptSaved(saved.occurrence); credit.store.acceptPurchase(saved.result, saved.created);
+              if (saved.transaction) data.acceptSaved(saved.transaction);
+              credit.store.refreshSharedPeriods();
+              setToastMessage('Gasto fixo confirmado no cartão'); setToastOpen(true);
             }} />
 
-          <FinanceCategoryTotalsCard transactions={data.transactions} categories={categoryById} ready={data.ready && (isCouple || analytic.ready)}
-            installments={isCouple ? [] : analytic.installments} error={isCouple ? null : analytic.error}
-            onRetry={() => void credit.store.ensurePeriod(creditPeriod.from, creditPeriod.to, true)} />
+          <FinanceCategoryTotalsCard transactions={data.transactions} categories={categoryById} ready={summaryReady}
+            installments={monthlyInstallments} error={summaryError} onRetry={retrySummary} />
 
           <HomeSection title="Movimentações" icon={ReceiptText} naturalHeight>
-            {data.error ? <ErrorState compact title={data.ready ? 'Não foi possível atualizar' : 'Movimentações indisponíveis'} message={data.error} onRetry={data.refresh} /> : null}
-            {data.transactions.length > 0 ? (
-              <ul className="finance-transactions">
-                {data.transactions.map((row) => {
-                  const category = row.category_id ? categoryById.get(row.category_id) : undefined;
-                  const Icon = row.source === 'credit_invoice_payment' ? CreditCard : financeCategoryIcon(category);
+            {summaryError ? <ErrorState compact title={summaryReady ? 'Não foi possível atualizar' : 'Movimentações indisponíveis'} message={summaryError} onRetry={retrySummary} /> : null}
+            {!summaryReady && !summaryError ? <p role="status">Atualizando movimentações do mês…</p> : null}
+            {monthlyMovements.length > 0 ? (
+              <ul className="finance-transactions finance-movement-list">
+                {monthlyMovements.map((movement) => {
+                  const row = transactionById.get(movement.id);
+                  const card = movement.cardId ? cardById.get(movement.cardId) : undefined;
+                  const category = movement.categoryId ? categoryById.get(movement.categoryId) : undefined;
+                  const Icon = category ? financeCategoryIcon(category) : movement.paymentMethod === 'credit_card' ? CreditCard : financeCategoryIcon(category);
+                  const actionable = Boolean(row && row.owner_user_id === userId && row.source !== 'credit_invoice_payment' && !row.credit_purchase_id);
+                  const cardAction = Boolean(card && movement.cardId);
+                  const origin = (movement.cardId ? card?.name ?? 'Cartão de crédito'
+                    : movement.paymentMethod === 'credit_card' ? 'Do casal · Cartão de crédito' : movement.type === 'income' ? 'Entrada · Conta' : 'Saída · Conta')
+                    + (movement.recurring ? ' · Recorrente' : '')
+                    + (movement.installmentCount && movement.installmentCount > 1 && !movement.adjustment ? ` · ${movement.installmentNumber}/${movement.installmentCount}` : '')
+                    + (movement.adjustment ? ' · Estorno' : '');
+                  const Row = actionable || cardAction ? 'button' : 'div';
                   return (
-                    <li key={row.id} className={`finance-transaction finance-transaction--${row.type}`}>
+                    <li key={movement.id} data-movement-id={movement.id}>
+                    <Row className={`finance-transaction finance-transaction--${movement.type}`} {...(actionable || cardAction ? {
+                      type: 'button' as const, 'aria-label': actionable ? `Opções da movimentação: ${movement.title}` : `Ver cartão: ${movement.title}`, 'aria-haspopup': 'dialog' as const,
+                      onClick: () => { if (actionable && row) setSelectedTransaction(row); else if (movement.cardId) setRequestedCard({ id: movement.cardId, date: movement.date }); },
+                    } : {})}>
                       <span className="finance-transaction__icon" aria-hidden="true"><Icon size={18} /></span>
-                      <div className="finance-transaction__details"><strong>{row.title}</strong>
-                        <small>{row.source === 'credit_invoice_payment' ? row.notes ?? 'Pagamento de fatura' : row.type === 'income' ? 'Entrada' : 'Saída'} · {formatDateOnly(row.occurred_at, { day: '2-digit', month: 'short' })} · {row.scope === 'couple' ? 'Do casal' : 'Só eu'}</small>
+                      <div className="finance-transaction__details">
+                        <strong>{movement.title}</strong>
+                        <small>{origin} · {formatDateOnly(movement.date, { day: '2-digit', month: 'short' })}{row ? ` · ${row.scope === 'couple' ? 'Do casal' : 'Só eu'}` : ''}</small>
+                        {row?.type === 'expense' && row.scope === 'couple' ? <small>{row.payer_user_id ? `${row.payer_user_id === userId ? 'Você' : partnerName} pagou · ${row.payment_method === 'credit_card' ? 'Cartão de crédito' : 'Saldo / débito'}` : 'Pagador não informado'}</small> : null}
                       </div>
-                      <span className="finance-transaction__amount">{formatFinanceCents(BigInt(row.amount_cents) * (row.type === 'expense' ? -1n : 1n))}</span>
-                      {row.owner_user_id === userId && row.source !== 'credit_invoice_payment' ? <button type="button" className="finance-transaction__delete"
-                        aria-label={`Excluir movimentação: ${row.title}`} onClick={() => setDeletingRow(row)}><Trash2 size={15} aria-hidden="true" /></button> : null}
+                      <span className="finance-transaction__amount">{formatFinanceResult(movement.type === 'expense' ? -movement.amount : movement.amount)}</span>
+                    </Row>
                     </li>
                   );
                 })}
               </ul>
-            ) : data.ready && !data.error ? (
+            ) : summaryReady && !summaryError ? (
               <EmptyState compact icon={ReceiptText}
                 title={isCouple ? 'Nenhuma movimentação do casal neste mês' : 'Você ainda não registrou movimentações neste mês'}
                 description="Use o + para adicionar uma entrada ou saída." />
@@ -309,16 +366,34 @@ export function FinancePage() {
         </div>
         {room?.room_id && userId ? (
           <FinanceTransactionSheet key={`${userId}:${room.room_id}`} isOpen={composerOpen} roomId={room.room_id} userId={userId}
-            editingRecurring={editingRecurring} onRecurringEdited={rule => { credit.store.acceptRecurring(rule); setComposerOpen(false); setEditingRecurring(null); setToastMessage('Recorrência atualizada para os próximos meses.'); setToastOpen(true); }}
+            partnerId={partner?.user_id ?? ''} editingTransaction={editingTransaction}
+            editingRecurring={editingRecurring} onRecurringEdited={rule => { credit.store.acceptRecurring({ ...rule, fixed_scope: editingRecurring?.fixed_scope }); scheduled.refresh(); setComposerOpen(false); setEditingRecurring(null); setToastMessage('Recorrência atualizada para os próximos meses.'); setToastOpen(true); }}
             allowCredit={!isCouple} creditStore={credit.store} initialPaymentMethod={purchaseCardId ? 'credit_card' : 'cash'} initialCardId={purchaseCardId}
             onCreditSaved={result => {
               credit.store.acceptPurchase(result);
               setComposerOpen(false);
-              const [year, month] = result.installments[0].competence_date.split('-').map(Number);
+              const [year, month] = (result.installments[0].analytic_competence_date ?? result.installments[0].competence_date).split('-').map(Number);
               setSelectedMonth(new Date(year, month - 1, 1, 12));
               const range = financeMonthRange(new Date(year, month - 1, 1, 12));
               void credit.store.ensurePeriod(range.from, range.to, true);
               setToastMessage('Compra adicionada ao cartão.'); setToastOpen(true);
+            }}
+            onIntegratedCreditSaved={saved => {
+              if ('occurrence' in saved) {
+                scheduled.acceptSaved(saved.occurrence, true); setComposerOpen(false);
+                const [year, month] = saved.occurrence.month.split('-').map(Number);
+                setSelectedMonth(new Date(year, month - 1, 1, 12)); setSelectedView(saved.occurrence.scope === 'couple' ? 'couple' : 'mine');
+                setToastMessage('Gasto fixo programado. Confirme a cobrança em Programados.'); setToastOpen(true); return;
+              }
+              credit.store.acceptPurchase(saved.result);
+              if (saved.transaction) data.acceptSaved(saved.transaction);
+              credit.store.refreshSharedPeriods(); scheduled.refresh();
+              setComposerOpen(false);
+              const [year, month] = (saved.result.installments[0].analytic_competence_date ?? saved.result.installments[0].competence_date).split('-').map(Number);
+              setSelectedMonth(new Date(year, month - 1, 1, 12));
+              if (saved.transaction) setSelectedView('couple');
+              else setSelectedView('mine');
+              setToastMessage('Gasto vinculado ao cartão.'); setToastOpen(true);
             }}
             quickCreateEntry={quickCreateEntry}
             autoFocusAmount={!editingFixed}
@@ -336,10 +411,11 @@ export function FinancePage() {
               setComposerOpen(false); setEditingFixed(null); scheduled.acceptEdited(definition);
               setToastMessage('Gasto fixo atualizado'); setToastOpen(true);
             }}
-            onClose={() => setComposerOpen(false)} onSaved={(row) => {
+            onClose={() => { setComposerOpen(false); setEditingTransaction(null); }} onSaved={(row) => {
               setComposerOpen(false);
+              const edited = Boolean(editingTransaction); setEditingTransaction(null);
               acceptMovement(row);
-              setToastMessage('Movimentação adicionada');
+              setToastMessage(edited ? 'Movimentação atualizada' : 'Movimentação adicionada');
               setToastOpen(true);
             }} onFixedSaved={row => {
               setComposerOpen(false);
@@ -351,6 +427,23 @@ export function FinancePage() {
               setToastOpen(true);
             }} />
         ) : null}
+        <FinanceTransactionOptionsSheet row={selectedTransaction} userId={userId ?? ''}
+          onClose={() => { pendingTransactionAction.current = null; setSelectedTransaction(null); }}
+          onChoose={(action, row) => {
+            if (row.owner_user_id !== userId || row.source === 'credit_invoice_payment' || row.credit_purchase_id) return;
+            pendingTransactionAction.current = { action, row }; setSelectedTransaction(null);
+          }} onExitComplete={() => {
+            const finish = () => {
+              if (!pendingTransactionAction.current) return;
+              // A reduced-motion exit can finish before its asynchronous history cleanup.
+              if (hasDialogHistory()) { window.requestAnimationFrame(finish); return; }
+              const pending = pendingTransactionAction.current; pendingTransactionAction.current = null;
+              if (pending.row.owner_user_id !== userId || pending.row.source === 'credit_invoice_payment' || pending.row.credit_purchase_id) return;
+              if (pending.action === 'delete') setDeletingRow(pending.row);
+              else { setEditingFixed(null); setEditingRecurring(null); setPurchaseCardId(''); setEditingTransaction(pending.row); setQuickCreateEntry(false); setComposerOpen(true); }
+            };
+            finish();
+          }} />
         <FinanceDeleteSheet key={`delete:${userId}:${room?.room_id}`} row={deletingRow} userId={userId ?? ''}
           onClose={() => setDeletingRow(null)} onDeleted={(row, result) => {
             setDeletingRow(null); data.acceptDeleted(row);
@@ -366,16 +459,22 @@ export function FinancePage() {
             pendingFixedAction.current = { action, definition };
             setSelectedFixed(null);
           }} onExitComplete={() => {
-            const pending = pendingFixedAction.current;
-            pendingFixedAction.current = null;
-            if (!pending || pending.definition.owner_user_id !== userId) return;
-            if (pending.action === 'delete') setDeletingFixed(pending.definition);
-            else { setEditingRecurring(null); setEditingFixed(pending.definition); setQuickCreateEntry(false); setComposerOpen(true); }
+            const finish = () => {
+              if (!pendingFixedAction.current) return;
+              if (hasDialogHistory()) { window.requestAnimationFrame(finish); return; }
+              const pending = pendingFixedAction.current; pendingFixedAction.current = null;
+              if (pending.definition.owner_user_id !== userId) return;
+              if (pending.action === 'delete') setDeletingFixed(pending.definition);
+              else { setEditingRecurring(pending.definition.credit_recurring_rule ?? null); setEditingFixed(pending.definition.credit_recurring_rule ? null : pending.definition); setPurchaseCardId(pending.definition.credit_recurring_rule?.card_id ?? ''); setQuickCreateEntry(false); setComposerOpen(true); }
+            };
+            finish();
           }} />
         <FinanceFixedDeleteSheet key={`delete-fixed:${userId}:${room?.room_id}`} definition={deletingFixed} userId={userId ?? ''}
           onClose={() => setDeletingFixed(null)} onDeleted={definition => {
-            setDeletingFixed(null); scheduled.acceptDeleted(definition);
-            setToastMessage('Gasto fixo excluído'); setToastOpen(true);
+            setDeletingFixed(null);
+            if (definition.credit_recurring_rule) { credit.store.acceptRecurring({ ...definition.credit_recurring_rule, is_active: false, cancelled_at: new Date().toISOString() }); scheduled.refresh(); }
+            else scheduled.acceptDeleted(definition);
+            setToastMessage(definition.credit_recurring_rule ? 'Gasto fixo cancelado' : 'Gasto fixo excluído'); setToastOpen(true);
           }} />
       </div>
     </PageTransition>

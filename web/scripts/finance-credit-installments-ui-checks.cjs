@@ -14,7 +14,7 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
  assert.equal(helpers.creditInstallmentPreview(2,3).length,0);
  const mainCard=await card(1000000,8,15);const other=await card(1000000,25,5);
  await page.reload();await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
- await page.locator('.finance-credit-summary').getByText('R$ 0,00 em faturas',{exact:true}).waitFor();
+ await page.locator('.finance-credit-summary').locator('.finance-physical-card__invoice').getByText('R$ 0,00',{exact:true}).first().waitFor();
  assert.equal(requests.filter(r=>r.path.endsWith('/future')||r.path==='/finance/card-recurring').length,0,'No future/recurring reads on entry');
  assert.equal(requests.filter(r=>r.path==='/finance/cards').length,1,'Home preview loads card metadata');
  const cats=(await db.query('select * from public.finance_categories')).rows;const cat=cats.find(c=>c.id===category);
@@ -23,7 +23,7 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
  await page.getByRole('button',{name:'Adicionar movimentação'}).click();await page.getByRole('radio',{name:'Cartão de crédito',exact:true}).click();
  await chooseCard(page,mainCard.id);
  await form().getByLabel('Valor em reais').fill('100,01');await form().getByLabel('O que foi?').fill('Tênis parcelado');await chooseCategory();
- await form().getByLabel('Data da compra').fill('2026-10-08');await chooseInstallments(page,3);
+ await require('./finance-credit-ui-navigation.cjs').chooseDate(page,'2026-10-08');await chooseInstallments(page,3);
  await form().getByText('2x de R$ 33,34 · 1x de R$ 33,33',{exact:true}).waitFor();
  await chooseInstallments(page,24);await chooseInstallments(page,120);await chooseInstallments(page,12);await chooseInstallments(page,3);
  purchaseFault.loseResponse=true;await save().click();await page.getByText('Resposta perdida. Tente novamente.',{exact:true}).waitFor();
@@ -34,7 +34,7 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
  await page.locator('.finance-category-totals').getByText('R$ 33,34',{exact:true}).waitFor();
  for(const expected of ['R$ 33,34','R$ 33,33']) {await page.getByRole('button',{name:'Próximo mês'}).click();await page.locator('.finance-category-totals').getByText(expected,{exact:true}).waitFor();}
  await page.getByRole('button',{name:'Mês anterior'}).click();await page.getByRole('button',{name:'Mês anterior'}).click();
- await page.getByRole('button',{name:'Abrir meus cartões'}).click();await openCard(page,mainCard.id);await expandPurchases(page);
+ await openCard(page,mainCard.id);await expandPurchases(page);
  await page.locator('.finance-credit-details__amount').filter({hasText:'R$ 33,34'}).waitFor();
  await page.locator('.finance-credit-purchases').getByText(/1\/3/).waitFor();
  assert.ok((await page.locator('.finance-credit-limits').innerText()).includes('R$ 9.899,99'));
@@ -56,7 +56,7 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
  await futureSection.getByRole('button',{name:'Anteriores',exact:true}).click();await futureSection.getByRole('button',{name:/novembro/}).waitFor();
  await page.getByRole('button',{name:'Adicionar compra',exact:true}).click();
  await form().getByLabel('Valor em reais').fill('39,90');await form().getByLabel('O que foi?').fill('Netflix');await chooseCategory();
- await form().getByLabel('Data da compra').fill('2026-10-08');await form().getByRole('switch',{name:'Recorrente',exact:true}).click();
+ await require('./finance-credit-ui-navigation.cjs').chooseDate(page,'2026-10-08');await form().getByRole('switch',{name:'Recorrente',exact:true}).click();
  assert.equal(await form().getByLabel('Parcelas',{exact:true}).count(),0);assert.equal(await form().getByLabel('Dia da recorrência',{exact:true}).inputValue(),'8');
  purchaseFault.loseResponse=true;await save().click();await page.getByText('Resposta perdida. Tente novamente.',{exact:true}).waitFor();
  await save().click();await page.getByText('Compra adicionada ao cartão.',{exact:true}).waitFor();
@@ -65,14 +65,14 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
  assert.equal(rule.recurrence_day,8);assert.equal(Number(await scalar('select count(*) as value from public.finance_credit_purchases where recurring_rule_id=$1',[rule.id])),1);
  await page.locator('.finance-credit-commitments summary').filter({hasText:'Recorrentes'}).click();
  const recurringSection=page.locator('.finance-credit-commitments').filter({has:page.locator('summary',{hasText:'Recorrentes'})});
- await recurringSection.getByRole('button',{name:/Netflix/}).waitFor();
+ await recurringSection.locator('.finance-credit-commitment-row').filter({hasText:'Netflix'}).waitFor();
  await futureSection.getByText('+ R$ 39,90 previstos',{exact:true}).first().waitFor();
  const original=await scalar('select jsonb_agg(to_jsonb(p)) as value from public.finance_credit_purchases p where recurring_rule_id=$1',[rule.id]);
- await recurringSection.getByRole('button',{name:/Netflix/}).click();await page.getByRole('dialog',{name:'Editar recorrência'}).waitFor();
+ await recurringSection.locator('.finance-credit-commitment-row').filter({hasText:'Netflix'}).click();await page.getByRole('dialog',{name:'Editar recorrência'}).waitFor();
  await form().getByLabel('Valor em reais').fill('44,90');await form().getByLabel('O que foi?').fill('Netflix atualizado');
  await form().getByLabel('Dia da recorrência',{exact:true}).fill('15');await form().getByRole('button',{name:'Salvar alterações',exact:true}).click();
  await page.getByText('Recorrência atualizada para os próximos meses.',{exact:true}).waitFor();
- await recurringSection.getByRole('button',{name:/Netflix atualizado/}).waitFor();
+ await recurringSection.locator('.finance-credit-commitment-row').filter({hasText:'Netflix atualizado'}).waitFor();
   await futureSection.getByText('+ R$ 44,90 previstos',{exact:true}).first().waitFor();
  assert.deepEqual(await scalar('select jsonb_agg(to_jsonb(p)) as value from public.finance_credit_purchases p where recurring_rule_id=$1',[rule.id]),original);
  await recurringSection.getByRole('button',{name:'Cancelar recorrência',exact:true}).click();

@@ -16,6 +16,7 @@ import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { FinanceTransactionSheet } from '../finance/FinanceTransactionSheet';
 import { openFinanceComposer } from '../finance/openFinanceComposer';
 import { useFinanceCategories } from '../finance/useFinanceCategories';
+import { useFinanceCreditCards } from '../finance/useFinanceCreditCards';
 
 export type QuickCreateAction = 'memory' | 'agenda' | 'note' | 'finance';
 export type QuickFinanceResult = { financeCreated: FinanceTransaction } | { financeFixedCreated: FinanceFixedOccurrence };
@@ -168,7 +169,8 @@ export function QuickCreateSheet({
 
 export function CreateTogetherPage() {
   const navigate = useNavigate();
-  const { room, userId } = useSessionBootstrap();
+  const { room, userId, partner } = useSessionBootstrap();
+  const credit = useFinanceCreditCards(room?.room_id ?? '', userId ?? '', false);
   const [searchParams] = useSearchParams();
   const [isComposerOpen, setIsComposerOpen] = useState(searchParams.get('event') === '1');
   const [financeOpen, setFinanceOpen] = useState(false);
@@ -208,6 +210,9 @@ export function CreateTogetherPage() {
 
         {room?.room_id && userId ? <FinanceTransactionSheet key={`${userId}:${room.room_id}`} isOpen={financeOpen}
           roomId={room.room_id} userId={userId} onClose={() => setFinanceOpen(false)}
+          partnerId={partner?.user_id ?? ''} allowCredit creditStore={credit.store}
+          onCreditSaved={result => { setFinanceOpen(false); navigate('/app/finance', { state: { financeCreditCreated: result } }); }}
+          onIntegratedCreditSaved={saved => { setFinanceOpen(false); navigate('/app/finance', { state: 'occurrence' in saved ? { financeFixedCreated: saved.occurrence } : { financeCreditCreated: saved.result, financeCreated: saved.transaction ?? undefined } }); }}
           onSaved={row => { setFinanceOpen(false); navigate('/app/finance', { state: { financeCreated: row } }); }}
           onFixedSaved={row => { setFinanceOpen(false); navigate('/app/finance', { state: { financeFixedCreated: row } }); }} /> : null}
 

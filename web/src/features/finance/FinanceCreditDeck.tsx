@@ -11,7 +11,7 @@ export function FinanceCreditDeck({ cards, selectedId, onSelect, onOpen, onChoos
   return <div className="finance-credit-wallet__cards">
     <FinanceCreditCardStack cards={cards} selectedId={front.id} onSelect={onSelect} onOpen={onOpen} />
     <div className="finance-credit-deck__caption"><span>{cards.length === 1 ? 'Seu cartão' : `${cards.length} cartões na carteira`}</span>
-      {cards.length > 1 ? <button type="button" onClick={onChoose} aria-label="Escolher cartão">Ver todos <ChevronDown size={16} aria-hidden="true" /></button> : null}</div>
+      {cards.length > 1 ? <button type="button" onClick={onChoose} aria-label="Escolher cartão">Escolher cartão <ChevronDown size={16} aria-hidden="true" /></button> : null}</div>
     <p className="finance-credit-wallet__hint">{cards.length > 1 ? 'Arraste para trocar. ' : ''}Toque no cartão à frente para ver os detalhes.</p>
   </div>;
 }

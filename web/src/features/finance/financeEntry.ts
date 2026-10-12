@@ -1,13 +1,22 @@
-import type { CreateFinanceTransactionInput, FinanceCategory, FinanceTransactionScope, FinanceTransactionType } from '../../types/domain';
+import type { CreateFinanceTransactionInput, FinanceCategory, FinanceTransactionScope, FinanceTransactionType, FinancePaymentMethod } from '../../types/domain';
 import { localDateInputValue } from '../../utils/date';
 
 // Matches the Stage 1 API/database limit, counted as Unicode characters.
 export const FINANCE_TITLE_MAX_LENGTH = 160;
 
 export class FinanceEntryError extends Error {
-  constructor(readonly field: 'amount' | 'title' | 'category' | 'room' | 'due_day' | 'card' | 'date', message: string) {
+  constructor(readonly field: 'amount' | 'title' | 'category' | 'room' | 'due_day' | 'card' | 'date' | 'payer', message: string) {
     super(message);
   }
+}
+
+export function withFinancePayer(input: CreateFinanceTransactionInput, payerId: string, method: FinancePaymentMethod,
+  userId: string, partnerId: string, legacy = false): CreateFinanceTransactionInput {
+  if (input.type !== 'expense' || input.scope !== 'couple') return { ...input, payer_user_id: null, payment_method: null };
+  if (!payerId && legacy && method === 'cash') return { ...input, payer_user_id: null, payment_method: null };
+  if (!payerId || (payerId !== userId && payerId !== partnerId)) throw new FinanceEntryError('payer', 'Selecione quem pagou este gasto.');
+  if (method !== 'cash' && method !== 'credit_card') throw new FinanceEntryError('payer', 'Selecione a forma de pagamento.');
+  return { ...input, payer_user_id: payerId, payment_method: method };
 }
 
 /** Parse decimal text directly into integer cents. Never parse a floating amount. */

@@ -34,8 +34,9 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
   const make=()=>`key-${++keys}`;
   assert.equal(attempt.input(fields,make).idempotency_key,attempt.input(fields,make).idempotency_key);
   const changed={...fields,title:'Outra'};assert.notEqual(attempt.input(changed,make).idempotency_key,attempt.input(fields,make).idempotency_key);
-  const analytic=month.financeCategoryTotals([{id:'cash',type:'expense',currency:'BRL',amount_cents:10000,category_id:category}],
-    [{installment_id:'purchase',amount_cents:20000,category_id:category},{installment_id:'purchase',amount_cents:20000,category_id:category}]);
+  const analytic=month.financeCategoryTotals([{id:'cash',type:'expense',currency:'BRL',amount_cents:10000,category_id:category,occurred_at:'2026-10-04'}],
+    [{installment_id:'purchase',amount_cents:20000,category_id:category,competence_date:'2026-10-01'},
+      {installment_id:'purchase',amount_cents:20000,category_id:category,competence_date:'2026-10-01'}]);
   assert.equal(analytic[0].amount,30000n,'Purchase IDs are deduplicated');
   assert.equal(month.financeTotals([{type:'expense',currency:'BRL',amount_cents:10000,owner_user_id:self}]).balance,-10000n);
 
@@ -68,11 +69,11 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
     await page.getByRole('dialog',{name:'Selecionar categoria'}).getByRole('radio',{name:categoryName,exact:true}).click();};
   const fillPurchase=async(title,amount,date)=>{
     await form().getByLabel('Valor em reais').fill(amount);await form().getByLabel('O que foi?').fill(title);
-    await chooseCategory();await form().getByLabel('Data da compra').fill(date);
+    await chooseCategory();await require('./finance-credit-ui-navigation.cjs').chooseDate(page,date);
   };
   await open();assert.equal(await page.getByRole('radio',{name:'Cartão de crédito',exact:true}).count(),0);
   await page.getByRole('button',{name:'Fechar nova movimentação'}).click();
-  assert.equal(requests.filter(r=>r.path.startsWith('/finance/card')).length,0,'No personal credit requests in Nós');
+  assert.equal(requests.filter(r=>r.path.startsWith('/finance/card')&&r.path!=='/finance/card-shared-installments').length,0,'Nós reads only the sanitized shared projection');
   await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
   await page.getByText('Nenhum cartão cadastrado.',{exact:true}).waitFor();
   assert.equal(requests.filter(r=>r.path==='/finance/cards').length,1,'Home preview loads metadata without card details/history');
@@ -82,7 +83,7 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
   await form().getByLabel('Valor em reais').fill('100,00');await form().getByLabel('O que foi?').fill('Compra em dinheiro');await chooseCategory();
   await save().click();await page.getByText('Movimentação adicionada',{exact:true}).waitFor();
   assert.equal(Number(await scalar('select count(*) as value from public.finance_transactions')),1);
-  const cashSummary=await page.locator('.finance-summary').innerText();
+  await page.locator('#finance-month-summary').getByText('R$ 100,00',{exact:true}).waitFor();
   const savingsBefore=await scalar('select count(*) as value from public.finance_savings_movements');
   await open();await page.getByRole('radio',{name:'Cartão de crédito',exact:true}).click();
   await form().getByText('Nenhum cartão cadastrado.',{exact:true}).waitFor();
@@ -97,21 +98,21 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
   const firstId=await scalar('select id as value from public.finance_credit_cards');
   assert.equal(await form().getByLabel('Cartão',{exact:true}).textContent(),'Nubank compras','New card is selected without losing the draft');
   await save().click();await page.getByText('Selecione a categoria da compra.',{exact:true}).waitFor();
-  await chooseCategory();await form().getByLabel('Data da compra').fill('2026-10-08');
+  await chooseCategory();await require('./finance-credit-ui-navigation.cjs').chooseDate(page,'2026-10-08');
   const postsBefore=requests.filter(r=>r.method==='POST'&&r.path==='/finance/card-purchases').length;
   await form().locator('form').evaluate(form=>{form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
   await page.getByText('Compra adicionada ao cartão.',{exact:true}).waitFor();
   assert.equal(requests.filter(r=>r.method==='POST'&&r.path==='/finance/card-purchases').length,postsBefore+1);
-  await page.locator('.finance-credit-summary').getByText('R$ 200,00 em faturas',{exact:true}).waitFor();
+  await page.locator('.finance-credit-summary').getByText('R$ 200,00',{exact:true}).waitFor();
   await page.locator('.finance-category-totals').getByText('R$ 300,00',{exact:true}).waitFor();
-  assert.equal(await page.locator('.finance-summary').innerText(),cashSummary);
+  await page.locator('#finance-month-summary').getByText('R$ 300,00',{exact:true}).waitFor();
   assert.equal(Number(await scalar('select count(*) as value from public.finance_transactions')),1);
   assert.equal(await scalar('select count(*) as value from public.finance_savings_movements'),savingsBefore);
-  assert.equal(await page.locator('.finance-sections > .home-section').last().getByText('Mercado no cartão',{exact:true}).count(),0);
+  assert.equal(await page.locator('.finance-movement-list').getByText('Mercado no cartão',{exact:true}).count(),1,'Card purchase has one entry in the unified monthly ledger');
   assert.equal(await scalar('select installment_count as value from public.finance_credit_purchases'),1);
   assert.equal(await scalar('select closes_on::text as value from public.finance_credit_invoices'),'2026-10-08');
 
-  await page.getByRole('button',{name:'Abrir meus cartões'}).click();await openCard(page,firstId);await expandPurchases(page);
+  await openCard(page,firstId);await expandPurchases(page);
   await page.locator('.finance-credit-details__amount').filter({hasText:'R$ 200,00'}).waitFor();
   await page.locator('.finance-credit-purchases').getByText('Mercado no cartão',{exact:true}).waitFor();
   assert.ok((await page.locator('.finance-credit-limits').innerText()).includes('R$ 1.800,00'));
@@ -134,18 +135,18 @@ async function run({page,fixture,requests,browserErrors,purchaseFault,cache,load
   await page.locator('.finance-credit-details__amount').filter({hasText:'R$ 210,00'}).waitFor();
   await page.locator('.finance-credit-purchases').getByText('Retry seguro',{exact:true}).waitFor();
   await page.locator('.finance-category-totals').getByText('R$ 310,00',{exact:true}).waitFor();
-  assert.equal(await page.locator('.finance-summary').innerText(),cashSummary);
+  await page.locator('#finance-month-summary').getByText('R$ 310,00',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Adicionar compra',exact:true}).click();
   await fillPurchase('Após fechamento','5,00','2026-10-09');await save().click();await page.getByText('Compra adicionada ao cartão.',{exact:true}).waitFor();
-  await page.locator('.finance-credit-summary').getByText('R$ 210,00 em faturas',{exact:true}).waitFor();
-  await page.locator('.finance-category-totals').getByText('R$ 5,00',{exact:true}).waitFor();
+  await page.locator('.finance-credit-summary').getByText('R$ 210,00',{exact:true}).waitFor();
+  await page.locator('.finance-category-totals').getByText('R$ 315,00',{exact:true}).waitFor();
+  await page.locator('#finance-month-summary').getByText('R$ 315,00',{exact:true}).waitFor();
   assert.equal(await page.locator('.finance-credit-details__amount').textContent(),'R$ 210,00');
   assert.equal(await page.locator('.finance-credit-purchases').getByText('Após fechamento',{exact:true}).count(),0,'Future invoice is not the current one');
   await closeWallet(page);
-  await page.getByRole('button',{name:'Mês anterior',exact:true}).click();
-  await page.locator('.finance-category-totals').getByText('R$ 310,00',{exact:true}).waitFor();
+  assert.equal(await page.locator('.finance-movement-list').getByText('Após fechamento',{exact:true}).count(),1,'Nubank expense follows purchase month even though the invoice closes next month');
   assert.equal(await scalar("select closes_on::text as value from public.finance_credit_invoices where id=(select invoice_id from public.finance_credit_installments where purchase_id=(select id from public.finance_credit_purchases where title='Após fechamento'))"),'2026-11-08');
-  await page.getByRole('button',{name:'Abrir meus cartões'}).click();await openCard(page,firstId);await expandPurchases(page);
+  await openCard(page,firstId);await expandPurchases(page);
 
   fs.mkdirSync(path.join(cache,'artifacts'),{recursive:true});
   await page.getByRole('button',{name:'Adicionar compra',exact:true}).click();

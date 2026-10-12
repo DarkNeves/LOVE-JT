@@ -1,5 +1,5 @@
 import type { FinanceService } from '../../services/finance';
-import type { FinanceTransaction, ListFinanceTransactionsInput, CreditAnalyticInstallment } from '../../types/domain';
+import type { FinanceTransaction, ListFinanceTransactionsInput, CreditAnalyticInstallment, FinancePaymentMethod } from '../../types/domain';
 
 export type FinanceMonthQuery = Pick<ListFinanceTransactionsInput, 'room_id' | 'view' | 'from' | 'to'>;
 
@@ -14,7 +14,16 @@ export function financeMonthRange(month: Date) {
 
 export function matchesFinanceMonth(row: FinanceTransaction, query: FinanceMonthQuery, userId: string) {
   return row.room_id === query.room_id && row.occurred_at >= query.from && row.occurred_at < query.to
-    && (query.view === 'mine' ? row.owner_user_id === userId : row.scope === 'couple');
+    && (query.view === 'mine' ? financeMovementUser(row) === userId : row.scope === 'couple');
+}
+
+/** Explicit payer for expenses; legacy NULL keeps its former attribution without backfill. */
+export function financeMovementUser(row: FinanceTransaction) {
+  return row.type === 'expense' ? row.payer_user_id ?? row.owner_user_id : row.owner_user_id;
+}
+
+export function financeCashTotals(rows: readonly FinanceTransaction[]) {
+  return financeTotals(rows.filter(row => row.payment_method !== 'credit_card'));
 }
 
 function validateAmount(row: FinanceTransaction) {
@@ -30,7 +39,7 @@ export function mergeFinanceTransactions(
 ) {
   const byId = new Map<string, FinanceTransaction>();
   for (const row of [...rows, ...additions]) {
-    if (!matchesFinanceMonth(row, query, userId)) continue;
+    if (!matchesFinanceMonth(row, query, userId)) { byId.delete(row.id); continue; }
     validateAmount(row);
     byId.set(row.id, row);
   }
@@ -58,39 +67,80 @@ export async function loadFinanceMonth(
   return null;
 }
 
-export function financeTotals(rows: readonly FinanceTransaction[]) {
+export function financeTotals(rows: readonly FinanceTransaction[], installments: readonly CreditAnalyticInstallment[] = []) {
   let income = 0n;
   let expense = 0n;
   const byOwner = new Map<string, { income: bigint; expense: bigint; balance: bigint; moved: bigint }>();
   for (const row of rows) {
     validateAmount(row);
+    if (row.credit_purchase_id) continue;
     const cents = BigInt(row.amount_cents);
-    const owner = byOwner.get(row.owner_user_id) ?? { income: 0n, expense: 0n, balance: 0n, moved: 0n };
+    const attributedUser = financeMovementUser(row);
+    const owner = byOwner.get(attributedUser) ?? { income: 0n, expense: 0n, balance: 0n, moved: 0n };
     if (row.type === 'income') { income += cents; owner.income += cents; }
     else { expense += cents; owner.expense += cents; }
     owner.balance = owner.income - owner.expense;
     owner.moved += cents;
+    byOwner.set(attributedUser, owner);
+  }
+  for (const row of new Map(installments.map(item => [item.installment_id, item])).values()) {
+    if (!Number.isSafeInteger(row.amount_cents) || (row.amount_cents <= 0 && !row.adjustment)) throw new Error('Parcela com valor inválido.');
+    const cents = BigInt(row.amount_cents), owner = byOwner.get(row.owner_user_id) ?? { income: 0n, expense: 0n, balance: 0n, moved: 0n };
+    expense += cents; owner.expense += cents; owner.balance = owner.income - owner.expense; owner.moved += cents;
     byOwner.set(row.owner_user_id, owner);
   }
   return { income, expense, balance: income - expense, byOwner };
 }
 
-export function financeCategoryTotals(rows: readonly FinanceTransaction[], installments: readonly CreditAnalyticInstallment[] = []) {
-  const groups = new Map<string | null, bigint>();
-  let total = 0n;
+export interface FinanceAnalyticMovement {
+  paymentMethod?: FinancePaymentMethod | null;
+  id: string; title: string; type: 'income' | 'expense'; amount: bigint;
+  date: string; categoryId: string | null; cardId?: string;
+  installmentNumber?: number; installmentCount?: number; adjustment?: boolean;
+  recurring?: boolean;
+}
+
+/** Monthly analytical ledger; cash settlement of a card is already recognized by its installments. */
+export function financeAnalyticMovements(rows: readonly FinanceTransaction[], installments: readonly CreditAnalyticInstallment[] = []) {
+  const movements: FinanceAnalyticMovement[] = [];
   for (const row of new Map(rows.map(row => [row.id, row])).values()) {
-    if (row.type !== 'expense' || row.source === 'credit_invoice_payment') continue;
+    if (row.source === 'credit_invoice_payment' || row.credit_purchase_id) continue;
     validateAmount(row);
-    const amount = BigInt(row.amount_cents);
-    const category = row.category_id ?? null;
-    groups.set(category, (groups.get(category) ?? 0n) + amount);
-    total += amount;
+    movements.push({ id: `cash:${row.id}`, title: row.title, type: row.type, amount: BigInt(row.amount_cents),
+      date: row.occurred_at, categoryId: row.category_id ?? null, paymentMethod: row.payment_method });
   }
   for (const purchase of new Map(installments.map(row => [row.installment_id, row])).values()) {
     if (!Number.isSafeInteger(purchase.amount_cents) || (purchase.amount_cents <= 0 && !purchase.adjustment)) throw new Error('Parcela com valor inválido.');
-    const amount = BigInt(purchase.amount_cents);
-    groups.set(purchase.category_id, (groups.get(purchase.category_id) ?? 0n) + amount);
-    total += amount;
+    movements.push({ id: `credit:${purchase.installment_id}`, title: purchase.title, type: 'expense',
+      amount: BigInt(purchase.amount_cents), date: purchase.competence_date, categoryId: purchase.category_id ?? null,
+      cardId: purchase.card_id ?? undefined, paymentMethod: 'credit_card', installmentNumber: purchase.installment_number,
+      installmentCount: purchase.installment_count, adjustment: purchase.adjustment, recurring: Boolean(purchase.recurring_rule_id) });
+  }
+  return movements.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+}
+
+export function financeAnalyticTotals(movements: readonly FinanceAnalyticMovement[]) {
+  let income = 0n, expense = 0n;
+  for (const row of movements) {
+    if (row.type === 'income') income += row.amount;
+    else expense += row.amount;
+  }
+  return { income, expense, result: income - expense };
+}
+
+export function filterFinanceAnalyticMovements(movements: readonly FinanceAnalyticMovement[], filter: 'all' | 'income' | 'expense') {
+  return filter === 'all' ? movements : movements.filter(row => row.type === filter);
+}
+
+export function formatFinanceResult(cents: bigint) {
+  return `${cents > 0n ? '+ ' : cents < 0n ? '- ' : ''}${formatFinanceCents(cents < 0n ? -cents : cents)}`;
+}
+
+export function financeCategoryTotals(rows: readonly FinanceTransaction[], installments: readonly CreditAnalyticInstallment[] = []) {
+  const groups = new Map<string | null, bigint>();
+  for (const row of financeAnalyticMovements(rows, installments)) {
+    if (row.type !== 'expense') continue;
+    groups.set(row.categoryId, (groups.get(row.categoryId) ?? 0n) + row.amount);
   }
   // Only the visual percentage is fractional; financial arithmetic stays in integer cents.
   const positiveTotal = [...groups.values()].reduce((sum, amount) => sum + (amount > 0n ? amount : 0n), 0n);

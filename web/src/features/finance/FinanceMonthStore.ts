@@ -75,10 +75,12 @@ export class FinanceMonthStore {
     const from = `${year}-${String(month).padStart(2, '0')}-01`;
     const to = `${month === 12 ? year + 1 : year}-${String(month === 12 ? 1 : month + 1).padStart(2, '0')}-01`;
     const views = row.scope === 'couple' ? ['mine', 'couple'] as const : ['mine'] as const;
-    const queries = views.map((view) => ({ room_id: this.roomId, view, from, to }));
+    const candidates = views.map((view) => ({ room_id: this.roomId, view, from, to }));
+    const affected = [...candidates.map(query => this.entry(query)), ...this.entries.values()]
+      .filter(entry => matchesFinanceMonth(row, entry.query, this.userId) || entry.rows.some(old => old.id === row.id) || entry.confirmed.has(row.id));
+    const queries = [...new Set(affected)].map(entry => entry.query);
     for (const query of queries) {
       const entry = this.entry(query);
-      if (!matchesFinanceMonth(row, query, this.userId)) continue;
       entry.confirmed.set(row.id, row);
       entry.rows = mergeFinanceTransactions(entry.rows, [row], query, this.userId);
       entry.version += 1;
@@ -92,7 +94,7 @@ export class FinanceMonthStore {
     if (!this.active || row.room_id !== this.roomId || row.owner_user_id !== this.userId) return;
     const queries: FinanceMonthQuery[] = [];
     for (const entry of this.entries.values()) {
-      if (!matchesFinanceMonth(row, entry.query, this.userId)) continue;
+      if (!matchesFinanceMonth(row, entry.query, this.userId) && !entry.rows.some(old => old.id === row.id) && !entry.confirmed.has(row.id)) continue;
       entry.deleted.add(row.id);
       entry.confirmed.delete(row.id);
       entry.rows = entry.rows.filter(item => item.id !== row.id);

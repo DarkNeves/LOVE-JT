@@ -1,0 +1,27 @@
+.finance-movement-list { gap: 6px; }
+.finance-movement-list .finance-transaction { width: 100%; grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 6px; padding: 8px; border-radius: 12px; text-align: left; -webkit-tap-highlight-color: transparent; }
+.finance-movement-list button.finance-transaction { cursor: pointer; }
+.finance-movement-list button.finance-transaction:focus-visible { outline: 2px solid var(--control-foreground); outline-offset: 2px; }
+.finance-movement-list .finance-transaction__icon { width: 28px; height: 28px; border-radius: 9px; }
+.finance-movement-list .finance-transaction__details { gap: 2px; }
+.finance-movement-list .finance-transaction__details strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.finance-movement-list .finance-transaction__details small { overflow-wrap: anywhere; }
+.finance-movement-list .finance-transaction__amount { align-self: center; max-width: 145px; line-height: 1.4; }
+.finance-transaction-options__actions { display: grid; gap: 8px; }
+.finance-conditional-fields { min-width: 0; overflow: hidden; overflow-anchor: none; }
+.finance-conditional-content { display: grid; gap: 17px; min-width: 0; }
+.finance-conditional-content .finance-fixed-day { transition: none; transform: none; opacity: 1; }
+.finance-credit-sheet.finance-calendar-sheet { width: min(100%, 420px); }
+.finance-calendar__month { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px; margin-bottom: 10px; }
+.finance-calendar__month strong { text-align: center; text-transform: capitalize; font-size: .9rem; }
+.finance-calendar__weekdays, .finance-calendar__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; margin-inline: calc(4px - var(--finance-sheet-inline)); }
+.finance-calendar__weekdays span { padding: 6px 0; text-align: center; color: var(--text-muted); font-size: .7rem; }
+.finance-calendar__days button { display: grid; place-items: center; justify-self: center; width: min(44px, 100%); height: 44px; min-width: 0; min-height: 44px; padding: 0; border-radius: 12px; color: var(--text-strong); background: transparent; font-size: .8rem; cursor: pointer; }
+.finance-calendar__days button:focus-visible { outline: 2px solid var(--control-foreground); outline-offset: -2px; }
+@media (hover: hover) { .finance-calendar__days button:not([aria-pressed='true']):not(:disabled):hover { background: var(--color-primary-soft); } }
+.finance-calendar__days button.is-adjacent { color: var(--text-muted); opacity: .6; }
+.finance-calendar__days button[aria-current='date'] { box-shadow: inset 0 0 0 1px var(--color-primary); }
+.finance-calendar__days button[aria-pressed='true'] { background: var(--color-primary); color: var(--color-on-primary); opacity: 1; font-weight: 600; }
+.finance-calendar__days button:disabled { opacity: .25; cursor: default; }
+.finance-calendar__today { display: block; min-height: 44px; min-width: 88px; padding: 8px 16px; margin: 12px auto 0; border-radius: 12px; background: var(--color-primary-soft); color: var(--control-foreground); cursor: pointer; font-size: .8rem; }
+@media (max-width: 340px) { .finance-movement-list .finance-transaction__amount { max-width: 126px; font-size: .7rem; } }

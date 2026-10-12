@@ -20,11 +20,15 @@ import { FinanceCreditSkeleton, FinanceCreditStatus } from './FinanceCreditFeedb
 
 const today = () => dateKeyInTimeZone(new Date().toISOString(), 'America/Manaus');
 type Mode = 'overview' | 'create' | 'edit' | 'menu' | 'archive' | 'delete';
-export default function FinanceCreditArea({ isOpen, onClose, selectedId, onSelect: setSelectedId, store, onToast, onAddPurchase, onEditRecurring, onCash }: {
+export default function FinanceCreditArea({ isOpen, onClose, selectedId, onSelect: setSelectedId, store, onToast, onAddPurchase, onEditRecurring, onCash, onFixedScheduled, onShowMonth, initialDetailId = '', initialDate, detailsOnly = false }: {
   isOpen: boolean; onClose: () => void; store: FinanceCreditStore; onToast: (message: string) => void;
   selectedId: string; onSelect: (id: string) => void;
   onAddPurchase: (cardId: string) => void; onEditRecurring: (rule: CreditRecurringRule) => void;
   onCash: (result: import('../../types/domain').CreditSettlementResult) => void;
+  onFixedScheduled?: (saved: import('../../types/domain').CreditFixedResult) => void;
+  onShowMonth?: (month: string) => void;
+  initialDetailId?: string; initialDate?: string;
+  detailsOnly?: boolean;
 }) {
   const { finance } = useAppServices();
   const [mode, setMode] = useState<Mode>('overview');
@@ -39,17 +43,17 @@ export default function FinanceCreditArea({ isOpen, onClose, selectedId, onSelec
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     if (!isOpen) return;
-    setMode('overview'); setError(''); setDetailId(''); setChoosing(false); setDate(today());
+    setMode('overview'); setError(''); setDetailId(initialDetailId); setPurchasesOpen(Boolean(initialDetailId)); setChoosing(false); setDate(initialDate ?? today());
     void store.ensureCards();
-    const refresh = () => { if (document.visibilityState === 'visible') { setDate(today()); void store.ensureCards(); } };
+    const refresh = () => { if (document.visibilityState === 'visible') { setDate(initialDate ?? today()); void store.ensureCards(); } };
     window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
     return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-  }, [isOpen, store]);
+  }, [isOpen, store, initialDetailId, initialDate]);
   useEffect(() => { if (isOpen && selected) void store.ensureDetail(selected.id, date); }, [isOpen, selected?.id, selected?.updated_at, date, store]);
   const setSaving = (value: boolean) => { busyRef.current = value; setBusy(value); };
   const close = () => { if (!busyRef.current) onClose(); };
   const closeLayer = () => { if (!busyRef.current) { setMode('overview'); setError(''); } };
-  const closeDetail = () => { if (!busyRef.current) setDetailId(''); };
+  const closeDetail = () => { if (!busyRef.current) { if (detailsOnly) onClose(); else setDetailId(''); } };
   const openDetail = (id: string) => { setDetailId(id); setPurchasesOpen(false); };
   const finishSave = (card: FinanceCreditCard) => {
     const editing = mode === 'edit';
@@ -74,8 +78,9 @@ export default function FinanceCreditArea({ isOpen, onClose, selectedId, onSelec
   const limit = detail.data?.card.limit ?? selected?.limit;
   const percent = limit ? creditUtilization(limit.used_limit_cents, limit.credit_limit_cents) : 0;
   const formTitle = mode === 'edit' ? 'Editar cartão' : 'Adicionar cartão';
+  const analyticMonths = detail.data?.analytic_months ?? (detail.data && selected?.issuer_code !== 'nubank' ? [`${detail.data.cycle.closes_on.slice(0, 7)}-01`] : []);
   return <>
-    <FinanceCreditSheet isOpen={isOpen} title="Cartões" onClose={close} closeLabel="Fechar cartões" busy={busy} className="finance-credit-wallet"
+    <FinanceCreditSheet isOpen={isOpen && !detailsOnly} title="Cartões" onClose={close} closeLabel="Fechar cartões" busy={busy} className="finance-credit-wallet"
       action={<button type="button" className="icon-button finance-credit-add" aria-label="Adicionar novo cartão" disabled={busy} onClick={() => setMode('create')}><Plus size={21} /></button>}>
       {cardsError ? <ErrorState compact title="Cartões indisponíveis" message={cardsError} onRetry={() => void store.ensureCards(true)} /> : null}
       {!ready && !cardsError ? <FinanceCreditSkeleton kind="card" label="Carregando seus cartões" /> : null}
@@ -91,7 +96,7 @@ export default function FinanceCreditArea({ isOpen, onClose, selectedId, onSelec
     </FinanceCreditSheet>
 
     <FinanceCreditSheet isOpen={isOpen && Boolean(selected)} title={selected?.name ?? 'Cartão'} ariaLabel="Detalhes do cartão" onClose={closeDetail}
-      onBack={closeDetail} backLabel="Voltar à carteira" closeLabel="Fechar detalhes do cartão" busy={busy} roomy
+      onBack={detailsOnly ? undefined : closeDetail} backLabel="Voltar à carteira" closeLabel="Fechar detalhes do cartão" busy={busy} roomy
       action={<button type="button" className="icon-button" aria-label={`Opções do cartão: ${selected?.name ?? ''}`} disabled={busy} onClick={() => setMode('menu')}><MoreHorizontal size={20} /></button>}>
       {selected ? <section className="finance-credit-details" aria-label={`Detalhes de ${selected.name}`}>
         <p className="finance-credit-details__identity">{creditIssuer(selected.issuer_code).name} · {maskedCreditNumber(selected.last4)}{!selected.is_active ? ' · Arquivado' : ''}</p>
@@ -104,12 +109,20 @@ export default function FinanceCreditArea({ isOpen, onClose, selectedId, onSelec
           onClick={() => onAddPurchase(selected.id)}>Adicionar compra</Button>
           {detail.data ? <FinanceCreditSettlements mode="actions" store={store} cardId={selected.id} invoice={detail.data.invoice} purchases={[]}
             availableCash={detail.data.available_cash_cents} onToast={onToast} onCash={onCash} onBusy={setSaving} /> : null}</div>
-        <dl className="finance-credit-limits"><div><dt>Limite disponível</dt><dd>{limit ? formatFinanceCents(BigInt(limit.available_limit_cents)) : '—'}</dd></div>
-          <div><dt>Limite usado</dt><dd>{limit ? formatFinanceCents(BigInt(limit.used_limit_cents)) : '—'}</dd></div></dl>
+        <dl className="finance-credit-limits"><div><dt>Limite usado</dt><dd>{limit ? formatFinanceCents(BigInt(limit.used_limit_cents)) : '—'}</dd></div>
+          <div><dt>Limite disponível</dt><dd>{limit ? formatFinanceCents(BigInt(limit.available_limit_cents)) : '—'}</dd></div></dl>
         <div className="finance-credit-utilization" role="progressbar" aria-label="Limite utilizado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div>
         <p className="finance-credit-hint">Limite total {limit ? formatFinanceCents(BigInt(limit.credit_limit_cents)) : '—'}</p>
         {detail.data ? <dl className="finance-credit-dates"><div><dt>Fechamento</dt><dd>{formatDateOnly(detail.data.cycle.closes_on, { day: '2-digit', month: 'short', year: undefined })}</dd></div>
           <div><dt>Vencimento</dt><dd>{formatDateOnly(detail.data.cycle.due_on, { day: '2-digit', month: 'short', year: undefined })}</dd></div></dl> : null}
+        {detail.data ? <div className="finance-credit-month-context">
+          <p className="finance-credit-hint">{selected.issuer_code === 'nubank'
+            ? 'No Nubank, a despesa entra no mês da compra. As parcelas seguintes entram nos meses seguintes.'
+            : `As despesas desta fatura entram no resumo de ${formatDateOnly(`${detail.data.cycle.closes_on.slice(0, 7)}-01`, { day: undefined, month: 'long', year: 'numeric' })}.`} Limite usado considera todas as faturas em aberto.</p>
+          {selected.issuer_code === 'nubank' && analyticMonths.length ? <p className="finance-credit-hint">Nesta fatura: {analyticMonths.map(month => formatDateOnly(month, { day: undefined, month: 'long', year: 'numeric' })).join(', ')}.</p> : null}
+          {onShowMonth ? analyticMonths.map(month => <Button key={month} variant="ghost" className="button--compact" disabled={busy}
+            onClick={() => onShowMonth(month)}>{analyticMonths.length === 1 ? 'Ver este mês em Finanças' : `Ver ${formatDateOnly(month, { day: undefined, month: 'long', year: 'numeric' })}`}</Button>) : null}
+        </div> : null}
         <details className="finance-credit-commitments" open={purchasesOpen} onToggle={event => setPurchasesOpen(event.currentTarget.open)}><summary>Compras</summary>
           <div className="finance-credit-section-content">{detail.data ? <>
             {!detail.data.purchases.length ? <p className="finance-credit-hint">Nenhuma compra nesta fatura.</p> : <FinanceCreditSettlements mode="purchases" store={store} cardId={selected.id} invoice={detail.data.invoice} purchases={detail.data.purchases}
@@ -117,7 +130,7 @@ export default function FinanceCreditArea({ isOpen, onClose, selectedId, onSelec
             {detail.data.next_offset != null ? <Button variant="ghost" onClick={() => void store.loadMoreDetail(selected.id,date)}>Ver mais compras</Button> : null}
           </> : !detail.error ? <FinanceCreditSkeleton label="Carregando compras" /> : null}</div>
         </details>
-        {isOpen && detailId ? <><FinanceCreditCommitments key={`commitments:${selected.id}`} store={store} cardId={selected.id} date={date} onToast={onToast} onEditRecurring={onEditRecurring} />
+        {isOpen && detailId ? <><FinanceCreditCommitments key={`commitments:${selected.id}`} store={store} cardId={selected.id} date={date} onToast={onToast} onEditRecurring={onEditRecurring} onFixedScheduled={onFixedScheduled} />
           <FinanceCreditInvoiceHistory key={`history:${selected.id}`} store={store} cardId={selected.id} categories={categoryData.categories} onToast={onToast} onCash={onCash} onBusy={setSaving} /></> : null}
       </section> : null}
     </FinanceCreditSheet>

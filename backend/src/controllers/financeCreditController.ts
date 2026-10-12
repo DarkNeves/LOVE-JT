@@ -27,6 +27,26 @@ export async function listCards(req: AuthenticatedRequest, res: Response, next: 
   try { res.json({ data: await service.listCards(req.query, req.user?.id ?? '') }); }
   catch (error) { handleError(error, res, next); }
 }
+export async function createSharedPurchase(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try { res.status(201).json({ data: await service.createSharedPurchase(req.body, req.user?.id ?? '') }); }
+  catch (error) { handleError(error, res, next); }
+}
+export async function createFixed(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try { res.status(201).json({ data: await service.createFixed(req.body, req.user?.id ?? '') }); }
+  catch (error) { handleError(error, res, next); }
+}
+export async function listSharedInstallments(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try { res.json({ data: await service.listSharedInstallments(req.query, req.user?.id ?? '') }); }
+  catch (error) { handleError(error, res, next); }
+}
+export async function confirmTracking(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try { res.json({ data: await service.confirmTracking(req.params.trackingId, req.user?.id ?? '') }); }
+  catch (error) { handleError(error, res, next); }
+}
+export async function scheduleRecurring(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try { res.json({ data: await service.scheduleRecurring(req.params.ruleId, req.user?.id ?? '') }); }
+  catch (error) { handleError(error, res, next); }
+}
 export async function payInvoice(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try { res.json({ data: await service.payInvoice(req.params.invoiceId, req.body, req.user?.id ?? '') }); }
   catch (error) { handleError(error, res, next); }
@@ -53,6 +73,10 @@ export async function createPurchase(req: AuthenticatedRequest, res: Response, n
 }
 export async function listPurchases(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try { res.json({ data: await service.listPurchases(req.query, req.user?.id ?? '') }); }
+  catch (error) { handleError(error, res, next); }
+}
+export async function diagnosePurchase(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try { res.json({ data: await service.diagnosePurchase(req.params.purchaseId, req.query, req.user?.id ?? '') }); }
   catch (error) { handleError(error, res, next); }
 }
 export async function getSummary(req: AuthenticatedRequest, res: Response, next: NextFunction) {

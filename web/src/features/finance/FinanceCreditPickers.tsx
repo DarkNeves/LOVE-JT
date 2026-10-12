@@ -1,9 +1,9 @@
-import { Check } from 'lucide-react';
+import { Check, CreditCard } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FinanceCreditCard } from '../../types/domain';
 import { Button } from '../../components/common/Button';
 import { handleRadioGroupKeyDown } from '../../utils/radioKeyboard';
-import { creditIssuer, maskedCreditNumber } from './financeCredit';
+import { creditIssuer, creditTextColor } from './financeCredit';
 import { formatFinanceCents } from './financeMonth';
 import { FinanceCreditSheet } from './FinanceCreditSheet';
 
@@ -13,10 +13,10 @@ export function FinanceCreditCardPicker({ isOpen, cards, selectedId, onSelect, o
   return <FinanceCreditSheet isOpen={isOpen} title="Selecionar cartão" onClose={onClose} closeLabel="Fechar seleção de cartão">
     <div className="finance-credit-picker" role="radiogroup" aria-label="Cartões disponíveis" onKeyDown={handleRadioGroupKeyDown}>
       {cards.map(card => <button key={card.id} type="button" className="finance-credit-picker__card" role="radio" aria-checked={card.id === selectedId} data-card-id={card.id}
-        tabIndex={selectedId ? card.id === selectedId ? 0 : -1 : 0} aria-label={`${card.name}, ${creditIssuer(card.issuer_code).name}, ${maskedCreditNumber(card.last4)}`}
+        tabIndex={selectedId ? card.id === selectedId ? 0 : -1 : 0} aria-label={`${card.name}, ${creditIssuer(card.issuer_code).name}`}
         onClick={() => onSelect(card.id)}>
-        <span className="finance-credit-picker__swatch" style={{ backgroundColor: card.color_hex ?? creditIssuer(card.issuer_code).color }} aria-hidden="true" />
-        <span className="finance-credit-picker__label"><strong>{card.name}</strong><small>{creditIssuer(card.issuer_code).name} · {maskedCreditNumber(card.last4)}</small><small>Disponível {formatFinanceCents(BigInt(card.limit.available_limit_cents))}</small></span>
+        <span className="finance-credit-picker__swatch" style={{ backgroundColor: card.color_hex ?? creditIssuer(card.issuer_code).color, color: creditTextColor(card.color_hex ?? creditIssuer(card.issuer_code).color) }} aria-hidden="true"><CreditCard size={23} /></span>
+        <span className="finance-credit-picker__label"><strong>{card.name}</strong><small>{creditIssuer(card.issuer_code).name}</small><small>Disponível {formatFinanceCents(BigInt(card.limit.available_limit_cents))}</small></span>
         {card.id === selectedId ? <Check size={18} aria-hidden="true" /> : null}
       </button>)}
     </div>

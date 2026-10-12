@@ -3,6 +3,7 @@ import {
   type CSSProperties,
   type MouseEvent,
   type PropsWithChildren,
+  type ReactNode,
   useRef
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,6 +19,7 @@ interface BottomSheetProps extends PropsWithChildren {
   motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit';
   onExitComplete?: () => void;
   style?: CSSProperties;
+  header?: ReactNode;
 }
 
 export function BottomSheet({
@@ -29,6 +31,7 @@ export function BottomSheet({
   motionPreset = 'default',
   onExitComplete,
   style,
+  header,
   children
 }: BottomSheetProps) {
   const sheetRef = useRef<HTMLElement>(null);
@@ -53,11 +56,11 @@ export function BottomSheet({
           variants={{
             open: (reduced: boolean) => ({
               opacity: 1,
-              transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.18 : isProfileMotion ? 0.28 : 0.2, ease: 'easeOut' }
+              transition: { duration: reduced ? 0 : isCreditMotion ? 0.26 : isQuickCreateMotion ? 0.18 : isProfileMotion ? 0.28 : 0.2, ease: 'easeOut' }
             }),
             closed: (reduced: boolean) => ({
               opacity: isCreditMotion ? 0.96 : 0,
-              transition: { duration: reduced ? 0 : isQuickCreateMotion ? 0.26 : isProfileMotion ? 0.38 : 0.2, ease: 'easeOut' }
+              transition: { duration: reduced ? 0 : isCreditMotion ? 0.24 : isQuickCreateMotion ? 0.26 : isProfileMotion ? 0.38 : 0.2, ease: 'easeOut' }
             })
           }}
           initial={reduceMotion ? false : { opacity: isCreditMotion ? 0.96 : 0 }}
@@ -66,7 +69,7 @@ export function BottomSheet({
         >
           <motion.section
             ref={sheetRef}
-            className={`bottom-sheet ${className}`.trim()}
+            className={`bottom-sheet${header ? ' bottom-sheet--fixed-header' : ''} ${className}`.trim()}
             style={style}
             role="dialog"
             aria-modal="true"
@@ -77,22 +80,22 @@ export function BottomSheet({
               open: (reduced: boolean) => ({
                 y: 0,
                 opacity: 1,
-                transition: { duration: reduced ? 0 : isProfileMotion ? 0.36 : isFinanceMotion ? 0.26 : 0.24, ease: isProfileMotion ? [0.16, 1, 0.3, 1] : isFinanceMotion ? [0.22, 0.65, 0.3, 1] : [0.22, 1, 0.36, 1] }
+                transition: { duration: reduced ? 0 : isCreditMotion ? 0.26 : isProfileMotion ? 0.36 : isFinanceMotion ? 0.26 : 0.24, ease: isCreditMotion ? [0.22, 1, 0.36, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : isFinanceMotion ? [0.22, 0.65, 0.3, 1] : [0.22, 1, 0.36, 1] }
               }),
               closed: (reduced: boolean) => ({
                 y: reduced ? 0 : isQuickCreateMotion ? 52 : '100%',
                 opacity: isCreditMotion ? 0.96 : isQuickCreateMotion ? 0 : isProfileMotion ? 0.86 : 0.72,
                 transition: {
-                  duration: reduced ? 0 : isQuickCreateMotion ? 0.21 : isProfileMotion ? 0.4 : 0.24,
+                  duration: reduced ? 0 : isCreditMotion ? 0.24 : isQuickCreateMotion ? 0.21 : isProfileMotion ? 0.4 : 0.24,
                   ease: isQuickCreateMotion ? [0.4, 0, 1, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : [0.22, 1, 0.36, 1]
                 }
               })
             }}
-            initial={reduceMotion ? false : { y: isCreditMotion ? 8 : isQuickCreateMotion ? 68 : '100%', opacity: isCreditMotion ? 0.96 : 0.72 }}
+            initial={reduceMotion ? false : { y: isQuickCreateMotion ? 68 : '100%', opacity: isCreditMotion ? 0.96 : 0.72 }}
             animate="open"
             exit="closed"
           >
-            {children}
+            {header ? <><div className="bottom-sheet__header">{header}</div><div className="bottom-sheet__body">{children}</div></> : children}
           </motion.section>
         </motion.div>
       ) : null}

@@ -1,0 +1,86 @@
+// Real UI/API/DB; visual corrections only. Does not use personal accounts.
+const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
+const {openCard,closeWallet,expandPurchases,detail}=require('./finance-credit-ui-navigation.cjs');
+const {deckGestures}=require('./finance-credit-deck-ui-gestures.cjs');
+module.exports.run=async({page,fixture,browserErrors,requests,cache,url})=>{
+ const {card,purchase,scalar,db}=fixture;
+ const a=await card(2000000,31,5), b=await card(2000000,31,5), large=await card(2000000000000000,31,5);
+ await scalar('select public.edit_finance_credit_card($1,$2,$3,$4,$5,$6,$7,$8,$9) value',[a.id,'Nubank pessoal','nubank','#820AD1','1234','Visa',2000000,31,5]);
+ await scalar('select public.edit_finance_credit_card($1,$2,$3,$4,$5,$6,$7,$8,$9) value',[b.id,'PicPay pessoal','picpay','#21C25E','5678',null,2000000,31,5]);
+ await scalar('select public.edit_finance_credit_card($1,$2,$3,$4,$5,$6,$7,$8,$9) value',[large.id,'Cartão com nome longo para verificar faturas e contraste','other','#FFFFFF','9999','Mastercard',2000000000000000,31,5]);
+ await purchase(a.id,14145,1,'visual-a','2026-10-04',undefined,'Mercado');
+ for(let i=0;i<12;i++)await purchase(a.id,100,1,`visual-scroll-${i}`,'2026-10-04',undefined,`Compra para verificar scroll ${i+1}`);
+ await purchase(b.id,4208,1,'visual-b','2026-10-04',undefined,'Transporte');
+ await purchase(large.id,1234567890123456,1,'visual-large','2026-10-04',undefined,'Compra grande');
+ await db.query("insert into public.finance_transactions(room_id,type,title,amount_cents,occurred_at) values ('ROOM','income','Entrada com título muito longo para reservar espaço ao valor 1',999999,'2026-10-04'),('ROOM','income','Entrada com título muito longo para reservar espaço ao valor 2',9999999,'2026-10-04'),('ROOM','income','Entrada com título muito longo para reservar espaço ao valor 3',99999999,'2026-10-04')");
+ await page.goto(url); await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
+ const home=page.locator('.finance-credit-summary'), summary=page.locator('#finance-month-summary');
+ await home.locator(`[data-card-id="${a.id}"] .finance-physical-card__invoice`).getByText('R$ 153,45',{exact:true}).waitFor();
+ await home.locator(`[data-card-id="${b.id}"] .finance-physical-card__invoice`).getByText('R$ 42,08',{exact:true}).waitFor();
+ await home.locator(`[data-card-id="${large.id}"] .finance-physical-card__invoice`).getByText('R$ 12.345.678.901.234,56',{exact:true}).waitFor();
+ assert.equal(await home.getByText(/em faturas|Após compromissos/).count(),0);
+ assert.equal(await summary.getByText('Ver resumo',{exact:true}).count(),0);
+ assert.equal(await summary.locator('header .finance-month-summary__open').count(),1);
+ const action=await summary.getByRole('button',{name:'Abrir resumo do mês'}).boundingBox(); assert.ok(action.width>=44&&action.height>=44);
+ assert.equal(requests.filter(r=>/^\/finance\/cards\/[^/]+$/.test(r.path)&&r.path!='/finance/cards/summary').length,0,'No individual detail requests on Home');
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ const out=path.join(cache,'artifacts');fs.mkdirSync(out,{recursive:true});
+ const instant=async(button,label)=>{
+  const response=await button.evaluate(async(el,label)=>{const t=performance.now();el.click();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const panel=[...document.querySelectorAll('[role="dialog"]')].find(e=>e.getAttribute('aria-label')===label);return{elapsed:performance.now()-t,exists:Boolean(panel),durations:panel?.getAnimations().map(a=>a.effect.getTiming().duration)||[]};},label);
+  assert.equal(response.exists,true,'Dialog is mounted within the first two frames');
+  assert.ok(response.elapsed<200,JSON.stringify(response));
+  assert.ok(response.durations.every(d=>d<=280),JSON.stringify(response));
+ };
+ for(const theme of ['light','dark'])for(const width of [320,375,393,768]){
+  await page.setViewportSize({width,height:851});await page.evaluate(t=>document.documentElement.dataset.appearance=t,theme);
+  await home.locator(`[data-card-id="${large.id}"]`).click({position:{x:35,y:20}});
+  await page.waitForFunction(id=>document.querySelector(`.finance-credit-mini-deck__card[data-card-id="${id}"]`)?.dataset.depth==='0',large.id);
+  await home.scrollIntoViewIfNeeded();
+  await home.locator('.finance-credit-mini-deck').evaluate(async el=>{await Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{})));});
+  const invoiceVisibility=await home.locator('.finance-credit-mini-deck [data-depth="0"]').evaluate(card=>{const r=card.querySelector('.finance-physical-card__invoice strong').getBoundingClientRect();return card.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
+  assert.ok(invoiceVisibility,'The front invoice stays visible; rear layers expose only their natural top');
+  const physical=home.locator(`[data-card-id="${large.id}"] .finance-physical-card`);
+  const geometry=await physical.evaluate(el=>{const r=el.getBoundingClientRect();return{h:r.height,scroll:el.scrollHeight,client:el.clientHeight,boxes:[...el.children].map(c=>{const b=c.getBoundingClientRect();return{top:b.top-r.top,bottom:b.bottom-r.top,left:b.left-r.left,right:b.right-r.left};}),w:r.width};});
+  assert.ok(geometry.scroll<=geometry.client+1,JSON.stringify(geometry));
+  for(let i=0;i<geometry.boxes.length;i++){const box=geometry.boxes[i];assert.ok(box.left>=0&&box.right<=geometry.w+1&&box.bottom<=geometry.h+1,JSON.stringify(geometry));if(i)assert.ok(box.top>=geometry.boxes[i-1].bottom-1,'No overlapping invoice/card fields');}
+  await home.scrollIntoViewIfNeeded();await home.screenshot({path:path.join(out,`general-cards-${theme}-${width}.png`)});
+  await instant(home.getByRole('button',{name:'Adicionar cartão pela tela principal'}),'Adicionar cartão');
+  const form=page.getByRole('dialog',{name:'Adicionar cartão',exact:true});await form.getByLabel('Nome do cartão',{exact:true}).waitFor();
+  assert.equal(await form.locator('.finance-credit-form').evaluate(e=>getComputedStyle(e).animationName),'none');
+  await form.getByRole('button',{name:'Fechar cadastro de cartão',exact:true}).click();await form.waitFor({state:'hidden'});
+  await instant(home.getByRole('button',{name:'Abrir meus cartões'}),'Cartões');
+  const wallet=page.getByRole('dialog',{name:'Cartões',exact:true});await wallet.waitFor();
+  assert.equal(await wallet.locator('.finance-physical-card__top .finance-physical-card__invoice').count(),0);
+  assert.equal(await wallet.locator('.finance-physical-card__bottom .finance-physical-card__invoice').count(),3);
+  assert.equal(await wallet.locator('.finance-physical-card').getByText(/••••/).count(),0);
+  await openCard(page,a.id);await expandPurchases(page);await detail(page).getByText('Mercado',{exact:true}).waitFor();
+  assert.equal(await detail(page).getByRole('button',{name:/Opções da compra:/}).count(),0);
+  const row=detail(page).getByRole('button',{name:'Ver compra: Mercado',exact:true});
+  assert.equal(await row.locator('svg').count(),1,'Only the category icon remains; no ellipsis');
+  const styles=await detail(page).evaluate(el=>{const d=el.querySelector('.finance-credit-dates'),h=el.querySelector('header'),r=el.querySelector('.finance-credit-purchase-row');return{align:getComputedStyle(d).textAlign,columns:getComputedStyle(d).gridTemplateColumns.split(' '),tap:getComputedStyle(r).webkitTapHighlightColor,position:getComputedStyle(h).position,rowHeight:r.getBoundingClientRect().height};});
+  assert.equal(styles.align,'center');assert.equal(styles.columns[0],styles.columns[1]);assert.equal(styles.tap,'rgba(0, 0, 0, 0)');assert.equal(styles.position,'sticky');assert.ok(styles.rowHeight<90,JSON.stringify(styles));
+  await page.keyboard.press('Tab');await row.focus();assert.ok(await row.evaluate(el=>getComputedStyle(el).outlineStyle!=='none'),'Keyboard focus remains visible');
+  await detail(page).evaluate(el=>{el.scrollTop=260;});
+  await page.waitForFunction(()=>{const el=document.querySelector('[aria-label="Detalhes do cartão"]');return el?.scrollTop>0;});
+  const coverage=await detail(page).evaluate(el=>{const r=el.getBoundingClientRect(),h=el.querySelector('header'),b=h.getBoundingClientRect();return{top:b.top-r.top,left:b.left-r.left,right:r.right-b.right,covered:[25,r.width/2,r.width-25].every(x=>h.contains(document.elementFromPoint(r.x+x,b.top+8))),background:getComputedStyle(h).backgroundColor};});
+  assert.ok(Math.abs(coverage.top-1)<=1&&Math.abs(coverage.left-1)<=1&&Math.abs(coverage.right-1)<=1&&coverage.covered,JSON.stringify(coverage));
+  assert.ok(!coverage.background.includes('rgba('),JSON.stringify(coverage));
+  await detail(page).screenshot({path:path.join(out,`general-detail-sticky-${theme}-${width}.png`)});
+  assert.equal(await detail(page).evaluate(el=>el.scrollWidth>el.clientWidth),false);
+  await closeWallet(page);
+  await summary.getByRole('button',{name:'Abrir resumo do mês'}).click();const month=page.getByRole('dialog',{name:'Resumo do mês',exact:true});await month.waitFor();await month.screenshot({path:path.join(out,`general-summary-${theme}-${width}.png`)});await page.keyboard.press('Escape');await month.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ }
+ await require('./finance-presentation-ui-checks.cjs').run({page,home,summary,cache,url});
+ await page.emulateMedia({reducedMotion:'no-preference'});await page.reload();await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();await home.locator('.finance-credit-mini-deck').waitFor();
+ await deckGestures(page,home.locator('.finance-credit-mini-deck'),{preview:true,count:3,requests});
+ await page.emulateMedia({reducedMotion:'reduce'});await page.reload();await page.getByRole('radio',{name:'Meu: ver minhas finanças'}).click();
+ await home.locator('.finance-credit-mini-deck').waitFor();await home.getByRole('button',{name:'Abrir meus cartões'}).click();
+ assert.equal(await page.getByRole('dialog',{name:'Cartões',exact:true}).evaluate(el=>el.getAnimations().every(a=>a.effect.getTiming().duration===0)),true);await closeWallet(page);
+ await page.getByRole('radio',{name:'Nós: ver finanças do casal'}).click();assert.equal(await home.count(),0);
+ assert.deepEqual(browserErrors,[]);
+ assert.equal(Number(await scalar('select count(*) value from public.finance_credit_purchases')),15,'Visual flows do not change financial records');
+ assert.equal(await scalar('select last4 value from public.finance_credit_cards where id=$1',[a.id]),'1234','Last four digits remain stored');
+ console.log('PASS: individual 153.45/42.08/large amount at bottom, no consolidated/after, immediate +/wallet <=280ms, no duplicate child animation, compact purchases/no ellipsis, tap highlight/keyboard focus, centered dates, opaque full-width sticky header, summary top action, 320/375/393/768 light/dark, reduced motion and Meu/Nós.');
+};
+if(require.main===module){process.env.FINANCE_GENERAL_UI='1';require('./finance-credit-ui-checks.cjs');}

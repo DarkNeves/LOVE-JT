@@ -9,10 +9,11 @@ import { HomeSection } from '../home/HomeSection';
 import { financeCategoryIcon } from './financeCategoryIcons';
 import { formatFinanceCents } from './financeMonth';
 
-export function FinanceScheduledCard({ rows, ready, error, userId, categories, onRetry, onPaid, onOpenOptions }: {
+export function FinanceScheduledCard({ rows, ready, error, userId, categories, onRetry, onPaid, onCardTracked, onOpenOptions }: {
   rows: FinanceFixedOccurrence[]; ready: boolean; error: string | null; userId: string;
   categories: ReadonlyMap<string, FinanceCategory>; onRetry: () => void; onPaid: (payment: FinanceFixedPayment) => void;
   onOpenOptions: (definition: FinanceFixedExpense) => void;
+  onCardTracked?: (result: import('../../types/domain').CreditFixedConfirmationResult) => void;
 }) {
   const { finance } = useAppServices();
   const [today, setToday] = useState(() => localDateInputValue(new Date()));
@@ -35,8 +36,13 @@ export function FinanceScheduledCard({ rows, ready, error, userId, categories, o
     setSaving(new Set(inFlight.current));
     setErrors(previous => ({ ...previous, [row.id]: '' }));
     try {
-      const result = await finance.payFixedOccurrence(row.id, localDateInputValue(new Date()));
-      if (mounted.current) onPaid(result);
+      if (row.payment_method === 'credit_card') {
+        const result = await finance.confirmCreditTracking(row.id);
+        if (mounted.current) onCardTracked?.(result);
+      } else {
+        const result = await finance.payFixedOccurrence(row.id, localDateInputValue(new Date()));
+        if (mounted.current) onPaid(result);
+      }
     } catch (reason) {
       if (mounted.current) setErrors(previous => ({ ...previous,
         [row.id]: reason instanceof Error ? reason.message : 'Não foi possível confirmar o pagamento. Tente novamente.' }));
@@ -53,7 +59,9 @@ export function FinanceScheduledCard({ rows, ready, error, userId, categories, o
     const Icon = financeCategoryIcon(category);
     const paid = row.status === 'paid';
     const due = !paid && row.due_at <= today;
-    const canPay = !paid && row.owner_user_id === userId && row.month <= `${today.slice(0, 7)}-01`;
+    const isCard = row.payment_method === 'credit_card';
+    const canPay = !paid && row.owner_user_id === userId && row.month <= `${today.slice(0, 7)}-01`
+      && (!isCard || (row.due_at <= today && (row.is_active !== false || Boolean(row.credit_purchase_id))));
     return (
       <li key={row.id} className={`finance-scheduled${due ? ' is-due' : ''}${paid ? ' is-paid' : ''}`}>
         {row.owner_user_id === userId ? <button type="button" className="finance-scheduled__edit-area"
@@ -68,7 +76,8 @@ export function FinanceScheduledCard({ rows, ready, error, userId, categories, o
           <div className="finance-scheduled__details">
             <strong>{row.title}</strong>
             <small>{paid ? `${category?.name ?? 'Sem categoria'} · ` : null}<time dateTime={row.due_at}>{formatDateOnly(row.due_at, { day: '2-digit', month: 'short' })}</time>
-              {paid ? <span className="finance-scheduled__paid"><Check size={12} aria-hidden="true" /> Pago</span> : <> · {row.scope === 'couple' ? 'Do casal' : 'Só eu'}</>}</small>
+              {isCard ? <> · {row.card_name ?? 'Cartão de crédito'}</> : null}
+              {paid ? <span className="finance-scheduled__paid"><Check size={12} aria-hidden="true" /> {isCard ? 'Confirmado' : 'Pago'}</span> : <> · {row.scope === 'couple' ? 'Do casal' : 'Só eu'}</>}</small>
           </div>
           <div className="finance-scheduled__trailing">
             <span className="finance-scheduled__amount">{formatFinanceCents(BigInt(row.amount_cents))}</span>
@@ -80,9 +89,9 @@ export function FinanceScheduledCard({ rows, ready, error, userId, categories, o
               aria-pressed={postponed.has(row.id)}
               onClick={() => setPostponed(previous => new Set(previous).add(row.id))}>Ainda não</Button>
             <Button type="button" variant="primary" className="button--compact finance-scheduled__pay" isLoading={saving.has(row.id)}
-              aria-label={`Já paguei: ${row.title}`} onClick={() => void pay(row)}>Já paguei</Button>
+              aria-label={`${isCard ? 'Já foi pago?' : 'Já paguei'}: ${row.title}`} onClick={() => void pay(row)}>{isCard ? 'Já foi pago?' : 'Já paguei'}</Button>
           </div>
-        ) : !paid ? <small className="finance-scheduled__note">Pendente</small> : null}
+        ) : !paid ? <small className="finance-scheduled__note">{isCard && row.is_active === false && !row.credit_purchase_id ? 'Cancelado · histórico preservado' : 'Pendente'}</small> : null}
         {errors[row.id] ? <p className="form-error" role="alert">{errors[row.id]}</p> : null}
       </li>
     );
@@ -94,7 +103,7 @@ export function FinanceScheduledCard({ rows, ready, error, userId, categories, o
         : paidRows.length ? <p className="finance-scheduled__note">Nenhum gasto pendente neste mês.</p>
         : ready && !error ? (
         <EmptyState compact icon={CalendarClock} title="Nenhum gasto fixo neste mês"
-          description="Marque Gasto fixo ao adicionar uma saída. Os valores só entram nos totais quando você confirmar o pagamento." />
+          description="Marque Gasto fixo ao adicionar uma saída. No cartão, a compra é registrada ao confirmar Já foi pago?." />
       ) : null}
       {paidRows.length ? <details className="finance-scheduled-paid">
         <summary><Check size={14} aria-hidden="true" /><span>Pagos</span><span>{paidRows.length}</span></summary>

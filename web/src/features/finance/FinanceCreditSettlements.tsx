@@ -1,4 +1,4 @@
-import { MoreHorizontal, CreditCard } from 'lucide-react';
+import { CreditCard } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { FinanceCreditSheet } from './FinanceCreditSheet';
 import { Button } from '../../components/common/Button';
@@ -59,14 +59,13 @@ export function FinanceCreditSettlements({ store, cardId, invoice, purchases, av
     {mode !== 'purchases' && card && BigInt(card.credit_balance_cents ?? '0') > 0n ? <p className="finance-credit-hint">Crédito no cartão: {money(card.credit_balance_cents!)} · usado nas próximas cobranças</p> : null}
     {mode !== 'actions' && purchases.length ? <div className="finance-credit-purchases"><h3>Compras</h3><ul className="finance-transactions">{purchases.map(row => {
       const category = categories.find(item => item.id === row.category_id), Icon = financeCategoryIcon(category);
-      return <li key={row.installment_id} className="finance-transaction">
+      return <li key={row.installment_id}><button type="button" className="finance-credit-purchase-row" aria-label={`Ver compra: ${row.title}`} disabled={row.refunded || !row.total_amount_cents}
+        onClick={() => { setError(''); setConfirmRefund(false); attempt.current = crypto.randomUUID(); setRefunding(row); }}>
         <span className="finance-transaction__icon" aria-hidden="true"><Icon size={18} /></span>
         <div className="finance-transaction__details"><strong>{row.title}</strong><small>{category?.name ?? 'Categoria'} · {formatDateOnly(row.purchase_date, { day: '2-digit', month: 'short' })} · {row.installment_count === 1 ? '1x' : `${row.installment_number}/${row.installment_count}`}
           {row.refunded ? ' · Estornada' : row.remaining_cents === '0' ? ' · Liquidada' : ''}</small></div>
         <span className="finance-transaction__amount">{money(row.amount_cents)}</span>
-        <button type="button" className="icon-button" aria-label={`Opções da compra: ${row.title}`} disabled={row.refunded || !row.total_amount_cents}
-          onClick={() => { setError(''); setConfirmRefund(false); attempt.current = crypto.randomUUID(); setRefunding(row); }}><MoreHorizontal size={18} /></button>
-      </li>;
+      </button></li>;
     })}</ul></div> : null}
     {mode !== 'actions' && invoice?.payments.length ? <details className="finance-credit-commitments"><summary>Pagamentos ({invoice.payments.length}{invoice.payments.length === 20 ? ' mais recentes' : ''})</summary>
       <ul>{invoice.payments.map(payment => <li className="finance-credit-commitment-row" key={payment.id}><span>Pagamento de fatura<small>{formatDateOnly(dateKeyInTimeZone(payment.paid_at, 'America/Manaus'), { day: '2-digit', month: 'short', year: 'numeric' })}</small></span><strong>{money(payment.amount_cents)}</strong></li>)}</ul></details> : null}

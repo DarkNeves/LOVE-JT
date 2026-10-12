@@ -33,7 +33,7 @@ module.exports.run = async ({ page, fixture, requests, browserErrors, purchaseFa
  await page.getByText('Saldo desta fatura zerado.',{exact:true}).waitFor();
  assert.match(await page.locator('.finance-credit-limits').textContent(),/500,00/);
  const oldInstallments = await scalar('select jsonb_agg(to_jsonb(i) order by id) value from public.finance_credit_installments i where purchase_id=$1',[buy.purchase.id]);
- await page.getByRole('button',{name:'Opções da compra: Compra',exact:true}).click();
+ await page.getByRole('button',{name:'Ver compra: Compra',exact:true}).click();
  const refund=page.getByRole('dialog',{name:'Estornar compra',exact:true});
  await refund.getByRole('button',{name:'Estornar compra',exact:true}).click();
  assert.match(await refund.textContent(),/600,00/); assert.match(await refund.textContent(),/6 parcelas/);
@@ -44,13 +44,13 @@ module.exports.run = async ({ page, fixture, requests, browserErrors, purchaseFa
  await refund.waitFor({state:'hidden'});
  await page.getByText(/Crédito no cartão:.*100,00/).waitFor();
  await page.getByText(/Estornada/).first().waitFor();
- assert.equal(await page.getByRole('button',{name:'Opções da compra: Compra',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Ver compra: Compra',exact:true}).isDisabled(),true);
  assert.equal(Number(await scalar('select count(*) value from public.finance_credit_refunds')),1);
  assert.deepEqual(await scalar('select jsonb_agg(to_jsonb(i) order by id) value from public.finance_credit_installments i where purchase_id=$1',[buy.purchase.id]),oldInstallments);
  assert.equal(await scalar('select balance_cents value from public.finance_savings_accounts'),10000,'Caixinha unchanged');
- // Cash debit appears once, safely outside category spending.
+ // Cash debit is preserved in storage and excluded from the analytical ledger.
  await closeWallet(page);
- await page.getByText('Pagamento de fatura',{exact:true}).first().waitFor();
+ assert.equal(await page.locator('.finance-movement-list').getByText('Pagamento de fatura',{exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:'Excluir movimentação: Pagamento de fatura'}).count(),0);
  const monthHelpers=loadWeb('src/features/finance/financeMonth.ts');
  const rows=(await db.query('select * from public.finance_transactions')).rows;
@@ -81,7 +81,7 @@ module.exports.run = async ({ page, fixture, requests, browserErrors, purchaseFa
  assert.ok((await sheet.getByRole('button',{name:/Pagar R/}).boundingBox()).y<450,'Payment action reachable with reduced viewport');
  await page.setViewportSize({width:375,height:812});
  await sheet.getByRole('button',{name:'Cancelar',exact:true}).click();
- await invoice.getByRole('button',{name:'Opções da compra: Compra',exact:true}).click();
+ await invoice.getByRole('button',{name:'Ver compra: Compra',exact:true}).click();
  await refund.getByRole('button',{name:'Estornar compra',exact:true}).click();
  await refund.getByRole('button',{name:'Confirmar estorno total'}).click();
  await refund.waitFor({state:'hidden'});
@@ -89,7 +89,7 @@ module.exports.run = async ({ page, fixture, requests, browserErrors, purchaseFa
  assert.equal((await scalar('select public.get_finance_credit_card_details($1,$2) value',[second.id,'2026-10-08'])).current_invoice_cents,'0','Refund with empty current cycle succeeds');
  await invoice.getByRole('button',{name:'Voltar',exact:true}).click();
  await page.getByRole('button').filter({hasText:/agosto de 2026/}).click();
- await invoice.getByRole('button',{name:'Opções da compra: Compra',exact:true}).click();
+ await invoice.getByRole('button',{name:'Ver compra: Compra',exact:true}).click();
  await refund.getByRole('button',{name:'Estornar compra',exact:true}).click();
  await refund.getByRole('button',{name:'Confirmar estorno total'}).click();
  await refund.waitFor({state:'hidden'}); await invoice.getByText(/Estornada/).waitFor();

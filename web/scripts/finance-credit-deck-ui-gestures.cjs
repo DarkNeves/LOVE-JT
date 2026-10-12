@@ -62,11 +62,13 @@ exports.deckGestures = async (page, deck, { preview, count, requests, snapshot }
   assert.equal(cardRequests(), beforeRequests, 'Swipes use cached cards and make no credit requests');
   assert.equal(await page.getByRole('dialog', { name: 'Detalhes do cartão', exact: true }).count(), 0);
   if (preview) {
-    await front().click(); await deck.locator('[data-depth="1"]').count().then(async n => {
-      if (n) { await deck.locator('[data-depth="1"]').click({ position: { x: 35, y: 20 } }); await settle(); }
+    await deck.locator('[data-depth="1"]').count().then(async n => {
+      if (n) { await deck.locator('[data-depth="1"]').click({ force: true, position: { x: 35, y: 20 } }); await settle(); }
     });
-    assert.equal(await page.getByRole('dialog', { name: 'Cartões', exact: true }).count(), 0, 'Preview taps never open wallet');
-    assert.equal(await page.getByRole('dialog', { name: 'Detalhes do cartão', exact: true }).count(), 0, 'Preview taps never open details');
+    assert.equal(await page.getByRole('dialog', { name: 'Detalhes do cartão', exact: true }).count(), 0, 'Rear taps never open details');
+    await front().click();const details=page.getByRole('dialog', { name: 'Detalhes do cartão', exact: true });await details.waitFor();
+    assert.equal(await page.getByRole('dialog', { name: 'Cartões', exact: true }).count(), 0, 'Front opens details without a wallet');
+    await details.getByRole('button',{name:'Fechar detalhes do cartão',exact:true}).click();await details.waitFor({state:'hidden'});
   }
   await cdp.detach();
 };

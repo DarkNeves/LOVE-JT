@@ -24,7 +24,7 @@ module.exports.run=async({page,fixture,requests,browserErrors,cache,setFailSave}
  await wallet.getByRole('button',{name:'Abrir detalhes de Meu Nubank',exact:true}).waitFor();
  assert.equal(requests.filter(r=>r.method==='POST'&&r.path==='/finance/cards').length,before+1);
  assert.equal(await detail(page).count(),0,'Save returns to deck');assert.equal(await page.locator('.finance-credit-details').count(),0,'No details on wallet entry');
- assert.equal(await wallet.locator('.finance-physical-card__number').textContent(),'•••• 1234');assert.equal(await wallet.locator('.finance-physical-card__holder').textContent(),'Maria Silva');
+ assert.equal(await wallet.locator('.finance-physical-card__number').count(),0);assert.equal(await wallet.locator('.finance-physical-card').getByText(/••••/).count(),0);assert.equal(await wallet.locator('.finance-physical-card__holder').textContent(),'Maria Silva');
  assert.equal(await wallet.locator('.finance-physical-card').evaluate(e=>getComputedStyle(e).color),'rgb(17, 17, 17)');
  const firstId=await scalar('select id as value from public.finance_credit_cards');assert.equal(await scalar('select color_hex as value from public.finance_credit_cards'),'#FFFFFF');
  for(const [issuer,name]of[['PicPay','Meu PicPay'],['Inter','Meu Inter'],['Outro','Outro cartão']]){

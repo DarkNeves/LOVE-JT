@@ -244,9 +244,9 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
   const isQuickCreateOpen = new URLSearchParams(quickCreateRoute.search).get('quick-create') === '1';
   const pageLocationContext = isQuickCreateOpen && quickCreateBackgroundRef.current.location.pathname === location.pathname
     ? quickCreateBackgroundRef.current : routeLocationContext;
-  // Keep the previous tab cached; only the active tab is visible, without crossfade.
+  // Keep Finance mounted after visiting it, alongside the active and previous tab.
   const renderedSlots = tabIndex < 0 ? [] : tabSlots.some((slot) => slot.path === location.pathname)
-    ? tabSlots : [{ path: location.pathname, location }, ...tabSlots.filter((slot) => slot.path === activePathRef.current).slice(0, 1)];
+    ? tabSlots : [{ path: location.pathname, location }, ...tabSlots.filter((slot) => slot.path === activePathRef.current || (!MAIN_TAB_SWIPE_ENABLED && slot.path === '/app/finance'))];
   // DOM order is physical tab order, independent of which page is active.
   const orderedSlots = [...renderedSlots].sort((first, second) =>
     MAIN_TABS.findIndex((tab) => tab.path === first.path) - MAIN_TABS.findIndex((tab) => tab.path === second.path));
@@ -488,7 +488,8 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
       setTabSlots((current) => {
         const active = current.find((slot) => slot.path === location.pathname) ?? { path: location.pathname, location };
         const retained = previousPath !== location.pathname ? current.find((slot) => slot.path === previousPath) : undefined;
-        return [active, ...(retained ? [{ ...retained, location: previousLocation }] : [])];
+        const finance = !MAIN_TAB_SWIPE_ENABLED ? current.find(slot => slot.path === '/app/finance' && slot.path !== active.path && slot.path !== retained?.path) : undefined;
+        return [active, ...(retained ? [{ ...retained, location: previousLocation }] : []), ...(finance ? [finance] : [])];
       });
       if (previousPath !== location.pathname) {
         // Restore against the destination's natural height, not the old page's

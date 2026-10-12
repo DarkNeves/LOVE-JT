@@ -20,6 +20,20 @@ import type { CreditInstallmentPage, CreditFuturePage, CreditRecurringFields, Cr
 
 export function createFinanceService(api: ApiClient) {
   return {
+    async createSharedCreditPurchase(input: import('../types/domain').CreateSharedCreditPurchaseInput) {
+      return (await api.post<ApiEnvelope<import('../types/domain').SharedCreditPurchaseResult>>('/finance/card-shared-purchases', input)).data;
+    },
+    async createCreditFixed(input: import('../types/domain').CreateCreditFixedInput) {
+      return (await api.post<ApiEnvelope<import('../types/domain').CreditFixedResult>>('/finance/card-fixed-schedules', input)).data;
+    },
+    async confirmCreditTracking(id: string) {
+      return (await api.post<ApiEnvelope<import('../types/domain').CreditFixedConfirmationResult>>(`/finance/card-fixed-tracking/${encodeURIComponent(id)}/confirm`)).data;
+    },
+    async listSharedCreditInstallments(input: ListCreditPurchasesInput) {
+      const query = new URLSearchParams({ room_id: input.room_id, from: input.from, to: input.to,
+        limit: String(input.limit ?? 200), offset: String(input.offset ?? 0) });
+      return (await api.get<ApiEnvelope<CreditInstallmentPage>>(`/finance/card-shared-installments?${query}`)).data;
+    },
     async payCreditInvoice(id: string, idempotency_key: string) {
       return (await api.post<ApiEnvelope<import('../types/domain').CreditSettlementResult>>(`/finance/card-invoices/${encodeURIComponent(id)}/pay`, { idempotency_key })).data;
     },
@@ -32,10 +46,11 @@ export function createFinanceService(api: ApiClient) {
     async refundCreditPurchase(id: string, idempotency_key: string) {
       return (await api.post<ApiEnvelope<import('../types/domain').CreditSettlementResult>>(`/finance/card-purchases/${encodeURIComponent(id)}/refund`, { idempotency_key })).data;
     },
-    async listCreditInstallments(input: ListCreditPurchasesInput & { card_id?: string }) {
+    async listCreditInstallments(input: ListCreditPurchasesInput & { card_id?: string; basis?: 'invoice' }) {
       const query = new URLSearchParams({ room_id: input.room_id, from: input.from, to: input.to,
         limit: String(input.limit ?? 200), offset: String(input.offset ?? 0) });
       if (input.card_id) query.set('card_id', input.card_id);
+      if (input.basis) query.set('basis', input.basis);
       return (await api.get<ApiEnvelope<CreditInstallmentPage>>(`/finance/card-installments?${query}`)).data;
     },
     async getCreditFuture(id: string, date: string, offset = 0) {
@@ -52,6 +67,9 @@ export function createFinanceService(api: ApiClient) {
     },
     async cancelCreditRecurring(id: string) {
       return (await api.post<ApiEnvelope<CreditRecurringRule>>(`/finance/card-recurring/${encodeURIComponent(id)}/cancel`)).data;
+    },
+    async scheduleCreditRecurring(id: string) {
+      return (await api.post<ApiEnvelope<import('../types/domain').CreditFixedResult>>(`/finance/card-recurring/${encodeURIComponent(id)}/schedule`)).data;
     },
     async getCreditSummary(roomId: string) {
       return (await api.get<ApiEnvelope<FinanceCreditCardSummary>>(`/finance/cards/summary?${new URLSearchParams({ room_id: roomId })}`)).data;

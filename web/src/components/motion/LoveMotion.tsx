@@ -14,7 +14,7 @@ export function PageTransition({
   onEnterComplete,
   onLeaveComplete
 }: PropsWithChildren<{
-  entrance?: 'default' | 'premium' | 'settings';
+  entrance?: 'default' | 'premium' | 'settings' | 'finance';
   leaving?: boolean;
   flushTop?: boolean;
   onEnterComplete?: () => void;
@@ -25,22 +25,23 @@ export function PageTransition({
   const mainTabMotion = mainTabActive !== null;
   const premium = entrance === 'premium';
   const settings = entrance === 'settings';
+  const finance = entrance === 'finance';
   return (
     <motion.div
       className={`page-transition${premium ? ' page-transition--premium' : ''}`}
       layoutRoot={mainTabMotion}
       initial={mainTabMotion && !leaving
-        ? reduceMotion ? false : { opacity: 0.96 }
+        ? reduceMotion ? false : finance ? { opacity: 0.94, y: 3 } : { opacity: 0.96 }
         : reduceMotion || flushTop
         ? false
-        : settings ? { opacity: 0, x: 12 }
+        : finance ? { opacity: 0.94, y: 3 } : settings ? { opacity: 0, x: 12 }
           : premium ? { opacity: 0, y: 10, scale: 0.994 }
             : { y: 3 }}
       animate={leaving
         ? settings ? { opacity: 0, x: 12 } : { opacity: 0, y: -5, scale: 0.995 }
-        : mainTabMotion ? { opacity: mainTabActive ? 1 : 0.96 } : { opacity: 1, y: 0, scale: 1 }}
+        : mainTabMotion ? finance ? { opacity: mainTabActive ? 1 : 0.94, y: mainTabActive ? 0 : reduceMotion ? 0 : 3 } : { opacity: mainTabActive ? 1 : 0.96 } : { opacity: 1, y: 0, scale: 1 }}
       transition={{
-        duration: reduceMotion ? 0 : mainTabMotion && !leaving ? 0.16 : settings ? 0.16 : leaving ? 0.18 : premium ? 0.28 : 0.16,
+        duration: reduceMotion ? 0 : finance && !leaving ? 0.18 : mainTabMotion && !leaving ? 0.16 : settings ? 0.16 : leaving ? 0.18 : premium ? 0.28 : 0.16,
         ease: mainTabMotion && !leaving ? mainTabEase : premium || settings || leaving ? premiumEase : 'easeOut'
       }}
       onAnimationComplete={() => {

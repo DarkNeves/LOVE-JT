@@ -90,7 +90,20 @@ export function parseRecurringQuery(value: unknown) {
     offset: parseCreditCardDetailsQuery({ date: '2000-01-01', offset: input.offset }).offset };
 }
 export function parseInstallmentQuery(value: unknown) {
-  const input = record(value, ['room_id', 'from', 'to', 'limit', 'offset', 'card_id']);
-  const { card_id, ...period } = input;
-  return { ...parseCreditPurchasesQuery(period), card_id: card_id == null ? undefined : financeUuid(card_id) };
+  const input = record(value, ['room_id', 'from', 'to', 'limit', 'offset', 'card_id', 'basis']);
+  const { card_id, basis, ...period } = input;
+  if (basis != null && basis !== 'invoice') throw new FinanceError(400, 'Critério de fatura inválido.');
+  return { ...parseCreditPurchasesQuery(period), card_id: card_id == null ? undefined : financeUuid(card_id), basis: basis as 'invoice' | undefined };
+}
+
+export function parseSharedCreditPurchase(value: unknown): import('../types/financeCredit').CreateSharedCreditPurchaseInput {
+  const input = record(value, ['room_id', 'payer_user_id', 'card_id', 'title', 'category_id', 'total_amount_cents', 'purchase_date', 'installment_count', 'idempotency_key']);
+  const { room_id, payer_user_id, ...purchase } = input;
+  return { ...parseCreateCreditPurchase(purchase), room_id: financeRoomId(room_id), payer_user_id: financeUuid(payer_user_id) };
+}
+export function parseCreditFixed(value: unknown): import('../types/financeCredit').CreateCreditFixedInput {
+  const input = record(value, ['room_id', 'scope', 'card_id', 'title', 'category_id', 'amount_cents', 'starts_on', 'recurrence_day', 'idempotency_key']);
+  const { room_id, scope, ...recurring } = input;
+  if (scope !== 'personal' && scope !== 'couple') throw new FinanceError(400, 'Escopo inválido.');
+  return { ...parseCreateRecurring(recurring), room_id: financeRoomId(room_id), scope };
 }

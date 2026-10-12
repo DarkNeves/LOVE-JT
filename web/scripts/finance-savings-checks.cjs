@@ -30,7 +30,7 @@ function fixture() {
     useEffect(fn, deps) { const i = cursor++, prev = cells[i];
       if (!prev || deps.some((v,j) => v !== prev.deps[j])) { prev?.cleanup?.(); const cell = cells[i] = { deps }; effects.push(() => { cell.cleanup = fn(); }); } },
   }; react.useLayoutEffect = react.useEffect;
-  const globals = { crypto: { randomUUID }, window: { setTimeout() {}, clearTimeout() {}, addEventListener() {}, removeEventListener() {} },
+  const globals = { crypto: { randomUUID }, window: { setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}, addEventListener() {}, removeEventListener() {} },
     document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} } };
   return { react, globals, render(fn, props) { let output, attempts = 0;
     do { assert.ok(++attempts < 15); dirty = false; cursor = 0; output = fn(props); effects.splice(0).forEach(run => run()); } while (dirty); return output; } };
@@ -83,14 +83,19 @@ async function main() {
   const grossRows = [{ id: 'income', room_id: 'ROOM', owner_user_id: 'self', type: 'income', scope: 'couple',
     amount_cents: 100000, currency: 'BRL', occurred_at: '2026-10-05' }];
   const pageDeps = { react: pageFixture.react,
+    './financeInteraction.css': {},
+    '../../components/common/nativeDialogHistory': { hasDialogHistory: () => false },
     'react-router-dom': { useLocation: () => ({ key: 'finance', pathname: '/app/finance', search: '', state: null }), useNavigate: () => () => {} },
     '../auth/SessionBootstrapProvider': { useSessionBootstrap: () => ({ userId: 'self', room: { room_id: 'ROOM' } }) },
     './financeMonth': month, './FinanceSavingsStore': savings, './useFinanceSavings': hook,
-    './useFinanceCreditCards': { useFinanceCreditCards: () => ({ summary: null, summaryError: null, store: {
+    './useFinanceCreditCards': { useFinanceCreditCards: () => ({ cards: [], archivedCards: [], summary: null, summaryError: null, store: {
       readPeriod: () => ({ installments: [], ready: true, error: null }), ensurePeriod: async () => {},
+      readSharedPeriod: () => ({ installments: [], ready: true, error: null }), ensureSharedPeriod: async () => {}, refreshSharedPeriods: () => {},
       refreshCash: () => {},
     } }) },
     './FinanceCreditSummaryCard': { FinanceCreditSummaryCard: 'FinanceCreditSummaryCard' },
+    './FinanceMonthSummary': { FinanceMonthSummary: 'FinanceMonthSummary' },
+    './FinanceTransactionOptionsSheet': { FinanceTransactionOptionsSheet: 'FinanceTransactionOptionsSheet' },
     './useFinanceMonth': { useFinanceMonth: () => ({ ready: true, transactions: grossRows }) },
     './useFinanceFixed': { useFinanceFixed: () => ({ rows: [], ready: true }) },
     './useFinanceCategories': { useFinanceCategories: () => ({ categories: [] }) },
@@ -109,17 +114,18 @@ async function main() {
   let tree = pageFixture.render(FinancePage);
   assert.equal(nodes(tree).some(n => n.type === 'FinanceSavingsCard'), false); assert.equal(pageReads, 0, 'Nós does not query private savings');
   assert.equal(nodes(tree).some(n => n.type === 'FinanceCreditSummaryCard'), false, 'Nós has no personal cards');
-  const summary = output => nodes(output).find(n => typeof n.type === 'function' && n.type.name === 'FinanceSummaryCard');
-  assert.equal(summary(tree).props.balance, month.formatFinanceCents(100000n));
+  const summary = output => month.financeAnalyticTotals(nodes(output).find(n => n.type === 'FinanceMonthSummary').props.movements);
+  assert.equal(summary(tree).result, 100000n);
   nodes(tree).find(n => n.props?.['aria-label'] === 'Meu: ver minhas finanças').props.onClick();
   pageFixture.render(FinancePage); await new Promise(setImmediate); tree = pageFixture.render(FinancePage);
-  const card = nodes(tree).find(n => n.type === 'FinanceSavingsCard'); assert.ok(card);
+  assert.equal(nodes(tree).some(n => n.type === 'FinanceSavingsCard'), false, 'Savings card is temporarily hidden in Meu too');
   assert.ok(nodes(tree).some(n => n.type === 'FinanceCreditSummaryCard'), 'Meu contains the compact card summary');
-  assert.equal(pageReads, 1); assert.equal(card.props.available, 80000n);
-  assert.equal(summary(tree).props.income, month.formatFinanceCents(100000n)); assert.equal(summary(tree).props.expense, month.formatFinanceCents(0n));
+  assert.equal(pageReads, 1, 'Savings store still loads for unchanged cash calculations');
+  assert.equal(summary(tree).income, 100000n); assert.equal(summary(tree).expense, 0n);
   assert.equal(month.financeCategoryTotals(grossRows).length, 0);
-  card.props.onSaved({ snapshot: snapshot(15000,'2'), movement: movement('withdrawal',5000) }); tree = pageFixture.render(FinancePage);
-  assert.equal(summary(tree).props.balance, month.formatFinanceCents(85000n)); assert.equal(pageReads, 1, 'Withdrawal is reflected immediately, without GET');
+  assert.equal(savings.availableFinanceBalance(100000n,'mine',snapshot(15000,'2')),85000n,'Hidden savings still participates in existing available-cash calculations');
+  assert.equal(summary(tree).result, 100000n, 'Savings transfers never change the monthly result');
+  assert.equal(pageReads, 1, 'Withdrawal is reflected immediately, without GET');
   const definition = { id: 'scheduled', owner_user_id: 'self', room_id: 'ROOM', title: 'Internet', amount_cents: 10000, due_day: 5 };
   const pageNode = type => nodes(tree).find(n => n.type === type);
   pageNode('FinanceScheduledCard').props.onOpenOptions(definition); tree = pageFixture.render(FinancePage);

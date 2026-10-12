@@ -16,6 +16,9 @@ export interface FinanceCategory {
 }
 
 export interface FinanceTransaction {
+  credit_purchase_id?: string | null;
+  payer_user_id?: string | null;
+  payment_method?: FinancePaymentMethod | null;
   source?: 'manual' | 'credit_invoice_payment';
   id: string;
   room_id: string;
@@ -35,6 +38,8 @@ export interface FinanceTransaction {
 }
 
 export interface CreateFinanceTransactionInput {
+  payer_user_id?: string | null;
+  payment_method?: FinancePaymentMethod | null;
   room_id: string;
   type: FinanceTransactionType;
   scope: FinanceTransactionScope;
@@ -71,6 +76,12 @@ export interface CreateFinanceFixedExpenseInput extends Pick<CreateFinanceTransa
 }
 
 export interface FinanceFixedOccurrence extends Omit<CreateFinanceFixedExpenseInput, 'start_month'> {
+  payment_method?: FinancePaymentMethod;
+  credit_purchase_id?: string | null;
+  is_active?: boolean;
+  credit_recurring_rule_id?: string;
+  card_name?: string | null;
+  tracking_status?: 'pending' | 'confirmed';
   definition?: FinanceFixedExpense | null;
   id: string;
   fixed_expense_id: string;
@@ -88,7 +99,7 @@ export interface FinanceFixedPayment {
   transaction: FinanceTransaction;
 }
 
-export interface FinanceFixedExpense extends CreateFinanceFixedExpenseInput { id: string; owner_user_id: string; }
+export interface FinanceFixedExpense extends CreateFinanceFixedExpenseInput { id: string; owner_user_id: string; credit_recurring_rule?: import('../../../backend/src/types/financeCredit').CreditRecurringRule; }
 export type UpdateFinanceFixedExpenseInput = Omit<CreateFinanceFixedExpenseInput, 'room_id' | 'start_month'>;
 export interface FinanceDeleteResult { occurrence: FinanceFixedOccurrence | null; }
 
@@ -418,3 +429,4 @@ export type { CreditAnalyticInstallment, CreditInstallmentPage, CreditFutureMont
 
 export type { CreditSettlementResult, CreditInvoiceBalance, CreditInvoicePayment, CreditRefund } from '../../../backend/src/types/financeCredit';
 export type { CreditInvoicePage, CreditInvoiceDetails } from '../../../backend/src/types/financeCredit';
+export type { CreateSharedCreditPurchaseInput, SharedCreditPurchaseResult, CreateCreditFixedInput, CreditFixedResult, CreditFixedConfirmationResult } from '../../../backend/src/types/financeCredit';

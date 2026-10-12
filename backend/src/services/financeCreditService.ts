@@ -3,10 +3,20 @@ import { parseCreditCardQuery, parseCreateCreditCard, parseCreateCreditPurchase,
 import * as model from '../models/financeCreditModel';
 import { parseInstallmentQuery, parseFutureQuery, parseRecurringQuery, parseCreateRecurring, parseRecurringFields } from '../domain/financeCredit';
 import { parseCreditSettlement, parseCreditInvoicePage } from '../domain/financeCredit';
+import { parseSharedCreditPurchase, parseCreditFixed } from '../domain/financeCredit';
 
 function requireUser(userId: string) {
   if (!userId) throw new FinanceError(401, 'Autenticação necessária.');
 }
+export async function createSharedPurchase(input: unknown, userId: string) {
+  requireUser(userId); const parsed = parseSharedCreditPurchase(input);
+  if (parsed.payer_user_id !== userId) throw new FinanceError(403, 'Escolha seu próprio cartão.');
+  return model.createSharedPurchase(parsed);
+}
+export async function createFixed(input: unknown, userId: string) { requireUser(userId); return model.createFixed(parseCreditFixed(input)); }
+export async function listSharedInstallments(input: unknown, userId: string) { requireUser(userId); return model.listSharedInstallments(parseCreditPurchasesQuery(input)); }
+export async function confirmTracking(id: unknown, userId: string) { requireUser(userId); return model.confirmTracking(financeUuid(id)); }
+export async function scheduleRecurring(id: unknown, userId: string) { requireUser(userId); return model.scheduleRecurring(financeUuid(id)); }
 export async function listCards(input: unknown, userId: string) {
   requireUser(userId);
   return model.listCards(parseCreditCardQuery(input).room_id);
@@ -28,6 +38,9 @@ export async function getDetails(id: unknown, input: unknown, userId: string) {
 }
 export async function listPurchases(input: unknown, userId: string) {
   requireUser(userId); return model.listPurchases(parseCreditPurchasesQuery(input), userId);
+}
+export async function diagnosePurchase(id: unknown, input: unknown, userId: string) {
+  requireUser(userId); return model.diagnosePurchase(financeUuid(id), parseCreditPurchasesQuery(input), userId);
 }
 export async function editCard(id: unknown, input: unknown, userId: string) {
   requireUser(userId); return model.editCard(financeUuid(id), parseUpdateCreditCard(input));

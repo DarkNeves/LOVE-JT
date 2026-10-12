@@ -15,7 +15,7 @@ import type {
   CreateFinanceSavingsMovementInput, FinanceSavingsSnapshot, FinanceSavingsResult,
 } from "../types/finance";
 
-const TRANSACTION_COLUMNS = "id, room_id, owner_user_id, type, scope, title, category_id, amount_cents, currency, occurred_at, notes, created_at, updated_at, source";
+const TRANSACTION_COLUMNS = "id, room_id, owner_user_id, payer_user_id, payment_method, credit_purchase_id, type, scope, title, category_id, amount_cents, currency, occurred_at, notes, created_at, updated_at, source";
 
 export async function getSavings(roomId: string): Promise<FinanceSavingsSnapshot> {
   const { data, error } = await supabase.rpc('get_finance_savings', { p_room_id: roomId });
@@ -63,17 +63,13 @@ export async function isRoomMember(roomId: string): Promise<boolean> {
 }
 
 export async function listTransactions(input: ListFinanceTransactionsInput, userId: string): Promise<FinanceTransactionPage> {
-  let query = supabase.from("finance_transactions").select(TRANSACTION_COLUMNS)
-    .eq("room_id", input.room_id).gte("occurred_at", input.from).lt("occurred_at", input.to);
-  query = input.view === "mine" ? query.eq("owner_user_id", userId) : query.eq("scope", "couple");
-  const { data, error } = await query.order("occurred_at", { ascending: false })
-    .order("id", { ascending: false }).range(input.offset, input.offset + input.limit);
+  // RPC is security-invoker: auth.uid() and the unchanged SELECT policy bound the reader.
+  const { data, error } = await supabase.rpc('list_finance_transactions', {
+    p_room_id: input.room_id, p_view: input.view, p_from: input.from, p_to: input.to,
+    p_limit: input.limit, p_offset: input.offset,
+  });
   if (error) throw error;
-  const rows = (data ?? []) as FinanceTransaction[];
-  return {
-    transactions: rows.slice(0, input.limit),
-    next_offset: rows.length > input.limit ? input.offset + input.limit : null,
-  };
+  return data as FinanceTransactionPage;
 }
 
 export async function createTransaction(input: CreateFinanceTransactionInput): Promise<FinanceTransaction> {
@@ -108,7 +104,7 @@ export async function createFixedExpense(input: CreateFinanceFixedExpenseInput):
 }
 
 export async function listFixedOccurrences(input: { room_id: string; month: string; view: string }): Promise<FinanceFixedOccurrence[]> {
-  const { data, error } = await supabase.rpc("list_finance_fixed_occurrences", {
+  const { data, error } = await supabase.rpc("list_finance_integrated_scheduled", {
     p_room_id: input.room_id, p_month: input.month, p_view: input.view,
   });
   if (error) throw error;
