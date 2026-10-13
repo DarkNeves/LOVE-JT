@@ -16,6 +16,7 @@ const FILTERS = [{ id: 'all', label: 'Tudo' }, { id: 'income', label: 'Entradas'
 
 function MonthFigures({ movements, ready, month }: { movements: readonly FinanceAnalyticMovement[]; ready: boolean; month: Date }) {
   const totals = financeAnalyticTotals(movements);
+  const largeTotals = formatFinanceCents(totals.income).length > 18 || formatFinanceCents(totals.expense).length > 18;
   const tone = !ready || totals.result === 0n ? 'neutral' : totals.result > 0n ? 'positive' : 'negative';
   return <div className="finance-month-figures" aria-busy={!ready}>
     <p className="finance-month-figures__month">{MONTH_FORMAT.format(month)}</p>
@@ -23,7 +24,7 @@ function MonthFigures({ movements, ready, month }: { movements: readonly Finance
       <div className={`finance-month-figures__result is-${tone}`}>
         <dt>Resultado do mês</dt><dd>{ready ? formatFinanceResult(totals.result) : '—'}</dd>
       </div>
-      <div className="finance-month-figures__totals">
+      <div className={`finance-month-figures__totals${largeTotals ? ' finance-month-figures__totals--large' : ''}`}>
         <div className="is-income"><dt><ArrowDownLeft size={15} aria-hidden="true" />Entradas</dt><dd>{ready ? formatFinanceCents(totals.income) : '—'}</dd></div>
         <div className="is-expense"><dt><ArrowUpRight size={15} aria-hidden="true" />Despesas</dt><dd>{ready ? formatFinanceCents(totals.expense) : '—'}</dd></div>
       </div>
@@ -51,7 +52,7 @@ export function FinanceMonthSummary({ month, movements, cards, categories, ready
       <MonthFigures key={month.getTime()} movements={movements} ready={ready} month={month} />
       {status}
     </HomeSection>
-    <FinanceCreditSheet isOpen={open} title="Resumo do mês" onClose={() => setOpen(false)} roomy className="finance-month-sheet">
+    <FinanceCreditSheet isOpen={open} title="Resumo do mês" onClose={() => setOpen(false)} roomy className="finance-month-sheet" motionPreset="finance-summary">
       <MonthFigures key={month.getTime()} movements={movements} ready={ready} month={month} />
       {status}
       <div className="finance-month-filters" role="radiogroup" aria-label="Movimentações do resumo" data-tab-swipe-ignore onKeyDown={handleRadioGroupKeyDown}>

@@ -32,7 +32,7 @@ import type { MonthlyGoal } from '../../types/domain';
 import { formatDateOnly, localDateInputValue } from '../../utils/date';
 import { markHomeActivity } from '../../utils/homeActivity';
 import { mapWithConcurrency } from '../../utils/limitedConcurrency';
-import { loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
+import { clearSessionDataByPrefix, loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 interface DraftPhoto {
@@ -196,7 +196,7 @@ function GoalDetails({ goal, onOpenPhoto }: { goal: MonthlyGoal; onOpenPhoto: (g
   );
 }
 
-export function MonthlyGoalPage() {
+export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { routeOverlay?: boolean; onRequestClose?: () => void } = {}) {
   const navigate = useNavigate();
   const { monthlyGoals, cloudinary } = useAppServices();
   const { room, userId } = useSessionBootstrap();
@@ -237,6 +237,7 @@ export function MonthlyGoalPage() {
   const [deleting, setDeleting] = useState(false);
 
   useLayoutEffect(() => {
+    if (routeOverlay) return;
     const scrollContainer = document.scrollingElement;
     if (!(scrollContainer instanceof HTMLElement)) {
       window.scrollTo(0, 0);
@@ -441,6 +442,7 @@ export function MonthlyGoalPage() {
       });
       setGoal(completed);
       writeSessionData(monthlyGoalCacheKey, completed);
+      clearSessionDataByPrefix(`agenda:${room.room_id}:`);
       setCompletionStage('success');
       markHomeActivity(room.room_id, 'monthly-goal');
       await new Promise<void>((resolve) => { spinTimeoutRef.current = window.setTimeout(resolve, 850); });
@@ -468,6 +470,7 @@ export function MonthlyGoalPage() {
     setDeleteError(null);
     try {
       await monthlyGoals.delete(room.room_id, deleteGoal.id);
+      clearSessionDataByPrefix(`agenda:${room.room_id}:`);
       if (goal?.id === deleteGoal.id) setGoal(null);
       if (goal?.id === deleteGoal.id) writeSessionData(monthlyGoalCacheKey, null);
       setHistory((current) => current.filter((item) => item.id !== deleteGoal.id));
@@ -490,14 +493,14 @@ export function MonthlyGoalPage() {
   const completedHeroPhotos = goal?.completed_at ? goal.completion_photos.slice(0, 3) : [];
 
   if (status === 'error') {
-    return <PageTransition entrance="premium"><div className="app-page"><ErrorState title="Meta indisponível" message="Não foi possível carregar a meta do casal." onRetry={() => void load()} /></div></PageTransition>;
+    return <PageTransition entrance="premium" flushTop={routeOverlay}><div className="app-page"><ErrorState title="Meta indisponível" message="Não foi possível carregar a meta do casal." onRetry={() => void load()} /></div></PageTransition>;
   }
 
   return (
-    <PageTransition entrance="premium">
+    <PageTransition entrance="premium" flushTop={routeOverlay}>
       <div className="app-page monthly-goal-page">
         <header className="monthly-goal-header">
-          <button className="icon-button" type="button" onClick={() => navigate('/app/home')} aria-label="Voltar"><ArrowLeft /></button>
+          <button className="icon-button" type="button" onClick={() => onRequestClose ? onRequestClose() : navigate('/app/home')} aria-label="Voltar"><ArrowLeft /></button>
           <div><p className="eyebrow">ROLETA DO CASAL</p><h1>Meta do mês</h1></div>
           <a href="#monthly-goal-history" className="icon-button" aria-label="Ver histórico"><History /></a>
         </header>

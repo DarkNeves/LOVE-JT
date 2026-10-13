@@ -92,8 +92,6 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
   const galleryPostByPhotoIdRef = useRef(new Map<string, string>());
   const agendaReferenceTime = useAgendaReferenceTime();
   const iosWebKit = isIOSWebKitImageEnvironment();
-  const [isOpeningMonthlyGoal, setIsOpeningMonthlyGoal] = useState(false);
-  const monthlyGoalNavigationTimerRef = useRef(0);
   const { setHomeReady } = usePwaUpdate();
   const [entranceComplete, setEntranceComplete] = useState(false);
   const homeContentReady = [data.postsStatus, data.eventsStatus, data.noteStatus, data.monthlyGoalStatus]
@@ -108,7 +106,7 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
 
   useLayoutEffect(() => {
     setHomeReady(false);
-    if (!bootReady || !homeContentReady || (!reduceMotion && !entranceComplete) || isOpeningMonthlyGoal) return;
+    if (!bootReady || !homeContentReady || (!reduceMotion && !entranceComplete)) return;
     let firstFrame = 0;
     let paintedFrame = 0;
     const presentHome = () => {
@@ -129,26 +127,12 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
       document.removeEventListener('visibilitychange', presentHome);
       setHomeReady(false);
     };
-  }, [bootReady, entranceComplete, homeContentReady, isOpeningMonthlyGoal, reduceMotion, setHomeReady]);
-
-  useEffect(() => () => {
-    if (monthlyGoalNavigationTimerRef.current) {
-      window.clearTimeout(monthlyGoalNavigationTimerRef.current);
-    }
-  }, []);
+  }, [bootReady, entranceComplete, homeContentReady, reduceMotion, setHomeReady]);
 
   const openMonthlyGoal = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (isOpeningMonthlyGoal || monthlyGoalNavigationTimerRef.current) return;
-    if (reduceMotion) {
-      navigate('/app/monthly-goal');
-      return;
-    }
-    setIsOpeningMonthlyGoal(true);
-    monthlyGoalNavigationTimerRef.current = window.setTimeout(() => {
-      navigate('/app/monthly-goal');
-    }, 175);
+    navigate('/app/monthly-goal', { state: { backgroundLocation: location } });
   };
 
   useEffect(() => {
@@ -385,7 +369,7 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
   };
 
   return (
-    <PageTransition leaving={isOpeningMonthlyGoal} onEnterComplete={() => setEntranceComplete(true)}>
+    <PageTransition onEnterComplete={() => setEntranceComplete(true)}>
       <div className="app-page home-page">
         <header className="home-header">
           <div>

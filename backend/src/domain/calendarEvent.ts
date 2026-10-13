@@ -21,6 +21,8 @@ export interface EventRecurrence {
 
 /** Canonical event returned by the Agenda API. */
 export interface CalendarEvent {
+  /** Server-managed linkage; absent/null for manual events. */
+  monthly_goal_id?: string | null;
   id: string;
   room_id: string;
   user_1: string | null;
@@ -158,6 +160,7 @@ export function normalizeCalendarEventRow(value: unknown): CalendarEvent {
   const startTimezone = normalizedTimeZone(source.start_timezone);
   const endTime = stringOrNull(source.end_time);
   return {
+    ...(source.monthly_goal_id ? { monthly_goal_id: stringOrNull(source.monthly_goal_id) } : {}),
     id: String(source.id ?? ""),
     room_id: String(source.room_id ?? ""),
     user_1: stringOrNull(source.user_1),

@@ -432,7 +432,7 @@ export async function deleteCalendarEvent(
     res.status(204).send();
   } catch (error) {
     console.error("calendar_event_delete_failed", safeErrorMetadata(error));
-    if (error instanceof Error && error.message === "User is not a member of this room") {
+    if (error instanceof Error && /not a member|not authorized/i.test(error.message)) {
       res.status(403).json({ error: "User is not authorized to delete this event" });
       return;
     }

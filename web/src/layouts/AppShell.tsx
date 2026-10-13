@@ -196,7 +196,7 @@ function getRenderedTranslateY(element: HTMLElement) {
   }
 }
 
-export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolean; quickCreateLocation?: Location }) {
+export function AppShell({ bootReady, quickCreateLocation, coveredByCreation = false }: { bootReady: boolean; quickCreateLocation?: Location; coveredByCreation?: boolean }) {
   const location = useLocation();
   // A route layer may launch the existing global sheet while the main tab stays behind it.
   const quickCreateRoute = quickCreateLocation ?? location;
@@ -325,8 +325,12 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
 
   const selectQuickCreateAction = useCallback((action: QuickCreateAction) => {
     if (!isQuickCreateOpen || quickCreateExitRef.current) return;
+    if (action === 'memory') {
+      navigate('/app/memories/new', { replace: true, state: { backgroundLocation: quickCreateRoute, memoryMenuBehind: true } });
+      return;
+    }
     beginQuickCreateExit({ kind: 'action', action });
-  }, [beginQuickCreateExit, isQuickCreateOpen]);
+  }, [beginQuickCreateExit, isQuickCreateOpen, navigate, quickCreateRoute]);
 
   const finishQuickCreateExit = useCallback(() => {
     const exit = quickCreateExitRef.current;
@@ -354,7 +358,7 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
     quickCreateExitRef.current = null;
     quickCreateExitCompletedRef.current = false;
     setIsQuickCreateClosing(false);
-    if (!isQuickCreateOpen) return;
+    if (!isQuickCreateOpen || coveredByCreation) return;
 
     const previousScrollRestoration = window.history.scrollRestoration;
     window.history.scrollRestoration = 'manual';
@@ -380,7 +384,7 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
       window.removeEventListener('popstate', deferBrowserBack, true);
       window.history.scrollRestoration = previousScrollRestoration;
     };
-  }, [beginQuickCreateExit, isQuickCreateOpen, quickCreateRoute.key]);
+  }, [beginQuickCreateExit, coveredByCreation, isQuickCreateOpen, quickCreateRoute.key]);
 
   const clearElasticPullStyles = useCallback(() => {
     if (elasticSettleTimerRef.current) {
@@ -1002,6 +1006,7 @@ export function AppShell({ bootReady, quickCreateLocation }: { bootReady: boolea
       </main>
       <BottomNavigation isQuickCreateOpen={isQuickCreateOpen} onQuickCreate={openQuickCreate} />
       <QuickCreateSheet
+        covered={coveredByCreation}
         isOpen={isQuickCreateOpen}
         isClosing={isQuickCreateClosing}
         financeHandoff={isQuickCreateClosing && quickCreateExitRef.current?.kind === 'action' && quickCreateExitRef.current.action === 'finance'}

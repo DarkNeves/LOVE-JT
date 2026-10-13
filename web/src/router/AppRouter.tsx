@@ -25,6 +25,7 @@ import { ProfileFeedPage } from '../features/profile/ProfileFeedPage';
 import { UserProfilePage } from '../features/profile/UserProfilePage';
 import { NotFoundPage } from './NotFoundPage';
 import { useSupabaseAuth } from '../features/auth/SupabaseAuthProvider';
+import { CreationRouteOverlay, creationOverlayMode } from './CreationRouteOverlay';
 
 function isAuthPath(pathname: string) {
   return (
@@ -181,6 +182,7 @@ export function AppRouter() {
   const { status, isInitialBootstrap, user, partner } = useSessionBootstrap();
   const { status: authStatus } = useSupabaseAuth();
   const pathname = location.pathname;
+  const creationOverlay = creationOverlayMode(location);
   const profileFeedOverlay = profileFeedOverlayMode(location);
   const profileFeedOverlayActive = Boolean(profileFeedOverlay);
   const settingsSubpageOverlay = settingsSubpageOverlayMode(location);
@@ -192,7 +194,12 @@ export function AppRouter() {
   const profileLocation = profileFeedOverlay?.backgroundLocation ?? settingsHubOverlay?.backgroundLocation ?? location;
   const userProfileOverlay = userProfileOverlayMode(profileLocation);
   const userProfileOverlayActive = Boolean(userProfileOverlay);
-  const surfaceCovered = Boolean(routeOverlay || userProfileOverlay);
+  const surfaceCovered = Boolean(routeOverlay || userProfileOverlay || creationOverlay);
+  useLayoutEffect(() => {
+    if (!creationOverlay) return;
+    document.documentElement.classList.add('has-creation-route-overlay');
+    return () => document.documentElement.classList.remove('has-creation-route-overlay');
+  }, [Boolean(creationOverlay)]);
   const isBootstrapLoading = authStatus === 'loading' || status === 'auth-loading'
     || (status === 'loading' && pathname !== '/reset-password');
   const [showWakeExperience, setShowWakeExperience] = useState(isBootstrapLoading);
@@ -320,7 +327,7 @@ export function AppRouter() {
           aria-hidden={surfaceCovered ? true : undefined}
           inert={surfaceCovered ? true : undefined}
         >
-          <Routes location={userProfileOverlay?.backgroundLocation ?? routeOverlay?.backgroundLocation ?? location}>
+          <Routes location={creationOverlay?.backgroundLocation ?? userProfileOverlay?.backgroundLocation ?? routeOverlay?.backgroundLocation ?? location}>
             <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
             <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
             <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
@@ -329,7 +336,7 @@ export function AppRouter() {
             <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
             <Route path="/onboarding/pair" element={<PairingPage />} />
 
-            <Route path="/app" element={<AppShell bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} quickCreateLocation={userProfileOverlay ? location : undefined} />}>
+            <Route path="/app" element={<AppShell bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} coveredByCreation={Boolean(creationOverlay)} quickCreateLocation={userProfileOverlay ? location : undefined} />}>
               <Route path="home" element={<HomePage bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} />} />
               <Route path="memories" element={<MemoriesPage />} />
               <Route path="memories/new" element={<MemoryComposerPage />} />
@@ -362,6 +369,7 @@ export function AppRouter() {
         {profileFeedOverlay ? <ProfileFeedPage mode={profileFeedOverlay.mode} overlay /> : null}
         {settingsHubOverlay ? <ProfileRouteOverlay view="hub" covered={Boolean(settingsSubpageOverlay)} /> : null}
         {settingsSubpageOverlay ? <ProfileRouteOverlay view={settingsSubpageOverlay.view} /> : null}
+        {creationOverlay ? <CreationRouteOverlay key={creationOverlay.kind} kind={creationOverlay.kind} menuBehind={creationOverlay.menuBehind} /> : null}
       </>
     );
   })();

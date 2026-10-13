@@ -272,6 +272,7 @@ export interface EventRecurrence {
 
 /** Canonical Agenda event used by every current and future event view. */
 export interface CalendarEvent {
+  monthly_goal_id?: string | null;
   id: string;
   room_id: string;
   user_1: string | null;
@@ -430,3 +431,4 @@ export type { CreditAnalyticInstallment, CreditInstallmentPage, CreditFutureMont
 export type { CreditSettlementResult, CreditInvoiceBalance, CreditInvoicePayment, CreditRefund } from '../../../backend/src/types/financeCredit';
 export type { CreditInvoicePage, CreditInvoiceDetails } from '../../../backend/src/types/financeCredit';
 export type { CreateSharedCreditPurchaseInput, SharedCreditPurchaseResult, CreateCreditFixedInput, CreditFixedResult, CreditFixedConfirmationResult } from '../../../backend/src/types/financeCredit';
+export type { FinanceExpenseChecklistItem, FinanceExpenseChecklistFields, CreateFinanceExpenseChecklistInput } from '../../../backend/src/types/financeExpenseChecklist';

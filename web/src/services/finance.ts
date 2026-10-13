@@ -20,6 +20,21 @@ import type { CreditInstallmentPage, CreditFuturePage, CreditRecurringFields, Cr
 
 export function createFinanceService(api: ApiClient) {
   return {
+    async listExpenseChecklist(month: string) {
+      return (await api.get<ApiEnvelope<import('../types/domain').FinanceExpenseChecklistItem[]>>(`/finance/expense-checklist?${new URLSearchParams({ month })}`)).data;
+    },
+    async createExpenseChecklist(input: import('../types/domain').CreateFinanceExpenseChecklistInput) {
+      return (await api.post<ApiEnvelope<import('../types/domain').FinanceExpenseChecklistItem>>('/finance/expense-checklist', input)).data;
+    },
+    async editExpenseChecklist(id: string, input: import('../types/domain').FinanceExpenseChecklistFields) {
+      return (await api.patch<ApiEnvelope<import('../types/domain').FinanceExpenseChecklistItem>>(`/finance/expense-checklist/${encodeURIComponent(id)}`, input)).data;
+    },
+    async setExpenseChecklistStatus(id: string, status: 'pending' | 'done') {
+      return (await api.patch<ApiEnvelope<import('../types/domain').FinanceExpenseChecklistItem>>(`/finance/expense-checklist/${encodeURIComponent(id)}/status`, { status })).data;
+    },
+    async removeExpenseChecklist(id: string) {
+      await api.delete(`/finance/expense-checklist/${encodeURIComponent(id)}`);
+    },
     async createSharedCreditPurchase(input: import('../types/domain').CreateSharedCreditPurchaseInput) {
       return (await api.post<ApiEnvelope<import('../types/domain').SharedCreditPurchaseResult>>('/finance/card-shared-purchases', input)).data;
     },

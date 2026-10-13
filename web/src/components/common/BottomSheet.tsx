@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { useDialogFocus } from './useDialogFocus';
+import { isIOSDevice } from '../../utils/device';
 
 interface BottomSheetProps extends PropsWithChildren {
   isOpen: boolean;
@@ -16,7 +17,7 @@ interface BottomSheetProps extends PropsWithChildren {
   ariaLabel: string;
   className?: string;
   backdropClassName?: string;
-  motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit';
+  motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary';
   onExitComplete?: () => void;
   style?: CSSProperties;
   header?: ReactNode;
@@ -38,8 +39,9 @@ export function BottomSheet({
   const reduceMotion = useReducedMotion();
   const isQuickCreateMotion = motionPreset === 'quick-create';
   const isProfileMotion = motionPreset === 'profile';
-  const isCreditMotion = motionPreset === 'credit';
+  const isCreditMotion = motionPreset === 'credit' || motionPreset === 'finance-summary';
   const isFinanceMotion = motionPreset === 'finance' || isCreditMotion;
+  const iosFinance = isFinanceMotion && motionPreset !== 'finance-summary' && isIOSDevice();
   useDialogFocus(sheetRef, isOpen, onClose);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
@@ -80,7 +82,7 @@ export function BottomSheet({
               open: (reduced: boolean) => ({
                 y: 0,
                 opacity: 1,
-                transition: { duration: reduced ? 0 : isCreditMotion ? 0.26 : isProfileMotion ? 0.36 : isFinanceMotion ? 0.26 : 0.24, ease: isCreditMotion ? [0.22, 1, 0.36, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : isFinanceMotion ? [0.22, 0.65, 0.3, 1] : [0.22, 1, 0.36, 1] }
+                transition: { duration: reduced ? 0 : iosFinance ? 0.3 : isCreditMotion ? 0.26 : isProfileMotion ? 0.36 : 0.26, ease: iosFinance ? [0.24, 0.68, 0.22, 1] : isCreditMotion ? [0.22, 1, 0.36, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : isFinanceMotion ? [0.22, 0.65, 0.3, 1] : [0.24, 0.72, 0.22, 1] }
               }),
               closed: (reduced: boolean) => ({
                 y: reduced ? 0 : isQuickCreateMotion ? 52 : '100%',

@@ -800,6 +800,7 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
               <Button
                 variant="secondary"
                 icon={<Pencil size={16} />}
+                disabled={Boolean(selectedEvent?.monthly_goal_id)}
                 onClick={() => {
                   if (!selectedEvent) return;
                   const sourceEvent = [...events, ...periodEvents]
@@ -813,7 +814,7 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
                   setIsComposerOpen(true);
                 }}
               >Editar</Button>
-              <Button variant="danger" icon={<Trash2 size={16} />} onClick={() => setIsConfirmingDelete(true)}>Excluir evento</Button>
+              <Button variant="danger" icon={<Trash2 size={16} />} disabled={Boolean(selectedEvent?.monthly_goal_id)} onClick={() => setIsConfirmingDelete(true)}>Excluir evento</Button>
             </>
           )}
         >
@@ -821,6 +822,7 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
             deleteError ? <p className="agenda-event-dialog__error" role="alert">{deleteError}</p> : null
           ) : selectedEvent ? (
             <div className="agenda-event-dialog__summary">
+              {selectedEvent.monthly_goal_id ? <p>Esta conclusão acompanha a meta. Alterações devem ser feitas pela meta.</p> : null}
               <CalendarDays size={20} aria-hidden="true" />
               <div>
                 <span>Quando</span>

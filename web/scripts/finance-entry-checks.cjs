@@ -145,6 +145,7 @@ function sheetFixture({ categoryFailure = false, viewport, finePointer = false, 
     '../../services/http': { ApiError }, '../../utils/radioKeyboard': { handleRadioGroupKeyDown() {} }, './financeEntry': entry,
     './FinanceCategorySheet': { FinanceCategorySheet: 'category-sheet' },
     './FinanceCreditSheet': { FinanceCreditSheet: 'credit-sheet' },
+    './financeSheetViewport': { useFinanceSheetViewport: () => ({ maxHeight: 760, marginBottom: 0 }) },
     './FinanceConditionalFields': { FinanceConditionalFields: 'conditional-fields' },
     './FinanceDateField': { FinanceDateField: 'date-field' }, './financeInteraction.css': {},
     './FinanceCreditPickers': { FinanceCreditCardPicker: 'card-picker', FinanceCreditInstallmentPicker: 'installment-picker' },
@@ -341,13 +342,7 @@ async function main() {
   assert.equal(neutral.field('0,00').props.autoFocus, false);
   assert.equal(neutral.field('0,00').props['data-dialog-initial-focus'], undefined, 'Dialog focus must not reopen the keyboard');
   neutral.unmount();
-  viewport.height = 400; viewport.offsetTop = 50;
-  listeners.get('resize')(); mobile.render();
-  assert.equal(mobile.style().marginBottom, 350, 'Raise sheet above overlaid keyboard');
-  assert.ok(mobile.style().maxHeight.includes('400px'), 'Constrain scrolling to visible viewport');
-  viewport.offsetTop = 100;
-  listeners.get('scroll')(); mobile.render();
-  assert.equal(mobile.style().marginBottom, 300);
+  // Actual shared viewport/keyboard behavior is exercised in finance-round-ui-checks.
   mobile.unmount(); assert.equal(listeners.size, 0);
   const desktop = sheetFixture({ finePointer: true }); await desktop.flush();
   assert.equal(desktop.field('0,00').props['data-dialog-initial-focus'], '');

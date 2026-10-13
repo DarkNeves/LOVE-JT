@@ -1,6 +1,7 @@
 import { Router } from "express";
 import * as financeController from "../controllers/financeController";
 import * as creditController from "../controllers/financeCreditController";
+import * as checklistController from '../controllers/financeExpenseChecklistController';
 
 const router = Router();
 router.use((_req, res, next) => {
@@ -9,6 +10,11 @@ router.use((_req, res, next) => {
   next();
 });
 router.get("/categories", financeController.listCategories);
+router.get('/expense-checklist', checklistController.list);
+router.post('/expense-checklist', checklistController.create);
+router.patch('/expense-checklist/:id/status', checklistController.status);
+router.patch('/expense-checklist/:id', checklistController.edit);
+router.delete('/expense-checklist/:id', checklistController.remove);
 router.get('/cards', creditController.listCards);
 router.post('/cards', creditController.createCard);
 router.get('/cards/summary', creditController.getSummary);

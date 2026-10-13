@@ -17,6 +17,7 @@ import { FinanceTransactionSheet } from '../finance/FinanceTransactionSheet';
 import { openFinanceComposer } from '../finance/openFinanceComposer';
 import { useFinanceCategories } from '../finance/useFinanceCategories';
 import { useFinanceCreditCards } from '../finance/useFinanceCreditCards';
+import { isIOSDevice } from '../../utils/device';
 
 export type QuickCreateAction = 'memory' | 'agenda' | 'note' | 'finance';
 export type QuickFinanceResult = { financeCreated: FinanceTransaction } | { financeFixedCreated: FinanceFixedOccurrence };
@@ -77,6 +78,7 @@ function CreateActionsIllustration() {
 }
 
 interface QuickCreateSheetProps {
+  covered?: boolean;
   isOpen: boolean;
   isClosing: boolean;
   financeHandoff?: boolean;
@@ -90,6 +92,7 @@ export function QuickCreateSheet({
   isOpen,
   isClosing,
   financeHandoff = false,
+  covered = false,
   onClose,
   onExitComplete,
   onAction
@@ -103,7 +106,7 @@ export function QuickCreateSheet({
     if (!isClosing) onClose();
   };
   // Keep focus ownership and the existing scroll lock until the exit finishes.
-  useDialogFocus(sheetRef, isOpen, requestClose, false);
+  useDialogFocus(sheetRef, isOpen && !covered, requestClose, false);
 
   useEffect(() => {
     if (!isOpen || !isClosing) return;
@@ -121,13 +124,15 @@ export function QuickCreateSheet({
   return createPortal(
     <div
       className={`bottom-sheet-backdrop quick-create-backdrop${isClosing ? ' is-closing' : ''}${financeHandoff ? ' is-finance-handoff' : ''}`}
+      aria-hidden={covered ? true : undefined}
+      inert={covered ? true : undefined}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) requestClose();
       }}
     >
       <section
         ref={sheetRef}
-        className="bottom-sheet quick-create-sheet"
+        className={`bottom-sheet quick-create-sheet${isIOSDevice() ? ' quick-create-sheet--ios' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label="Criar juntos"

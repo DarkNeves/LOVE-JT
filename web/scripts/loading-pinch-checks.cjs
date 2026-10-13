@@ -127,6 +127,7 @@ function bootFixture(reduced = false) {
     for (const binding of statement.importClause?.namedBindings?.elements ?? []) dependencies[name][binding.name.text] = binding.name.text;
   }
   Object.assign(dependencies, {
+    './CreationRouteOverlay': { creationOverlayMode: () => null, CreationRouteOverlay: 'creation-layer' },
     react,
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' },
     'react-router-dom': { ...dependencies['react-router-dom'], useLocation: () => ({ pathname: state.pathname, search: '', state: null }), useNavigate: () => () => {} },

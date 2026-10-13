@@ -4,13 +4,14 @@ import { BottomSheet } from '../../components/common/BottomSheet';
 import { useCreditSheetViewport } from './FinanceCreditFeedback';
 
 /** Presentation only; focus, system back and motion stay with BottomSheet. */
-export function FinanceCreditSheet({ isOpen, title, ariaLabel = title, onClose, closeLabel = 'Fechar', onBack, backLabel = 'Voltar', busy = false, action, roomy = false, className = '', onExitComplete, children }: PropsWithChildren<{
+export function FinanceCreditSheet({ isOpen, title, ariaLabel = title, onClose, closeLabel = 'Fechar', onBack, backLabel = 'Voltar', busy = false, action, roomy = false, className = '', motionPreset = 'credit', onExitComplete, children }: PropsWithChildren<{
   isOpen: boolean; title: string; ariaLabel?: string; onClose: () => void; closeLabel?: string;
   onBack?: () => void; backLabel?: string; busy?: boolean; action?: ReactNode; roomy?: boolean; className?: string;
   onExitComplete?: () => void;
+  motionPreset?: 'credit' | 'finance-summary';
 }>) {
   const viewport = useCreditSheetViewport(isOpen);
-  return <BottomSheet isOpen={isOpen} onClose={() => { if (!busy) onClose(); }} ariaLabel={ariaLabel} motionPreset="credit" onExitComplete={onExitComplete}
+  return <BottomSheet isOpen={isOpen} onClose={() => { if (!busy) onClose(); }} ariaLabel={ariaLabel} motionPreset={motionPreset} onExitComplete={onExitComplete}
     className={`finance-credit-sheet ${className}`} backdropClassName="finance-credit-backdrop"
     style={{ ...viewport, ...(roomy && viewport ? { minHeight: Math.min(540, viewport.maxHeight) } : {}) }}
     header={<header className="finance-credit-sheet__header">

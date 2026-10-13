@@ -1,0 +1,46 @@
+.finance-checklist { min-width: 0; }
+.finance-checklist__month { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; margin: -4px 0 8px; }
+.finance-checklist__month .icon-button { width: 44px; height: 44px; background: transparent; border: 0; }
+.finance-checklist__month span { text-align: center; text-transform: capitalize; color: var(--text-strong); font-size: 12px; }
+.finance-checklist__history { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--text-muted); font-size: 10px; }
+.finance-checklist__history button { min-height: 44px; background: transparent; color: var(--control-foreground); cursor: pointer; white-space: nowrap; }
+.finance-checklist__competence { margin: 0; color: var(--text-muted); font-size: 12px; text-transform: capitalize; }
+#finance-expense-checklist .icon-button.finance-checklist__add { width: 44px; height: 44px; flex: 0 0 auto; color: var(--text-strong); background: color-mix(in srgb, var(--color-primary) 12%, var(--surface-muted)); border: 1px solid var(--border-soft); border-radius: 50%; }
+.finance-checklist__totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 0 12px; border-bottom: 1px solid var(--border); }
+.finance-checklist__totals div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.finance-checklist__totals small { color: var(--text-muted); font-size: 10px; }
+.finance-checklist__totals strong { color: var(--text-strong); font-size: 12px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.finance-checklist__totals--large { grid-template-columns: minmax(0, 1fr); }
+.finance-checklist__totals--large div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; gap: 8px; }
+.finance-checklist__totals--large strong { text-align: right; }
+.finance-checklist__list { list-style: none; margin: 4px 0 0; padding: 0; }
+.finance-checklist__list--expanded { max-height: 380px; overflow-y: auto; overscroll-behavior: contain; }
+.finance-checklist__list li { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid var(--border); }
+.finance-checklist__list li:last-child { border-bottom: 0; }
+.finance-checklist__checkbox { width: 44px; min-width: 44px; min-height: 48px; display: grid; place-items: center; color: var(--text-muted); background: transparent; border: 0; cursor: pointer; }
+.finance-checklist__checkbox > span { display: grid; place-items: center; width: 21px; height: 21px; border: 1.5px solid var(--text-muted); border-radius: 6px; }
+.finance-checklist__checkbox[aria-checked=true] > span { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-on-primary, #fff); }
+.finance-checklist__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; flex: 1; min-width: 0; min-height: 52px; padding: 9px 0; color: var(--text-strong); background: transparent; border: 0; text-align: left; cursor: pointer; }
+.finance-checklist__row > span { min-width: 0; align-self: center; }
+.finance-checklist__row strong { font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.finance-checklist__row b { font-size: 11px; align-self: center; max-width: 110px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.finance-checklist__row--large { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.finance-checklist__row--large b { max-width: none; }
+.finance-checklist__row small { display: block; font-size: 10px; margin-top: 2px; color: var(--text-muted); }
+.finance-checklist__list [data-status=done] .finance-checklist__row { color: var(--text-muted); }
+.finance-checklist__list [data-status=done] strong { text-decoration: line-through; }
+.finance-checklist__expand { width: 100%; min-height: 44px; padding: 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text-muted); font-size: 12px; cursor: pointer; }
+.finance-checklist__empty { padding: 12px 0 0; text-align: center; color: var(--text-muted); font-size: 12px; }
+.finance-checklist__empty p { margin: 0; }
+.finance-checklist__error { font-size: 12px; color: var(--text-muted); }
+.finance-checklist__skeleton { display: grid; gap: 9px; padding: 8px 0; }
+.finance-checklist__skeleton span { height: 30px; background: var(--surface-muted); border-radius: 8px; animation: finance-checklist-pulse 1s ease-in-out infinite alternate; }
+.finance-checklist-sheet form { display: grid; gap: 18px; }
+.finance-checklist-sheet label { display: grid; gap: 8px; font-size: 13px; color: var(--text-strong); }
+.finance-checklist-sheet input { width: 100%; min-width: 0; min-height: 46px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-muted); color: var(--text-strong); font-size: 16px; }
+.finance-checklist__amount-input { display: flex; gap: 8px; align-items: center; }
+.finance-checklist__dialog-title { overflow-wrap: anywhere; }
+.finance-checklist__checkbox:focus-visible, .finance-checklist__row:focus-visible, .finance-checklist__expand:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; border-radius: 8px; }
+@keyframes finance-checklist-pulse { from { opacity: .55; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .finance-checklist__skeleton span { animation: none; } }
+

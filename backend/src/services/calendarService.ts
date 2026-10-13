@@ -77,6 +77,9 @@ export async function updateEvent(input: UpdateCalendarEventInput) {
   await getRoomForMember(input.room_id, input.requester_user_id);
   const existing = await calendarModel.getEvent(input.event_id, input.room_id);
   if (!existing) return null;
+  if (existing.monthly_goal_id) {
+    throw new Error("User is not authorized to edit a goal completion event");
+  }
   if (existing.scope === "personal" && existing.owner_user_id !== input.requester_user_id) {
     throw new Error("User is not authorized to edit this event");
   }
@@ -159,6 +162,10 @@ export async function deleteEvent(input: {
   requester_user_id: string;
 }) {
   await getRoomForMember(input.room_id, input.requester_user_id);
+  const existing = await calendarModel.getEvent(input.event_id, input.room_id);
+  if (existing?.monthly_goal_id) {
+    throw new Error("User is not authorized to delete a goal completion event");
+  }
   const deleted = await calendarModel.deleteEvent(input.event_id, input.room_id);
   if (deleted) publishAvailabilityInvalidation(input.room_id);
   return deleted;

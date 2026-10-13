@@ -16,18 +16,20 @@ const refreshStage = process.env.FINANCE_CREDIT_REFRESH_UI === '1';
 const multicardStage = process.env.FINANCE_CREDIT_MULTICARD_UI === '1';
 const nubankImageStage = process.env.FINANCE_CREDIT_NUBANK_IMAGE_UI === '1';
 const financeUxStage = process.env.FINANCE_VISUAL_UX_UI === '1';
+const checklistStage = process.env.FINANCE_EXPENSE_CHECKLIST_UI === '1';
+const financeRoundStage = process.env.FINANCE_ROUND_UI === '1';
 const ledgerStage = process.env.FINANCE_LEDGER_UI === '1';
-const monthSummaryStage = process.env.FINANCE_MONTH_SUMMARY_UI === '1' || ledgerStage || integrationStage || refreshStage || multicardStage || nubankImageStage;
+const monthSummaryStage = process.env.FINANCE_MONTH_SUMMARY_UI === '1' || ledgerStage || integrationStage || refreshStage || multicardStage || nubankImageStage || checklistStage || financeRoundStage;
 const generalStage = process.env.FINANCE_GENERAL_UI === '1';
 const interactionStage = process.env.FINANCE_INTERACTION_UI === '1';
-const payerStage = process.env.FINANCE_PAYER_UI === '1' || interactionStage || ledgerStage || integrationStage || refreshStage || multicardStage || nubankImageStage || financeUxStage;
+const payerStage = process.env.FINANCE_PAYER_UI === '1' || interactionStage || ledgerStage || integrationStage || refreshStage || multicardStage || nubankImageStage || financeUxStage || financeRoundStage;
 const visualStage = process.env.FINANCE_CREDIT_VISUAL_UI === '1';
 const settlementStage = process.env.FINANCE_CREDIT_SETTLEMENTS_UI === '1';
 const refinementStage = process.env.FINANCE_CREDIT_REFINEMENT_UI === '1';
 const installmentStage = process.env.FINANCE_CREDIT_INSTALLMENTS_UI === '1';
 const purchaseStage = process.env.FINANCE_CREDIT_PURCHASE_UI === '1' || installmentStage || settlementStage || refinementStage || visualStage || homeStage || monthSummaryStage || generalStage || payerStage;
 const root = path.resolve(__dirname,'..');
-const cache = path.join(root,`node_modules/.cache/finance-credit-ui/${financeUxStage?'preview-visual-ux':homeStage?'preview-home':'preview'}`);
+const cache = path.join(root,`node_modules/.cache/finance-credit-ui/${financeRoundStage?'preview-round':checklistStage?'preview-checklist':financeUxStage?'preview-visual-ux':homeStage?'preview-home':'preview'}`);
 function loadWeb(file, dependencies={}) {
   const exports = {};
   const code = ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),
@@ -98,6 +100,9 @@ async function main() {
     await db.exec(fs.readFileSync(path.resolve(root,'../backend/supabase/migrations/202610120003_finance_credit_fixed_confirmation.sql'),'utf8'));
     await db.exec(fs.readFileSync(path.resolve(root,'../backend/supabase/migrations/202610120004_finance_credit_schedule_existing_recurring.sql'),'utf8'));
     await db.exec(fs.readFileSync(path.resolve(root,'../backend/supabase/migrations/202610120005_finance_nubank_purchase_month.sql'),'utf8'));
+    await db.exec(fs.readFileSync(path.resolve(root,'../backend/supabase/migrations/202610120006_finance_expense_checklist.sql'),'utf8'));
+    await db.exec(fs.readFileSync(path.resolve(root,'../backend/supabase/migrations/202610120007_finance_expense_checklist_month.sql'),'utf8'));
+    const checklistControllers = require('./finance-expense-checklist-fixture.cjs').checklistLayers(db).controllers;
     // Match the browser's existing civil clock; test fixture only.
     await db.exec("create or replace function public.finance_credit_today() returns date language sql stable set search_path='' as $$ select date '2026-10-08'; $$;");
     await identity(self);
@@ -145,12 +150,12 @@ async function main() {
     fs.writeFileSync(path.join(cache,'services.ts'),`import {createFinanceService} from ${source('src/services/finance.ts')};
       import {ApiClient} from ${source('src/services/http.ts')};
       const finance=createFinanceService(new ApiClient('',async()=>null)); export const useAppServices=()=>({finance});`);
-    fs.writeFileSync(path.join(cache,'session.ts'),`export const useSessionBootstrap=()=>{const id=(window as any).__fixtureUser??'${self}';return{room:{room_id:'ROOM'},userId:id,user:{username:'Maria Silva'},partner:{user_id:id==='${self}'?'${partner}':'${self}',username:'Amor'}};};`);
+    fs.writeFileSync(path.join(cache,'session.ts'),`export const useSessionBootstrap=()=>{const id=(window as any).__fixtureUser??new URLSearchParams(location.search).get('fixtureUser')??'${self}';return{room:{room_id:'ROOM'},userId:id,user:{username:'Maria Silva'},partner:{user_id:id==='${self}'?'${partner}':'${self}',username:'Amor'}};};`);
     fs.writeFileSync(path.join(cache,'main.tsx'),`import React from 'react';import{createRoot}from'react-dom/client';import{BrowserRouter}from'react-router-dom';
       import{FinancePage}from ${source('src/features/finance/FinancePage.tsx')};
       import ${source('src/styles/tokens.css')};import ${source('src/styles/global.css')};import ${source('src/styles/components.css')};import ${source('src/styles/pages.css')};
       createRoot(document.getElementById('root')!).render(<BrowserRouter><FinancePage/></BrowserRouter>);`);
-    if(financeUxStage){
+    if(financeUxStage || financeRoundStage){
       fs.writeFileSync(path.join(cache,'tabs.tsx'),`import React,{useRef}from'react';import{FinancePage}from ${source('src/features/finance/FinancePage.tsx')};import{PageTransition}from ${source('src/components/motion/LoveMotion.tsx')};
         export function MainTabPage({path}:{path:string}){const id=useRef(Math.random());return path==='/app/finance'?<div data-finance-instance={id.current}><FinancePage/></div>:<PageTransition><div style={{height:1900}}><h1>{path}</h1></div></PageTransition>;}`);
       fs.writeFileSync(path.join(cache,'quick.tsx'),'export const QuickCreateSheet=()=>null;');
@@ -160,7 +165,7 @@ async function main() {
     }
     await esbuild.build({entryPoints:[path.join(cache,'main.tsx')],outdir:path.join(cache,'built'),bundle:true,splitting:true,format:'esm',jsx:'automatic',
       define:{'import.meta.env.PROD':'false'},loader:{'.ttf':'file','.svg':'file'},logLevel:'silent',plugins:[{name:'local-fixtures',setup(build){
-        if(financeUxStage){build.onResolve({filter:/^\.\/MainTabPage$/},()=>({path:path.join(cache,'tabs.tsx')}));build.onResolve({filter:/features\/create\/CreateTogetherPage$/},()=>({path:path.join(cache,'quick.tsx')}));}
+        if(financeUxStage || financeRoundStage){build.onResolve({filter:/^\.\/MainTabPage$/},()=>({path:path.join(cache,'tabs.tsx')}));if(!financeRoundStage)build.onResolve({filter:/features\/create\/CreateTogetherPage$/},()=>({path:path.join(cache,'quick.tsx')}));}
         build.onResolve({filter:/\/services\/AppServicesProvider$/},()=>({path:path.join(cache,'services.ts')}));
         build.onResolve({filter:/\/auth\/SessionBootstrapProvider$/},()=>({path:path.join(cache,'session.ts')}));
       }}]});
@@ -171,6 +176,15 @@ async function main() {
         if(url.pathname.startsWith('/finance/')) {
           const method=req.method;const recorded={method,path:url.pathname,query:Object.fromEntries(url.searchParams)};requests.push(recorded);
           res.setHeader('Content-Type','application/json');
+          if(url.pathname.startsWith('/finance/expense-checklist')) {
+            let body='';for await(const chunk of req)body+=chunk;
+            const request={body:body?JSON.parse(body):{},query:Object.fromEntries(url.searchParams),params:{id:url.pathname.split('/')[3]},user:{id:apiUserId}};recorded.body=request.body;
+            const action=method==='GET'?'list':method==='POST'?'create':method==='DELETE'?'remove':url.pathname.endsWith('/status')?'status':'edit';
+            if(action==='list'&&purchaseFault.failChecklistRead){purchaseFault.failChecklistRead=false;res.statusCode=503;res.end(JSON.stringify({error:'Anotações indisponíveis. Tente novamente.'}));return;}
+            if(action==='status'&&purchaseFault.failChecklistToggle){purchaseFault.failChecklistToggle=false;await new Promise(r=>setTimeout(r,500));res.statusCode=503;res.end(JSON.stringify({error:'Falha ao marcar. Tente novamente.'}));return;}
+            const response={status(code){res.statusCode=code;return this;},json(payload){res.end(JSON.stringify(payload));},send(){res.end();}};
+            await checklistControllers[action](request,response,error=>{throw error;});return;
+          }
           if(url.pathname.startsWith('/finance/card')) {
             let body='';for await(const chunk of req)body+=chunk;
             const query=Object.fromEntries(url.searchParams),match=url.pathname.match(/^\/finance\/cards\/([^/]+)(\/(?:archive|future|invoices))?$/),ruleMatch=url.pathname.match(/^\/finance\/card-recurring\/([^/]+)(\/(?:cancel|schedule))?$/);
@@ -257,8 +271,10 @@ async function main() {
     page=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true,locale:'pt-BR',timezoneId:'America/Manaus',reducedMotion:'reduce'});
     page.on('pageerror',error=>browserErrors.push(error.message));
     await page.addInitScript(()=>{const RealDate=Date;window.__financeFixtureNow=new RealDate('2026-10-08T12:00:00-04:00').getTime();window.Date=class extends RealDate{constructor(...args){super(...(args.length?args:[window.__financeFixtureNow]));}static now(){return window.__financeFixtureNow;}};});
-    const url=`http://127.0.0.1:${server.address().port}${financeUxStage?'/app/finance':''}`;
+    const url=`http://127.0.0.1:${server.address().port}${financeUxStage || financeRoundStage?'/app/finance':''}`;
     await page.goto(url);
+    if(financeRoundStage){await require('./finance-round-ui-checks.cjs').run({page,fixture,requests,browserErrors,url,cache,loadWeb,controllers});return;}
+    if(checklistStage){await require('./finance-expense-checklist-ui-checks.cjs').run({page,fixture,requests,browserErrors,url,cache,purchaseFault,setUser:async id=>{await identity(id);apiUserId=id;}});return;}
     if(financeUxStage){await require('./finance-visual-ux-ui-checks.cjs').run({page,fixture,requests,browserErrors,url,cache});return;}
     if(purchaseStage) {
       await require(nubankImageStage?'./finance-credit-nubank-image-ui-checks.cjs':multicardStage?'./finance-credit-multicard-ui-checks.cjs':refreshStage?'./finance-credit-refresh-ui-checks.cjs':integrationStage?'./finance-credit-integrations-ui-checks.cjs':ledgerStage?'./finance-ledger-ui-checks.cjs':interactionStage?'./finance-interaction-ui-checks.cjs':payerStage?'./finance-payer-ui-checks.cjs':generalStage?'./finance-general-ui-checks.cjs':monthSummaryStage?'./finance-month-summary-ui-checks.cjs':homeStage?'./finance-credit-home-ui-checks.cjs':visualStage?'./finance-credit-visual-ui-checks.cjs':refinementStage?'./finance-credit-refinement-ui-checks.cjs':settlementStage?'./finance-credit-settlements-ui-checks.cjs':installmentStage?'./finance-credit-installments-ui-checks.cjs':'./finance-credit-purchase-ui-checks.cjs').run({page,fixture,requests,browserErrors,purchaseFault,cache,loadWeb,url,controllers,model,setUser:async id=>{await identity(id);apiUserId=id;}});

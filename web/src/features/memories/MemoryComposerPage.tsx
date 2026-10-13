@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Heart, ImagePlus, Pencil, RotateCcw, Send, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Crop, Heart, ImagePlus, Pencil, RotateCcw, Send, Star, Trash2 } from 'lucide-react';
 import {
   type ChangeEvent,
   type FormEvent,
@@ -37,6 +37,7 @@ import {
 import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { MemoryMediaLayout } from './MemoryMediaLayout';
+import { MemoryCropGuide } from './MemoryCropGuide';
 
 const CAPTION_LIMIT = 280;
 const IMAGE_FILE_EXTENSION = /\.(?:avif|gif|heic|heif|jpe?g|png|webp)$/i;
@@ -84,7 +85,8 @@ function FramingPreview({
   onChange,
   onNaturalAspect,
   frameAspectRatio,
-  interactive = true
+  interactive = true,
+  cropping = false
 }: {
   previewUrl: string;
   format: MemoryAspectRatio;
@@ -94,6 +96,7 @@ function FramingPreview({
   onNaturalAspect: (aspectRatio: number) => void;
   frameAspectRatio?: number;
   interactive?: boolean;
+  cropping?: boolean;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
@@ -122,9 +125,8 @@ function FramingPreview({
       animationFrameRef.current = 0;
       if (!imageRef.current) return;
       const current = framingRef.current;
-      imageRef.current.style.objectPosition = `${current.x}% ${current.y}%`;
-      imageRef.current.style.transformOrigin = `${current.x}% ${current.y}%`;
-      imageRef.current.style.transform = `scale(${current.zoom})`;
+      const translation = translationFor(current);
+      imageRef.current.style.transform = `translate3d(${translation.x}px, ${translation.y}px, 0) scale(${current.zoom})`;
     });
   };
 
@@ -138,6 +140,9 @@ function FramingPreview({
     const imageWidth = image.naturalWidth * coverScale;
     const imageHeight = image.naturalHeight * coverScale;
     metricsRef.current = { frameWidth, frameHeight, imageWidth, imageHeight };
+    image.style.width = `${imageWidth}px`; image.style.height = `${imageHeight}px`;
+    image.style.left = `${(frameWidth - imageWidth) / 2}px`; image.style.top = `${(frameHeight - imageHeight) / 2}px`;
+    image.style.objectPosition = '50% 50%'; image.style.transformOrigin = 'center';
     paint(framingRef.current);
   };
 
@@ -214,9 +219,7 @@ function FramingPreview({
   useLayoutEffect(() => {
     framingRef.current = framing;
     if (!imageRef.current) return;
-    imageRef.current.style.objectPosition = `${framing.x}% ${framing.y}%`;
-    imageRef.current.style.transformOrigin = `${framing.x}% ${framing.y}%`;
-    imageRef.current.style.transform = `scale(${framing.zoom})`;
+    paint(framing);
   }, [framing]);
 
   useEffect(() => {
@@ -258,7 +261,7 @@ function FramingPreview({
       <div
         ref={frameRef}
         data-custom-pinch={interactive && !disabled ? 'true' : undefined}
-        className={`photo-composer has-photo${interactive ? '' : ' is-preview'}`}
+        className={`photo-composer has-photo${interactive ? '' : ' is-preview'}${cropping ? ' is-cropping' : ''}`}
         style={{
           aspectRatio: frameAspectRatio ?? memoryAspectRatioCss[format],
           ...(frameAspectRatio ? {
@@ -338,6 +341,7 @@ function FramingPreview({
           src={previewUrl}
           alt="Prévia do enquadramento final da memória"
           draggable={false}
+          decoding="async"
           onLoad={(event) => {
             const image = event.currentTarget;
             if (image.naturalWidth && image.naturalHeight) {
@@ -347,25 +351,9 @@ function FramingPreview({
           }}
         />
         {interactive ? <span className="memory-framing__hint">Arraste · use dois dedos para ampliar</span> : null}
+        {cropping ? <MemoryCropGuide /> : null}
       </div>
-      {interactive ? <div className="memory-framing__controls">
-        <label>
-          <span>Zoom</span>
-          <input
-            type="range"
-            min="1"
-            max="3"
-            step="0.01"
-            value={framing.zoom}
-            disabled={disabled}
-            aria-label="Zoom da foto"
-            onChange={(event) => {
-              const next = { ...framingRef.current, zoom: Number(event.target.value) };
-              paint(next);
-              onChange(next);
-            }}
-          />
-        </label>
+      {interactive && !cropping ? <div className="memory-framing__controls">
         <button
           type="button"
           onClick={() => {
@@ -455,7 +443,7 @@ function PublishingOverlay({
   );
 }
 
-export function MemoryComposerPage() {
+export function MemoryComposerPage({ routeOverlay = false, onRequestClose }: { routeOverlay?: boolean; onRequestClose?: () => void } = {}) {
   const navigate = useNavigate();
   const { posts, profiles, cloudinary } = useAppServices();
   const { room, userId } = useSessionBootstrap();
@@ -467,6 +455,7 @@ export function MemoryComposerPage() {
   const [photoSelectionTargetId, setPhotoSelectionTargetId] = useState<string | null>(null);
   const [editingPhotoId, setEditingPhotoId] = useState<string | null>(null);
   const [editingFraming, setEditingFraming] = useState<MemoryFraming | null>(null);
+  const [cropFraming, setCropFraming] = useState<MemoryFraming | null>(null);
   const [format, setFormat] = useState<MemoryAspectRatio>('1:1');
   const [layout, setLayout] = useState<MemoryLayout>('single');
   const [momentDate, setMomentDate] = useState(today);
@@ -561,6 +550,7 @@ export function MemoryComposerPage() {
   };
 
   const closePhotoEditor = () => {
+    if (cropFraming) { setCropFraming(null); return; }
     setEditingPhotoId(null);
     setEditingFraming(null);
   };
@@ -693,9 +683,9 @@ export function MemoryComposerPage() {
   };
 
   return (
-    <PageTransition>
+    <PageTransition entrance="premium" flushTop={routeOverlay}>
       <div className="app-page composer-page">
-        <button className="back-link page-back page-back--filled" type="button" onClick={() => navigate(-1)} disabled={isPublishing}>
+        <button className="back-link page-back page-back--filled" type="button" onClick={() => onRequestClose ? onRequestClose() : navigate(-1)} disabled={isPublishing}>
           <ArrowLeft size={17} /> Voltar
         </button>
         <PageHeader eyebrow="UM NOVO CAPÍTULO" title="Nova memória" description="Escolha uma ou mais fotos e conte um pedacinho desse momento." />
@@ -998,8 +988,8 @@ export function MemoryComposerPage() {
           <span className="memory-options-sheet__handle" aria-hidden="true" />
           <header>
             <span className="eyebrow">AJUSTE DA FOTO</span>
-            <h2>{editingPhoto ? `Editar foto ${editingPhoto.order + 1} de ${photos.length}` : 'Editar foto'}</h2>
-            <p>Ajuste o enquadramento apenas desta imagem.</p>
+            <h2>{cropFraming ? 'Recortar imagem' : editingPhoto ? `Editar foto ${editingPhoto.order + 1} de ${photos.length}` : 'Editar foto'}</h2>
+            <p>{cropFraming ? 'O que está dentro da moldura ficará na memória.' : 'Ajuste o enquadramento apenas desta imagem.'}</p>
           </header>
           <div className="memory-photo-sheet__body">
             {editingPhoto && editingFraming ? (
@@ -1016,16 +1006,18 @@ export function MemoryComposerPage() {
                   previewUrl={editingPhoto.previewUrl}
                   format={format}
                   frameAspectRatio={memoryMediaCellAspectRatio(resolvedLayout, photos.length, editingPhoto.order, format)}
-                  framing={editingFraming}
+                  framing={cropFraming ?? editingFraming}
+                  cropping={Boolean(cropFraming)}
                   disabled={false}
-                  onChange={setEditingFraming}
+                  onChange={cropFraming ? setCropFraming : setEditingFraming}
                   onNaturalAspect={() => undefined}
                 />
               </div>
             ) : null}
           </div>
+          {!cropFraming ? <Button variant="secondary" icon={<Crop size={17} />} onClick={() => { if (editingFraming) setCropFraming({ ...editingFraming }); }}>Recortar imagem</Button> : null}
           <footer className="memory-photo-sheet__footer">
-              {editingPhoto ? (
+              {editingPhoto && !cropFraming ? (
                 <Button
                   variant="danger"
                   icon={<Trash2 size={16} />}
@@ -1037,7 +1029,7 @@ export function MemoryComposerPage() {
                 >Remover</Button>
               ) : null}
               <Button variant="ghost" onClick={closePhotoEditor}>Cancelar</Button>
-              <Button onClick={savePhotoFraming}>Salvar</Button>
+              <Button onClick={() => { if (cropFraming) { setEditingFraming(cropFraming); setCropFraming(null); } else savePhotoFraming(); }}>{cropFraming ? 'Concluir' : 'Salvar'}</Button>
           </footer>
         </BottomSheet>
         {publishingStage !== 'idle' ? (

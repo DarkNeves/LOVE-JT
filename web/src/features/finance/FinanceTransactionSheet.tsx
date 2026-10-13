@@ -1,5 +1,5 @@
 import { ChevronDown, X } from 'lucide-react';
-import { lazy, Suspense, type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { Button } from '../../components/common/Button';
@@ -24,28 +24,10 @@ import { FinanceConditionalFields } from './FinanceConditionalFields';
 import { FinanceDateField } from './FinanceDateField';
 import './financeCredit.css';
 import './financeInteraction.css';
+import { useFinanceSheetViewport } from './financeSheetViewport';
 
 const FinanceCreditComposer = lazy(() => import('./FinanceCreditComposer').then(module => ({ default: module.FinanceCreditComposer })));
 
-function useSheetViewport(isOpen: boolean) {
-  const [style, setStyle] = useState<CSSProperties>();
-  useEffect(() => {
-    if (!isOpen || !window.visualViewport) return;
-    const viewport = window.visualViewport;
-    const update = () => setStyle({
-      maxHeight: `max(0px, ${viewport.height}px - max(40px, env(safe-area-inset-top)))`,
-      marginBottom: Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop),
-    });
-    update();
-    viewport.addEventListener('resize', update);
-    viewport.addEventListener('scroll', update);
-    return () => {
-      viewport.removeEventListener('resize', update);
-      viewport.removeEventListener('scroll', update);
-    };
-  }, [isOpen]);
-  return style;
-}
 
 function SegmentedControl<T extends string>({ label, value, options, disabled, onChange }: {
   label: string; value: T; options: readonly { id: T; label: string; disabled?: boolean }[];
@@ -73,7 +55,7 @@ const SHARED_PAYMENTS = [{ id: 'cash', label: 'Saldo / débito' }, { id: 'credit
 
 function inputToUpdate({ room_id: _roomId, ...update }: CreateFinanceTransactionInput) { return update; }
 
-export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSaved, onFixedSaved, editingFixed, onFixedEdited, onDeleteFixed, onExitComplete, quickCreateEntry = false, autoFocusAmount = true,
+export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSaved, onFixedSaved, editingFixed, onFixedEdited, onDeleteFixed, onExitComplete, autoFocusAmount = true,
   allowCredit = false, creditStore, initialPaymentMethod = 'cash', initialCardId = '', onCreditSaved, onIntegratedCreditSaved, editingRecurring, onRecurringEdited, partnerId = '', editingTransaction }: {
   isOpen: boolean; roomId: string; userId: string; onClose: () => void; onSaved: (row: FinanceTransaction) => void;
   onFixedSaved: (row: FinanceFixedOccurrence) => void;
@@ -132,7 +114,7 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
   const categoryErrorId = useId();
   const categoryLabelId = useId();
   const categoryValueId = useId();
-  const sheetStyle = useSheetViewport(isOpen);
+  const sheetStyle = useFinanceSheetViewport(isOpen);
   const compatibleCategories = compatibleFinanceCategories(categories, type, scope, roomId);
 
   useEffect(() => {
@@ -249,7 +231,7 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
   return (
     <>
     <BottomSheet isOpen={isOpen} onClose={requestClose} ariaLabel={editingTransaction ? 'Editar movimentação' : editingRecurring ? 'Editar recorrência' : editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}
-      className={`finance-transaction-sheet${isCredit ? ' finance-transaction-sheet--credit' : ''}`} style={sheetStyle} onExitComplete={onExitComplete} motionPreset={isCredit ? 'credit' : quickCreateEntry ? 'finance' : 'default'}
+      className={`finance-transaction-sheet${isCredit ? ' finance-transaction-sheet--credit' : ''}`} style={sheetStyle} onExitComplete={onExitComplete} motionPreset={isCredit ? 'credit' : 'finance'}
       header={<header className="finance-transaction-sheet__header">
         <h2>{editingTransaction ? 'Editar movimentação' : editingRecurring ? 'Editar recorrência' : editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}</h2>
         <button type="button" className="icon-button" onClick={requestClose} disabled={isSaving}

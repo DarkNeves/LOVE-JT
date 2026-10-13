@@ -1,6 +1,6 @@
 import {
   ChevronLeft, ChevronRight,
-  Plus, CreditCard, ReceiptText, UsersRound,
+  Plus, ReceiptText, UsersRound,
 } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -12,15 +12,13 @@ import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { MainTabMotionContext, PageTransition } from '../../components/motion/LoveMotion';
 import type { FinanceFixedExpense, FinanceFixedOccurrence, FinanceTransaction, ListFinanceTransactionsInput, CreditRecurringRule } from '../../types/domain';
 import { handleRadioGroupKeyDown } from '../../utils/radioKeyboard';
-import { formatDateOnly } from '../../utils/date';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { HomeSection } from '../home/HomeSection';
 import { FinanceTransactionSheet } from './FinanceTransactionSheet';
 import { FinanceToast } from './FinanceToast';
-import { financeAnalyticMovements, financeCashTotals, financeMonthRange, financeTotals, formatFinanceCents, formatFinanceResult } from './financeMonth';
+import { financeAnalyticMovements, financeCashTotals, financeMonthRange, financeTotals, formatFinanceCents } from './financeMonth';
 import { useFinanceMonth } from './useFinanceMonth';
 import { useFinanceCategories } from './useFinanceCategories';
-import { financeCategoryIcon } from './financeCategoryIcons';
 import { useFinanceFixed } from './useFinanceFixed';
 import { FinanceScheduledCard } from './FinanceScheduledCard';
 import { FinanceCategoryTotalsCard } from './FinanceCategoryTotalsCard';
@@ -34,6 +32,9 @@ import { FinanceCreditSummaryCard } from './FinanceCreditSummaryCard';
 import { FinanceMonthSummary } from './FinanceMonthSummary';
 import { FinanceTransactionOptionsSheet } from './FinanceTransactionOptionsSheet';
 import './financeInteraction.css';
+import { FinanceExpenseChecklistCard } from './FinanceExpenseChecklistCard';
+import { FinanceMovementsList } from './FinanceMovementsList';
+import { FinanceCreditSheet } from './FinanceCreditSheet';
 
 type FinanceView = ListFinanceTransactionsInput['view'];
 
@@ -106,6 +107,9 @@ export function FinancePage() {
     return new Date(today.getFullYear(), today.getMonth(), 1, 12);
   });
   const isCouple = selectedView === 'couple';
+  const [allMovementsOpen, setAllMovementsOpen] = useState(false);
+  const pendingMovementAction = useRef<{ row: FinanceTransaction } | { id: string; date: string } | null>(null);
+  useEffect(() => { pendingMovementAction.current = null; setAllMovementsOpen(false); }, [selectedView, selectedMonth, userId]);
   const partnerName = partner?.username?.trim() || 'Seu amor';
   const data = useFinanceMonth(room?.room_id ?? '', userId ?? '', selectedView, selectedMonth);
   const savings = useFinanceSavings(room?.room_id ?? '', userId ?? '', !isCouple);
@@ -321,49 +325,37 @@ export function FinancePage() {
           <FinanceCategoryTotalsCard transactions={data.transactions} categories={categoryById} ready={summaryReady}
             installments={monthlyInstallments} error={summaryError} onRetry={retrySummary} />
 
-          <HomeSection title="Movimentações" icon={ReceiptText} naturalHeight>
+          {userId ? <FinanceExpenseChecklistCard key={userId} userId={userId} visible={!isCouple} /> : null}
+          <HomeSection id="finance-movements" title="Movimentações" icon={ReceiptText} naturalHeight>
             {summaryError ? <ErrorState compact title={summaryReady ? 'Não foi possível atualizar' : 'Movimentações indisponíveis'} message={summaryError} onRetry={retrySummary} /> : null}
             {!summaryReady && !summaryError ? <p role="status">Atualizando movimentações do mês…</p> : null}
             {monthlyMovements.length > 0 ? (
-              <ul className="finance-transactions finance-movement-list">
-                {monthlyMovements.map((movement) => {
-                  const row = transactionById.get(movement.id);
-                  const card = movement.cardId ? cardById.get(movement.cardId) : undefined;
-                  const category = movement.categoryId ? categoryById.get(movement.categoryId) : undefined;
-                  const Icon = category ? financeCategoryIcon(category) : movement.paymentMethod === 'credit_card' ? CreditCard : financeCategoryIcon(category);
-                  const actionable = Boolean(row && row.owner_user_id === userId && row.source !== 'credit_invoice_payment' && !row.credit_purchase_id);
-                  const cardAction = Boolean(card && movement.cardId);
-                  const origin = (movement.cardId ? card?.name ?? 'Cartão de crédito'
-                    : movement.paymentMethod === 'credit_card' ? 'Do casal · Cartão de crédito' : movement.type === 'income' ? 'Entrada · Conta' : 'Saída · Conta')
-                    + (movement.recurring ? ' · Recorrente' : '')
-                    + (movement.installmentCount && movement.installmentCount > 1 && !movement.adjustment ? ` · ${movement.installmentNumber}/${movement.installmentCount}` : '')
-                    + (movement.adjustment ? ' · Estorno' : '');
-                  const Row = actionable || cardAction ? 'button' : 'div';
-                  return (
-                    <li key={movement.id} data-movement-id={movement.id}>
-                    <Row className={`finance-transaction finance-transaction--${movement.type}`} {...(actionable || cardAction ? {
-                      type: 'button' as const, 'aria-label': actionable ? `Opções da movimentação: ${movement.title}` : `Ver cartão: ${movement.title}`, 'aria-haspopup': 'dialog' as const,
-                      onClick: () => { if (actionable && row) setSelectedTransaction(row); else if (movement.cardId) setRequestedCard({ id: movement.cardId, date: movement.date }); },
-                    } : {})}>
-                      <span className="finance-transaction__icon" aria-hidden="true"><Icon size={18} /></span>
-                      <div className="finance-transaction__details">
-                        <strong>{movement.title}</strong>
-                        <small>{origin} · {formatDateOnly(movement.date, { day: '2-digit', month: 'short' })}{row ? ` · ${row.scope === 'couple' ? 'Do casal' : 'Só eu'}` : ''}</small>
-                        {row?.type === 'expense' && row.scope === 'couple' ? <small>{row.payer_user_id ? `${row.payer_user_id === userId ? 'Você' : partnerName} pagou · ${row.payment_method === 'credit_card' ? 'Cartão de crédito' : 'Saldo / débito'}` : 'Pagador não informado'}</small> : null}
-                      </div>
-                      <span className="finance-transaction__amount">{formatFinanceResult(movement.type === 'expense' ? -movement.amount : movement.amount)}</span>
-                    </Row>
-                    </li>
-                  );
-                })}
-              </ul>
+              <FinanceMovementsList movements={monthlyMovements.slice(0, 5)} transactions={transactionById} cards={cardById} categories={categoryById} userId={userId ?? ''} partnerName={partnerName}
+                onTransaction={setSelectedTransaction} onCard={(id, date) => setRequestedCard({ id, date })} />
             ) : summaryReady && !summaryError ? (
               <EmptyState compact icon={ReceiptText}
                 title={isCouple ? 'Nenhuma movimentação do casal neste mês' : 'Você ainda não registrou movimentações neste mês'}
                 description="Use o + para adicionar uma entrada ou saída." />
             ) : null}
+            {monthlyMovements.length > 5 ? <button type="button" className="finance-movements-all" aria-haspopup="dialog" onClick={() => setAllMovementsOpen(true)}>Ver todos</button> : null}
           </HomeSection>
         </div>
+        <FinanceCreditSheet isOpen={allMovementsOpen} title="Movimentações" onClose={() => { pendingMovementAction.current = null; setAllMovementsOpen(false); }} className="finance-movements-sheet"
+          onExitComplete={() => {
+            const finish = () => {
+              if (!pendingMovementAction.current) return;
+              if (hasDialogHistory()) { requestAnimationFrame(finish); return; }
+              const action = pendingMovementAction.current; pendingMovementAction.current = null;
+              if ('row' in action) { if (action.row.owner_user_id === userId) setSelectedTransaction(action.row); }
+              else setRequestedCard(action);
+            };
+            finish();
+          }}>
+          <p className="finance-movements-period">{MONTH_FORMAT.format(selectedMonth)} · {isCouple ? 'Nós' : 'Meu'}</p>
+          <FinanceMovementsList movements={monthlyMovements} transactions={transactionById} cards={cardById} categories={categoryById} userId={userId ?? ''} partnerName={partnerName}
+            onTransaction={row => { pendingMovementAction.current = { row }; setAllMovementsOpen(false); }}
+            onCard={(id, date) => { pendingMovementAction.current = { id, date }; setAllMovementsOpen(false); }} />
+        </FinanceCreditSheet>
         {room?.room_id && userId ? (
           <FinanceTransactionSheet key={`${userId}:${room.room_id}`} isOpen={composerOpen} roomId={room.room_id} userId={userId}
             partnerId={partner?.user_id ?? ''} editingTransaction={editingTransaction}

@@ -31,7 +31,10 @@ module.exports.run=async({page,fixture,requests,browserErrors,model,setUser,url,
  await detail.getByRole('button',{name:'Ver este mês em Finanças',exact:true}).click();await detail.waitFor({state:'hidden'});
  await summary.getByText('R$ 229,00',{exact:true}).waitFor();await summary.getByText('- R$ 229,00',{exact:true}).waitFor();
  await page.locator('.finance-category-totals').getByText('R$ 229,00',{exact:true}).waitFor();
- assert.equal(await page.locator('.finance-movement-list').getByText('Academia - Total Pass',{exact:true}).count(),1);assert.equal(await page.locator('.finance-movement-list').getByText('You Tube Premium',{exact:true}).count(),1);
+ await page.locator('#finance-movements').getByRole('button',{name:'Ver todos',exact:true}).click();
+ const full=page.getByRole('dialog',{name:'Movimentações',exact:true});await full.waitFor();
+ assert.equal(await full.getByText('Academia - Total Pass',{exact:true}).count(),1);assert.equal(await full.getByText('You Tube Premium',{exact:true}).count(),1);
+ await full.getByRole('button',{name:'Fechar',exact:true}).click();await full.waitFor({state:'hidden'});
  for(const [rule,title,lose] of [[academy,'Academia - Total Pass',true],[youtube,'You Tube Premium',false]]){
   await openCard(page,nubank.id);
   await page.locator('.finance-credit-commitments summary').filter({hasText:'Recorrentes'}).click();

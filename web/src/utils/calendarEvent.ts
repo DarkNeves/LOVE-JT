@@ -21,6 +21,7 @@ export interface EventCategoryDefinition {
 
 /** Visual metadata stays in one reusable registry instead of being copied into event rows. */
 export const EVENT_CATEGORIES: Readonly<Record<string, EventCategoryDefinition>> = Object.freeze({
+  goals: { id: 'goals', label: 'Meta concluída', icon: 'circle-check', color: '#059669' },
   general: { id: 'general', label: 'Geral', icon: 'calendar-days', color: '#7C3AED' },
   date: { id: 'date', label: 'Encontro', icon: 'heart', color: '#E11D48' },
   work: { id: 'work', label: 'Trabalho', icon: 'briefcase-business', color: '#2563EB' },
@@ -117,6 +118,7 @@ export function normalizeCalendarEvent(value: unknown): CalendarEvent {
 
   return {
     id: String(source.id ?? ''),
+    ...(source.monthly_goal_id ? { monthly_goal_id: stringOrNull(source.monthly_goal_id) } : {}),
     room_id: String(source.room_id ?? ''),
     user_1: stringOrNull(source.user_1),
     user_2: stringOrNull(source.user_2),
