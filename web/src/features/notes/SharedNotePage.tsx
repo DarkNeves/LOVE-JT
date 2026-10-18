@@ -1,11 +1,13 @@
-import { Heart, RefreshCw, Save } from 'lucide-react';
-import { type CSSProperties, type FormEvent, useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Heart, RefreshCw, Save } from 'lucide-react';
+import { type CSSProperties, type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
 import { ContentSkeleton } from '../../components/common/ContentSkeleton';
 import { LOVE_COLOR_PRESETS, LoveColorPicker, type LoveColorOption } from '../../components/common/LoveColorPicker';
 import { ErrorState } from '../../components/common/PageStatus';
 import { PageHeader } from '../../components/common/PageHeader';
+import { TextAreaField, TextField } from '../../components/common/TextField';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
@@ -35,7 +37,14 @@ function noteCardStyle(backgroundColor: string | null, textColor: 'white' | 'bla
   } as CSSProperties;
 }
 
-export function SharedNotePage() {
+export function SharedNotePage({ onRequestClose }: { onRequestClose?: () => void } = {}) {
+  const navigate = useNavigate();
+  const savingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const { notes } = useAppServices();
   const { room, userId, user, partner } = useSessionBootstrap();
   const cacheKey = `note:${room?.room_id ?? ''}:${userId ?? ''}`;
@@ -87,7 +96,8 @@ export function SharedNotePage() {
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!room?.room_id || !userId || !title.trim()) return;
+    if (savingRef.current || !room?.room_id || !userId || !title.trim()) return;
+    savingRef.current = true;
     setIsSaving(true);
     setError(null);
     try {
@@ -100,9 +110,11 @@ export function SharedNotePage() {
       setTextColor(updated.card_text_color ?? null);
       setStatus('ready');
       markHomeActivity(room.room_id, 'note', new Date(updated.updated_at).getTime());
+      if (mountedRef.current) navigate('/app/home', { replace: true });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível atualizar o recado.');
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
@@ -112,6 +124,7 @@ export function SharedNotePage() {
   return (
     <PageTransition>
       <div className="app-page note-page">
+        {onRequestClose ? <button className="back-link page-back" type="button" onClick={onRequestClose}><ArrowLeft size={18} aria-hidden="true" />Voltar</button> : null}
         <PageHeader
           eyebrow="UM RECADO PARA NÓS"
           title="Recado compartilhado"
@@ -130,28 +143,26 @@ export function SharedNotePage() {
               aria-label="Recado compartilhado"
             >
               <Heart size={22} fill="currentColor" aria-hidden="true" />
-              <label className="field note-editor__field" htmlFor="shared-note-title">
-                <span>Título</span>
-                <input
-                  id="shared-note-title"
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  maxLength={TITLE_LIMIT}
-                  placeholder="Te amo"
-                  required
-                />
-              </label>
-              <label className="field note-editor__field" htmlFor="shared-note-description">
-                <span>Descrição <small>(opcional)</small></span>
-                <textarea
-                  id="shared-note-description"
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  maxLength={DESCRIPTION_LIMIT}
-                  rows={5}
-                  placeholder="Espero que seu dia seja incrível 💗"
-                />
-              </label>
+              <TextField
+                label="Título"
+                fieldClassName="note-editor__field"
+                id="shared-note-title"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                maxLength={TITLE_LIMIT}
+                placeholder="Te amo"
+                required
+              />
+              <TextAreaField
+                label={<>Descrição <small>(opcional)</small></>}
+                fieldClassName="note-editor__field"
+                id="shared-note-description"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                maxLength={DESCRIPTION_LIMIT}
+                rows={5}
+                placeholder="Espero que seu dia seja incrível 💗"
+              />
               <div className="note-editor__meta">
                 <span>
                   {note ? [authorName, new Date(note.updated_at).toLocaleString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ') : 'Escreva o primeiro recado de vocês'}
@@ -192,7 +203,7 @@ export function SharedNotePage() {
               <Button
                 type="button"
                 variant="ghost"
-                icon={<RefreshCw size={17} />}
+                icon={<RefreshCw size={17} aria-hidden="true" />}
                 onClick={() => void load(false, true)}
                 disabled={isSaving}
               >
@@ -200,7 +211,7 @@ export function SharedNotePage() {
               </Button>
               <Button
                 type="submit"
-                icon={<Save size={18} />}
+                icon={<Save size={18} aria-hidden="true" />}
                 isLoading={isSaving}
                 disabled={!title.trim() || !isDirty}
               >

@@ -15,8 +15,7 @@ import { MainTabMotionContext } from '../components/motion/LoveMotion';
 import { MainTabPage } from './MainTabPage';
 import {
   QuickCreateSheet,
-  type QuickCreateAction,
-  type QuickFinanceResult
+  type QuickCreateAction
 } from '../features/create/CreateTogetherPage';
 import { hasTopNativeDialogHistory } from '../components/common/nativeDialogHistory';
 import { FEED_PINCH_EVENT, type FeedPinchDetail } from '../features/profile/ProfileFeedPinchZoom';
@@ -49,8 +48,7 @@ interface ElasticPullGesture {
 
 type QuickCreateExit =
   | { kind: 'back' }
-  | { kind: 'pop' }
-  | { kind: 'action'; action: QuickCreateAction; financeResult?: QuickFinanceResult };
+  | { kind: 'pop' };
 
 function captureQuickCreatePosition(phase: 'enter' | 'exit') {
   const sheet = document.querySelector<HTMLElement>('.quick-create-sheet');
@@ -196,7 +194,7 @@ function getRenderedTranslateY(element: HTMLElement) {
   }
 }
 
-export function AppShell({ bootReady, quickCreateLocation, coveredByCreation = false }: { bootReady: boolean; quickCreateLocation?: Location; coveredByCreation?: boolean }) {
+export function AppShell({ bootReady, quickCreateLocation, coveredByCreation = false, hideQuickCreate = false }: { bootReady: boolean; quickCreateLocation?: Location; coveredByCreation?: boolean; hideQuickCreate?: boolean }) {
   const location = useLocation();
   // A route layer may launch the existing global sheet while the main tab stays behind it.
   const quickCreateRoute = quickCreateLocation ?? location;
@@ -222,6 +220,7 @@ export function AppShell({ bootReady, quickCreateLocation, coveredByCreation = f
   const cancelElasticTouchRef = useRef<(() => void) | null>(null);
   const pendingDestinationRef = useRef<MainTab | null>(null);
   const quickCreateExitRef = useRef<QuickCreateExit | null>(null);
+  const quickCreateActionRef = useRef<QuickCreateAction | null>(null);
   const quickCreateExitCompletedRef = useRef(false);
   const [tabSlots, setTabSlots] = useState<TabSlot[]>(() => MAIN_TABS.some((tab) => tab.path === location.pathname)
     ? [{ path: location.pathname, location }] : []);
@@ -324,13 +323,15 @@ export function AppShell({ bootReady, quickCreateLocation, coveredByCreation = f
   }, [beginQuickCreateExit, isQuickCreateOpen]);
 
   const selectQuickCreateAction = useCallback((action: QuickCreateAction) => {
-    if (!isQuickCreateOpen || quickCreateExitRef.current) return;
-    if (action === 'memory') {
-      navigate('/app/memories/new', { replace: true, state: { backgroundLocation: quickCreateRoute, memoryMenuBehind: true } });
-      return;
-    }
-    beginQuickCreateExit({ kind: 'action', action });
-  }, [beginQuickCreateExit, isQuickCreateOpen, navigate, quickCreateRoute]);
+    if (!isQuickCreateOpen || coveredByCreation || quickCreateExitRef.current || quickCreateActionRef.current) return;
+    quickCreateActionRef.current = action;
+    const destination = { memory: '/app/memories/new', agenda: '/app/agenda', finance: '/app/finance', note: '/app/note' }[action];
+    // Replace the menu entry immediately; its visual stays behind the destination.
+    navigate(destination, { replace: true, state: {
+      backgroundLocation: quickCreateRoute, quickCreateAction: action, quickCreateMenuBehind: true,
+      ...(action === 'agenda' && quickCreateRoute.pathname === '/app/home' ? { agendaOrigin: 'home' } : {})
+    } });
+  }, [coveredByCreation, isQuickCreateOpen, navigate, quickCreateRoute]);
 
   const finishQuickCreateExit = useCallback(() => {
     const exit = quickCreateExitRef.current;
@@ -342,21 +343,13 @@ export function AppShell({ bootReady, quickCreateLocation, coveredByCreation = f
       window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
     } else if (exit.kind === 'back') {
       navigate(-1);
-    } else if (exit.action === 'memory') {
-      navigate('/app/memories/new', { replace: true });
-    } else if (exit.action === 'agenda') {
-      navigate('/app/agenda', { replace: true, state: { openComposer: true,
-        ...(quickCreateRoute.pathname === '/app/home' ? { agendaOrigin: 'home' } : {}) } });
-    } else if (exit.action === 'finance') {
-      navigate('/app/finance', { replace: true, state: exit.financeResult ?? { financeOpen: true } });
-    } else {
-      navigate('/app/note', { replace: true });
     }
-  }, [navigate, quickCreateRoute.pathname]);
+  }, [navigate]);
 
   useLayoutEffect(() => {
     quickCreateExitRef.current = null;
     quickCreateExitCompletedRef.current = false;
+    if (!coveredByCreation) quickCreateActionRef.current = null;
     setIsQuickCreateClosing(false);
     if (!isQuickCreateOpen || coveredByCreation) return;
 
@@ -1004,16 +997,14 @@ export function AppShell({ bootReady, quickCreateLocation, coveredByCreation = f
           </div>
         </div>
       </main>
-      <BottomNavigation isQuickCreateOpen={isQuickCreateOpen} onQuickCreate={openQuickCreate} />
+      <BottomNavigation isQuickCreateOpen={isQuickCreateOpen && !hideQuickCreate} onQuickCreate={openQuickCreate} />
       <QuickCreateSheet
         covered={coveredByCreation}
-        isOpen={isQuickCreateOpen}
+        isOpen={isQuickCreateOpen && !hideQuickCreate}
         isClosing={isQuickCreateClosing}
-        financeHandoff={isQuickCreateClosing && quickCreateExitRef.current?.kind === 'action' && quickCreateExitRef.current.action === 'finance'}
         onClose={closeQuickCreate}
         onExitComplete={finishQuickCreateExit}
         onAction={selectQuickCreateAction}
-        onFinanceSaved={result => beginQuickCreateExit({ kind: 'action', action: 'finance', financeResult: result })}
       />
     </div>
   );

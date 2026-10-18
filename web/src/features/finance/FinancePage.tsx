@@ -80,15 +80,21 @@ function FinancePeriodHeader({ month, onChange }: { month: Date; onChange: (mont
   );
 }
 
-export function FinancePage() {
+export function FinancePage({ initialComposerOpen = false, onComposerClosed }: { initialComposerOpen?: boolean; onComposerClosed?: () => void } = {}) {
   const mainTabActive = useContext(MainTabMotionContext);
   const location = useLocation();
   const navigate = useNavigate();
   const { partner, room, userId } = useSessionBootstrap();
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(initialComposerOpen);
+  const composerWasOpen = useRef(false);
+  useEffect(() => {
+    if (!onComposerClosed) return;
+    if (composerOpen) composerWasOpen.current = true;
+    else if (composerWasOpen.current) onComposerClosed();
+  }, [composerOpen, onComposerClosed]);
   const [purchaseCardId, setPurchaseCardId] = useState('');
   const [editingRecurring, setEditingRecurring] = useState<CreditRecurringRule | null>(null);
-  const [quickCreateEntry, setQuickCreateEntry] = useState(false);
+  const [quickCreateEntry, setQuickCreateEntry] = useState(initialComposerOpen);
   const [deletingFixed, setDeletingFixed] = useState<FinanceFixedExpense | null>(null);
   const [selectedFixed, setSelectedFixed] = useState<FinanceFixedExpense | null>(null);
   const pendingFixedAction = useRef<{ action: 'edit' | 'delete'; definition: FinanceFixedExpense } | null>(null);
@@ -152,7 +158,8 @@ export function FinancePage() {
   const display = (value: bigint | undefined) => value === undefined ? '—' : formatFinanceCents(value);
 
   useLayoutEffect(() => {
-    setComposerOpen(false);
+    // This reset also runs on mount; retain the explicit + creation intent.
+    setComposerOpen(initialComposerOpen);
     setPurchaseCardId('');
     setEditingRecurring(null);
     setDeletingFixed(null);
@@ -166,7 +173,7 @@ export function FinancePage() {
     setRequestedCard(null);
     pendingTransactionAction.current = null;
     setToastOpen(false);
-  }, [room?.room_id, userId]);
+  }, [initialComposerOpen, room?.room_id, userId]);
 
   useLayoutEffect(() => {
     const state = location.state as { financeOpen?: boolean; financeCreated?: FinanceTransaction; financeFixedCreated?: FinanceFixedOccurrence; financeCreditCreated?: import('../../types/domain').CreditPurchaseResult } | null;
@@ -360,10 +367,11 @@ export function FinancePage() {
           <FinanceTransactionSheet key={`${userId}:${room.room_id}`} isOpen={composerOpen} roomId={room.room_id} userId={userId}
             partnerId={partner?.user_id ?? ''} editingTransaction={editingTransaction}
             editingRecurring={editingRecurring} onRecurringEdited={rule => { credit.store.acceptRecurring({ ...rule, fixed_scope: editingRecurring?.fixed_scope }); scheduled.refresh(); setComposerOpen(false); setEditingRecurring(null); setToastMessage('Recorrência atualizada para os próximos meses.'); setToastOpen(true); }}
-            allowCredit={!isCouple} creditStore={credit.store} initialPaymentMethod={purchaseCardId ? 'credit_card' : 'cash'} initialCardId={purchaseCardId}
+            allowCredit={quickCreateEntry || !isCouple} creditStore={credit.store} initialPaymentMethod={purchaseCardId ? 'credit_card' : 'cash'} initialCardId={purchaseCardId}
             onCreditSaved={result => {
               credit.store.acceptPurchase(result);
               setComposerOpen(false);
+              setSelectedView('mine');
               const [year, month] = (result.installments[0].analytic_competence_date ?? result.installments[0].competence_date).split('-').map(Number);
               setSelectedMonth(new Date(year, month - 1, 1, 12));
               const range = financeMonthRange(new Date(year, month - 1, 1, 12));

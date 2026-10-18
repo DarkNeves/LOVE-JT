@@ -32,10 +32,71 @@
 
 :root {
   color-scheme: light;
-  font-family: 'Poppins', ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--font-family-body);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+
+  /* Existing visual values; references for incremental component adoption. */
+  --font-family-body: 'Poppins', ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-size-heading: clamp(1.75rem, 7vw, 2.35rem);
+  --font-size-section: 1.18rem;
+  --font-size-body: 0.83rem;
+  --font-size-supporting: 0.78rem;
+  --font-size-caption: 0.7rem;
+  --font-size-eyebrow: 0.67rem;
+  --font-size-button: 0.86rem;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --line-height-heading: 1.1;
+  --line-height-body: 1.7;
+  --line-height-supporting: 1.65;
+  --line-height-caption: 1.55;
+  --line-height-eyebrow: 1.5;
+  --line-height-button: 1;
+  --font-variant-numeric: tabular-nums;
+
+  /* Pixel suffixes retain the app's existing spacing, including optical steps. */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-7: 7px;
+  --space-8: 8px;
+  --space-9: 9px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-15: 15px;
+  --space-16: 16px;
+  --space-18: 18px;
+  --space-19: 19px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+
+  --border-width-thin: 1px;
+  --border-width-focus: 2px;
+  --control-height: 50px;
+  --control-height-compact: 44px;
+  --icon-button-size: 42px;
+  /* Reference for future controls; existing smaller targets stay unchanged. */
+  --touch-target-min: 44px;
+  --icon-size-sm: 18px;
+  --icon-size-md: 20px;
+  --icon-size-lg: 24px;
+
+  /* CSS durations only; Framer Motion values remain in their current owners. */
+  --motion-duration-short: 120ms;
+  --motion-duration-standard: 160ms;
+  --motion-duration-long: 260ms;
+  --motion-duration-spin: 0.85s;
+  --motion-duration-shimmer: 1.35s;
+  --motion-duration-reduced: 0.01ms;
+  --motion-ease-standard: ease;
+  --motion-ease-out: ease-out;
+  --motion-ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Reduced motion remains enforced by global.css and existing JS hooks. */
 
   --color-primary: #7a3148;
   --color-primary-pressed: #64283b;
@@ -104,11 +165,18 @@
   --shadow-nav: 0 10px 26px rgba(66, 37, 45, 0.16);
   --shadow-glass: 0 14px 28px rgba(90, 38, 53, 0.16);
   --shadow-modal: 0 30px 80px rgba(41, 23, 29, 0.24);
+  /* Keep accent-dependent colors at the consumer so local accents still apply. */
+  --shadow-button-geometry: 0 5px 12px;
+  --shadow-button-hover-geometry: 0 7px 16px;
 
   --radius-sm: 12px;
   --radius-md: 16px;
   --radius-lg: 22px;
   --radius-xl: 28px;
+  --radius-control: 15px;
+  --radius-icon-button: 14px;
+  --radius-button: 18px;
+  --radius-button-compact: var(--radius-control);
   --page-max: 680px;
   --form-max: 560px;
   --nav-max: 520px;

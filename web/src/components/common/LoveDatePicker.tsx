@@ -107,7 +107,7 @@ export function LoveDatePicker({
     <section className="event-picker" aria-label={title}>
       <header>
         <strong>{title}</strong>
-        <button type="button" onClick={onClose} aria-label="Fechar seletor"><X size={18} /></button>
+        <button type="button" onClick={onClose} aria-label="Fechar seletor"><X size={18} aria-hidden="true" /></button>
       </header>
 
       <div className="event-date-picker__month">
@@ -116,7 +116,7 @@ export function LoveDatePicker({
           aria-label={pickerView === 'years' ? 'Anos anteriores' : pickerView === 'months' ? 'Ano anterior' : 'Mês anterior'}
           disabled={!canNavigate(-1)}
           onClick={() => navigate(-1)}
-        ><ChevronLeft size={18} /></button>
+        ><ChevronLeft size={18} aria-hidden="true" /></button>
         {quickNavigation && pickerView !== 'years' ? (
           <button
             className="event-date-picker__heading"
@@ -130,7 +130,7 @@ export function LoveDatePicker({
           aria-label={pickerView === 'years' ? 'Próximos anos' : pickerView === 'months' ? 'Próximo ano' : 'Próximo mês'}
           disabled={!canNavigate(1)}
           onClick={() => navigate(1)}
-        ><ChevronRight size={18} /></button>
+        ><ChevronRight size={18} aria-hidden="true" /></button>
       </div>
 
       {pickerView === 'years' ? (
@@ -140,6 +140,7 @@ export function LoveDatePicker({
               key={candidateYear}
               type="button"
               className={candidateYear === selectedDate?.year ? 'is-selected' : ''}
+              aria-pressed={candidateYear === selectedDate?.year}
               disabled={candidateYear < minYear || candidateYear > maxYear}
               onClick={() => {
                 setViewMonth((current) => new Date(candidateYear, current.getMonth(), 1));
@@ -157,6 +158,7 @@ export function LoveDatePicker({
                 key={monthName}
                 type="button"
                 className={year === selectedDate?.year && candidateMonth === selectedDate?.month ? 'is-selected' : ''}
+                aria-pressed={year === selectedDate?.year && candidateMonth === selectedDate?.month}
                 disabled={!monthCanBeSelected(year, candidateMonth)}
                 onClick={() => {
                   setViewMonth(new Date(year, index, 1));
@@ -181,6 +183,7 @@ export function LoveDatePicker({
                   key={candidate}
                   type="button"
                   className={candidate === value ? 'is-selected' : ''}
+                  aria-pressed={candidate === value}
                   disabled={isDisabled}
                   onClick={() => { onChange(candidate); onClose(); }}
                   aria-label={fullDateFormatter.format(new Date(`${candidate}T12:00:00`))}

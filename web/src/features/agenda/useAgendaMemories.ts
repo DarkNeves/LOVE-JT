@@ -8,7 +8,7 @@ import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 export const AGENDA_MEMORY_LIMIT = 100;
 const EMPTY_MEMORIES: CouplePost[] = [];
 
-export function useAgendaMemories(from: string, to: string, enabled: boolean) {
+export function useAgendaMemories(from: string, to: string, enabled: boolean, subscriptionName = 'love-jt-agenda-memories') {
   const { posts } = useAppServices();
   const { room, userId } = useSessionBootstrap();
   const prefix = `agenda-memories:${room?.room_id ?? ''}:${userId ?? ''}:`;
@@ -37,12 +37,12 @@ export function useAgendaMemories(from: string, to: string, enabled: boolean) {
     if (!enabled || !room?.room_id) return;
     const refresh = () => { clearSessionDataByPrefix(prefix); void load(true); };
     const unsubscribe = subscribeToRoomChanges({
-      name: 'love-jt-agenda-memories', roomId: room.room_id, posts: true, postDeletes: true,
+      name: subscriptionName, roomId: room.room_id, posts: true, postDeletes: true,
       onPostsChanged: refresh, onPostDeleted: refresh
     });
     window.addEventListener('focus', refresh);
     return () => { unsubscribe(); window.removeEventListener('focus', refresh); };
-  }, [enabled, load, prefix, room?.room_id]);
+  }, [enabled, load, prefix, room?.room_id, subscriptionName]);
   const refresh = useCallback(() => load(true), [load]);
   return {
     items: enabled && state.key === key ? state.items : EMPTY_MEMORIES,

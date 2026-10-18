@@ -51,12 +51,13 @@ function SegmentedControl<T extends string>({ label, value, options, disabled, o
 const TYPES = [{ id: 'expense', label: 'Saída' }, { id: 'income', label: 'Entrada' }] as const;
 const SCOPES = [{ id: 'personal', label: 'Só eu' }, { id: 'couple', label: 'Do casal' }] as const;
 const PAYMENTS = [{ id: 'cash', label: 'Saldo' }, { id: 'credit_card', label: 'Cartão de crédito' }] as const;
+const QUICK_PAYMENTS = [{ id: 'cash', label: 'Débito' }, { id: 'credit_card', label: 'Crédito' }] as const;
 const SHARED_PAYMENTS = [{ id: 'cash', label: 'Saldo / débito' }, { id: 'credit_card', label: 'Cartão de crédito' }] as const;
 
 function inputToUpdate({ room_id: _roomId, ...update }: CreateFinanceTransactionInput) { return update; }
 
 export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSaved, onFixedSaved, editingFixed, onFixedEdited, onDeleteFixed, onExitComplete, autoFocusAmount = true,
-  allowCredit = false, creditStore, initialPaymentMethod = 'cash', initialCardId = '', onCreditSaved, onIntegratedCreditSaved, editingRecurring, onRecurringEdited, partnerId = '', editingTransaction }: {
+  allowCredit = false, creditStore, initialPaymentMethod = 'cash', initialCardId = '', onCreditSaved, onIntegratedCreditSaved, editingRecurring, onRecurringEdited, partnerId = '', editingTransaction, quickCreateEntry = false }: {
   isOpen: boolean; roomId: string; userId: string; onClose: () => void; onSaved: (row: FinanceTransaction) => void;
   onFixedSaved: (row: FinanceFixedOccurrence) => void;
   editingFixed?: FinanceFixedExpense | null; onFixedEdited?: (definition: FinanceFixedExpense) => void;
@@ -295,8 +296,9 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
             {paymentMethod === 'credit_card' && !ownSharedCredit ? <small>Indicação neste gasto compartilhado. Não cria compra ou fatura em um cartão privado.</small> : null}</> : null}
         </div> : null}
         {creditEligible && !sharedExpense && !editingRecurring ? <div className="field"><span>Forma de pagamento</span>
-          <SegmentedControl label="Forma de pagamento" value={paymentMethod} options={PAYMENTS} disabled={isSaving}
+          <SegmentedControl label="Forma de pagamento" value={paymentMethod} options={quickCreateEntry ? QUICK_PAYMENTS : PAYMENTS} disabled={isSaving}
             onChange={value => { setFieldsMotion(true); setPaymentMethod(value); clearError(); }} />
+          {quickCreateEntry && paymentMethod === 'cash' ? <small>Débito usa o lançamento normal de saldo/conta, sem vínculo com fatura.</small> : null}
         </div> : null}
         {isCredit ? <div className="finance-credit-entry-fields is-open">
           <div className="finance-credit-entry-fields__content">

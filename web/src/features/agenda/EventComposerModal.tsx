@@ -19,9 +19,10 @@ import {
   Sparkles,
   Tags,
   UserRound,
-  Users
+  Users,
+  X
 } from 'lucide-react';
-import { type CSSProperties, type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type FormEvent, type KeyboardEvent, type PropsWithChildren, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '../../components/common/Button';
 import { BottomSheet } from '../../components/common/BottomSheet';
@@ -53,6 +54,7 @@ import { markHomeActivity } from '../../utils/homeActivity';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { EventDateTimePicker } from './EventDateTimePicker';
 import type { useAgendaReminders } from './useAgendaReminders';
+import { useFinanceSheetViewport } from '../finance/financeSheetViewport';
 
 interface EventComposerModalProps {
   isOpen: boolean;
@@ -60,6 +62,30 @@ interface EventComposerModalProps {
   reminders: ReturnType<typeof useAgendaReminders>;
   onClose: () => void;
   onSaved?: (event: CalendarEvent) => void;
+  presentation?: 'modal' | 'bottom-sheet';
+}
+
+/** Presentation only: the event form and its save/validation ownership stay below. */
+function EventComposerSurface({ presentation, isOpen, onClose, title, description, footer, children }: PropsWithChildren<{
+  presentation: 'modal' | 'bottom-sheet'; isOpen: boolean; onClose: () => void;
+  title: string; description: string; footer: ReactNode;
+}>) {
+  // Existing UI-only viewport adapter: no financial data or operations are involved.
+  const sheetStyle = useFinanceSheetViewport(isOpen && presentation === 'bottom-sheet');
+  if (presentation === 'modal') return <Modal isOpen={isOpen} onClose={onClose}
+    backdropVariant="light-blur" motionPreset="fast" size="lg" className="event-composer-modal"
+    resetScrollOnOpen title={title} description={description} footer={footer}>{children}</Modal>;
+  return <BottomSheet isOpen={isOpen} onClose={onClose} ariaLabel={title}
+    className="event-composer-sheet" style={sheetStyle}
+    header={<header className="event-composer-sheet__header">
+      <div><h2>{title}</h2><p>{description}</p></div>
+      <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar">
+        <X size={20} aria-hidden="true" />
+      </button>
+    </header>}>
+    {children}
+    <footer className="event-composer-sheet__footer">{footer}</footer>
+  </BottomSheet>;
 }
 
 type PickerTarget = 'start-date' | 'start-time' | 'end-date' | 'end-time' | 'recurrence-until-date';
@@ -306,7 +332,8 @@ export function EventComposerModal({
   event,
   reminders,
   onClose,
-  onSaved
+  onSaved,
+  presentation = 'modal'
 }: EventComposerModalProps) {
   const { calendar } = useAppServices();
   const { room, userId } = useSessionBootstrap();
@@ -549,14 +576,10 @@ export function EventComposerModal({
 
   return (
     <>
-    <Modal
+    <EventComposerSurface
+      presentation={presentation}
       isOpen={isOpen}
       onClose={isSaving ? () => undefined : picker ? () => setPicker(null) : onClose}
-      backdropVariant="light-blur"
-      motionPreset="fast"
-      size="lg"
-      className="event-composer-modal"
-      resetScrollOnOpen
       title={isEditing ? 'Editar momento' : 'Planejar um momento'}
       description="Comece pelo essencial. Os detalhes adicionais ficam organizados em opções avançadas."
       footer={
@@ -586,6 +609,7 @@ export function EventComposerModal({
                   maxLength={120}
                   placeholder="Jantar, cinema, nossa viagem…"
                   autoFocus
+                  data-dialog-initial-focus={presentation === 'bottom-sheet' ? '' : undefined}
                   required
                 />
                 <small className="character-count">{title.length}/120</small>
@@ -862,7 +886,7 @@ export function EventComposerModal({
           </div>
         </div>
       </form>
-    </Modal>
+    </EventComposerSurface>
     <BottomSheet isOpen={isOpen && Boolean(picker)} onClose={() => setPicker(null)}
       ariaLabel={pickerTitle} className="event-date-time-sheet">
       <span className="memory-options-sheet__handle" aria-hidden="true" />

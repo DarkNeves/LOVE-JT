@@ -741,7 +741,7 @@ export function MemoriesPage() {
           {view === 'gallery' ? (
             <>
               <button className="gallery-back" type="button" onClick={() => { setSelectedPhotoId(null); setView('feed'); }}>
-                <ArrowLeft size={17} /> Memórias
+                <ArrowLeft size={17} aria-hidden="true" /> Memórias
               </button>
               <div className="gallery-heading-row">
                 <PageHeader eyebrow="TODAS AS FOTOS" title="Galeria" />
@@ -754,7 +754,7 @@ export function MemoriesPage() {
               title="Memórias"
               action={
                 <Link className="button button--primary button--compact" to="/app/memories/new">
-                  <Plus size={18} /> <span>Nova</span>
+                  <Plus size={18} aria-hidden="true" /> <span>Nova</span>
                 </Link>
               }
             />
@@ -763,7 +763,7 @@ export function MemoriesPage() {
             <div className="memories-toolbar">
               {filterControl}
               <button className="open-gallery-button" type="button" onClick={() => { setSelectedPhotoId(null); setFilter('all'); setView('gallery'); }}>
-                <Grid2X2 size={15} /> Abrir galeria
+                <Grid2X2 size={15} aria-hidden="true" /> Abrir galeria
               </button>
             </div>
           ) : null}
@@ -778,7 +778,7 @@ export function MemoriesPage() {
                 icon={Images}
                 title="Sua história começa aqui"
                 description="A primeira foto de vocês vai transformar este espaço."
-                action={<Link className="button button--primary" to="/app/memories/new"><Plus size={17} /> Criar memória</Link>}
+                action={<Link className="button button--primary" to="/app/memories/new"><Plus size={17} aria-hidden="true" /> Criar memória</Link>}
               />
             ) : visibleItems.length === 0 && visibleGoals.length === 0 ? (
               <EmptyState compact icon={Bookmark} title="Nenhuma favorita ainda" description="Toque no marcador de uma memória para encontrá-la aqui." />
@@ -878,8 +878,8 @@ export function MemoriesPage() {
         </div>
 
         {memories.status === 'ready' ? (
-          <button className="refresh-button" type="button" onClick={() => void memories.refresh()} disabled={memories.isRefreshing}>
-            <RefreshCw className={memories.isRefreshing ? 'spin' : ''} size={16} />
+          <button className="refresh-button" type="button" onClick={() => void memories.refresh()} disabled={memories.isRefreshing} aria-busy={memories.isRefreshing}>
+            <RefreshCw className={memories.isRefreshing ? 'spin' : ''} size={16} aria-hidden="true" />
             {memories.isRefreshing ? 'Atualizando…' : 'Atualizar memórias'}
           </button>
         ) : null}

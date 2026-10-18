@@ -1,5 +1,5 @@
 import { BellOff, BellRing, CalendarDays, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
@@ -121,7 +121,12 @@ function windowContains(container: OccurrenceWindow, candidate: OccurrenceWindow
   return candidate.start >= container.start && candidate.end <= container.end;
 }
 
-export function AgendaPage({ active = true }: { active?: boolean }) {
+export function AgendaPage({ active = true, initialComposerOpen = false, onComposerClosed }: { active?: boolean; initialComposerOpen?: boolean; onComposerClosed?: () => void }) {
+  const presentationId = useId();
+  // The + presentation can coexist with a mounted/cached Agenda tab.
+  // Give its subscriptions separate ownership without changing the tab's channels.
+  const subscriptionName = initialComposerOpen ? `love-jt-agenda:${presentationId}` : 'love-jt-agenda';
+  const memoriesSubscriptionName = initialComposerOpen ? `love-jt-agenda-memories:${presentationId}` : undefined;
   const location = useLocation();
   const navigate = useNavigate();
   const navigationState = location.state as AgendaNavigationState | null;
@@ -137,7 +142,13 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => cached.hit ? 'ready' : 'loading');
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isComposerOpen, setIsComposerOpen] = useState(openComposerFromNavigation);
+  const [isComposerOpen, setIsComposerOpen] = useState(initialComposerOpen || openComposerFromNavigation);
+  const composerWasOpen = useRef(false);
+  useEffect(() => {
+    if (!onComposerClosed) return;
+    if (isComposerOpen || openComposerFromNavigation) composerWasOpen.current = true;
+    else if (composerWasOpen.current) onComposerClosed();
+  }, [isComposerOpen, openComposerFromNavigation, onComposerClosed]);
   const [composerEvent, setComposerEvent] = useState<CalendarEvent | null>(null);
   const [mode, setMode] = useState<AgendaViewMode>(navigationState?.agendaMode ?? 'month');
   const [activeFilter, setActiveFilter] = useState<AgendaFilterId>('all');
@@ -193,7 +204,7 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
     return localDateInputValue(yesterday);
   }, [todayDateKey]);
   const domainMemories = useAgendaMemories(memoryRange.from, memoryRange.to < todayDateKey ? memoryRange.to : yesterdayDateKey,
-    mode !== 'list' && memoryRange.from < todayDateKey);
+    mode !== 'list' && memoryRange.from < todayDateKey, memoriesSubscriptionName);
   const memoriesByDate = useMemo(() => groupAgendaMemories(domainMemories.items, todayDateKey), [domainMemories.items, todayDateKey]);
   const memoryDateKeys = useMemo(() => new Set(memoriesByDate.keys()), [memoriesByDate]);
   const memoryFocusDate = mode === 'day' ? localDateInputValue(cursorDate) : mode === 'month' ? selectedDate : null;
@@ -356,7 +367,7 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
   useEffect(() => {
     if (!room?.room_id) return;
     return subscribeToRoomChanges({
-      name: 'love-jt-agenda',
+      name: subscriptionName,
       roomId: room.room_id,
       events: true,
       onEventsChanged: () => {
@@ -364,7 +375,7 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
         if (mode !== 'list') void loadPeriodWindow(activePeriodWindow, true);
       }
     });
-  }, [activePeriodWindow, load, loadPeriodWindow, mode, room?.room_id]);
+  }, [activePeriodWindow, load, loadPeriodWindow, mode, room?.room_id, subscriptionName]);
 
   useEffect(() => {
     if (!active || !requestedEventId || handledDeepLinkRef.current === requestedEventId) return;
@@ -723,7 +734,7 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
             </div>
             {selectedDate ? (
               <button className="text-button" type="button" onClick={() => setSelectedDate(null)}>
-                <X size={15} /> Ver todos
+                <X size={15} aria-hidden="true" /> Ver todos
               </button>
             ) : null}
           </header>
@@ -759,13 +770,14 @@ export function AgendaPage({ active = true }: { active?: boolean }) {
         </section>
 
         {status === 'ready' ? (
-          <button className="refresh-button" type="button" onClick={refreshAgenda} disabled={isRefreshing}>
-            <RefreshCw className={isRefreshing ? 'spin' : ''} size={16} />
+          <button className="refresh-button" type="button" onClick={refreshAgenda} disabled={isRefreshing} aria-busy={isRefreshing}>
+            <RefreshCw className={isRefreshing ? 'spin' : ''} size={16} aria-hidden="true" />
             {isRefreshing ? 'Atualizando…' : 'Atualizar agenda'}
           </button>
         ) : null}
 
         <EventComposerModal
+          presentation={initialComposerOpen ? 'bottom-sheet' : 'modal'}
           isOpen={active && (isComposerOpen || openComposerFromNavigation)}
           event={composerEvent}
           reminders={reminders}

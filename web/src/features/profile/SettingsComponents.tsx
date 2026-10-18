@@ -3,6 +3,23 @@ import { type PropsWithChildren, useId } from 'react';
 
 import { PageTransition } from '../../components/motion/LoveMotion';
 
+export function SettingsCardHeader({
+  icon: Icon,
+  title,
+  description
+}: {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+}) {
+  return (
+    <header className="settings-content-card__header">
+      <span aria-hidden="true"><Icon /></span>
+      <div><h2>{title}</h2><p>{description}</p></div>
+    </header>
+  );
+}
+
 export function SettingsSection({
   title,
   children

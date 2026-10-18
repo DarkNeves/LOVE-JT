@@ -183,18 +183,25 @@ export function AppRouter() {
   const { status: authStatus } = useSupabaseAuth();
   const pathname = location.pathname;
   const creationOverlay = creationOverlayMode(location);
-  const profileFeedOverlay = profileFeedOverlayMode(location);
+  const creationBackground = creationOverlay?.backgroundLocation;
+  const backgroundRoute = creationBackground ?? location;
+  const profileFeedOverlay = profileFeedOverlayMode(backgroundRoute);
   const profileFeedOverlayActive = Boolean(profileFeedOverlay);
-  const settingsSubpageOverlay = settingsSubpageOverlayMode(location);
-  const settingsHubOverlay = settingsHubOverlayMode(location)
+  const settingsSubpageOverlay = settingsSubpageOverlayMode(backgroundRoute);
+  const settingsHubOverlay = settingsHubOverlayMode(backgroundRoute)
     ?? (settingsSubpageOverlay ? settingsHubOverlayMode(settingsSubpageOverlay.backgroundLocation) : null);
   const settingsRouteOverlayActive = Boolean(settingsHubOverlay || settingsSubpageOverlay);
   const routeOverlay = profileFeedOverlay ?? settingsHubOverlay ?? settingsSubpageOverlay;
   // Recover the Profile location from its child layers so Home and Profile stay mounted.
-  const profileLocation = profileFeedOverlay?.backgroundLocation ?? settingsHubOverlay?.backgroundLocation ?? location;
+  const profileLocation = profileFeedOverlay?.backgroundLocation ?? settingsHubOverlay?.backgroundLocation ?? backgroundRoute;
   const userProfileOverlay = userProfileOverlayMode(profileLocation);
   const userProfileOverlayActive = Boolean(userProfileOverlay);
   const surfaceCovered = Boolean(routeOverlay || userProfileOverlay || creationOverlay);
+  const [hiddenMenuOrigin, setHiddenMenuOrigin] = useState<string | null>(null);
+  const menuOriginKey = creationBackground?.key;
+  const hideCoveredMenu = useCallback(() => {
+    if (menuOriginKey) setHiddenMenuOrigin(menuOriginKey);
+  }, [menuOriginKey]);
   useLayoutEffect(() => {
     if (!creationOverlay) return;
     document.documentElement.classList.add('has-creation-route-overlay');
@@ -327,7 +334,7 @@ export function AppRouter() {
           aria-hidden={surfaceCovered ? true : undefined}
           inert={surfaceCovered ? true : undefined}
         >
-          <Routes location={creationOverlay?.backgroundLocation ?? userProfileOverlay?.backgroundLocation ?? routeOverlay?.backgroundLocation ?? location}>
+          <Routes location={userProfileOverlay?.backgroundLocation ?? routeOverlay?.backgroundLocation ?? creationBackground ?? location}>
             <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
             <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
             <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
@@ -336,7 +343,7 @@ export function AppRouter() {
             <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
             <Route path="/onboarding/pair" element={<PairingPage />} />
 
-            <Route path="/app" element={<AppShell bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} coveredByCreation={Boolean(creationOverlay)} quickCreateLocation={userProfileOverlay ? location : undefined} />}>
+            <Route path="/app" element={<AppShell bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} coveredByCreation={Boolean(creationOverlay)} hideQuickCreate={Boolean(creationOverlay && hiddenMenuOrigin === menuOriginKey)} quickCreateLocation={userProfileOverlay ? backgroundRoute : undefined} />}>
               <Route path="home" element={<HomePage bootReady={status === 'ready' && authStatus === 'signed-in' && !isInitialBootstrap && !showWakeExperience} />} />
               <Route path="memories" element={<MemoriesPage />} />
               <Route path="memories/new" element={<MemoryComposerPage />} />
@@ -363,13 +370,16 @@ export function AppRouter() {
         </div>
         {userProfileOverlay ? (
           <Routes location={profileLocation}>
-            <Route path="/app/profile" element={<ProfileRouteOverlay covered={Boolean(routeOverlay)} />} />
+            <Route path="/app/profile" element={<ProfileRouteOverlay covered={Boolean(routeOverlay || creationOverlay)} />} />
           </Routes>
         ) : null}
-        {profileFeedOverlay ? <ProfileFeedPage mode={profileFeedOverlay.mode} overlay /> : null}
-        {settingsHubOverlay ? <ProfileRouteOverlay view="hub" covered={Boolean(settingsSubpageOverlay)} /> : null}
-        {settingsSubpageOverlay ? <ProfileRouteOverlay view={settingsSubpageOverlay.view} /> : null}
-        {creationOverlay ? <CreationRouteOverlay key={creationOverlay.kind} kind={creationOverlay.kind} menuBehind={creationOverlay.menuBehind} /> : null}
+        {profileFeedOverlay ? <Routes location={backgroundRoute}>
+          <Route path="/app/profile/feed" element={<ProfileFeedPage mode={profileFeedOverlay.mode} overlay covered={Boolean(creationOverlay)} />} />
+          <Route path="/app/profile/partner/feed" element={<ProfileFeedPage mode={profileFeedOverlay.mode} overlay covered={Boolean(creationOverlay)} />} />
+        </Routes> : null}
+        {settingsHubOverlay ? <ProfileRouteOverlay view="hub" covered={Boolean(settingsSubpageOverlay || creationOverlay)} /> : null}
+        {settingsSubpageOverlay ? <ProfileRouteOverlay view={settingsSubpageOverlay.view} covered={Boolean(creationOverlay)} /> : null}
+        {creationOverlay ? <CreationRouteOverlay key={creationOverlay.kind} kind={creationOverlay.kind} menuBehind={creationOverlay.menuBehind} onMenuCovered={hideCoveredMenu} /> : null}
       </>
     );
   })();

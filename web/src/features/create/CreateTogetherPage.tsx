@@ -85,7 +85,7 @@ interface QuickCreateSheetProps {
   onClose: () => void;
   onExitComplete: () => void;
   onAction: (action: QuickCreateAction) => void;
-  onFinanceSaved: (result: QuickFinanceResult) => void;
+  onFinanceSaved?: (result: QuickFinanceResult) => void;
 }
 
 export function QuickCreateSheet({

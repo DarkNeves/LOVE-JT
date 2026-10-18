@@ -111,7 +111,7 @@ export function Modal({
                 {description ? <p id={descriptionId}>{description}</p> : null}
               </div>
               <button className="icon-button" type="button" onClick={onClose} aria-label="Fechar">
-                <X size={20} />
+                <X size={20} aria-hidden="true" />
               </button>
             </header>
             <div className="modal-card__body" inert={overlay ? true : undefined}>{children}</div>

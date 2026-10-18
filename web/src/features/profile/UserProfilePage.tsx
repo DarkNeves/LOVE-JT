@@ -23,6 +23,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Avatar } from '../../components/common/Avatar';
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { Button } from '../../components/common/Button';
+import { TextAreaField, TextField } from '../../components/common/TextField';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { isImageReady, markImageReady, preloadImage } from '../../services/imageLoading';
@@ -620,8 +621,8 @@ export function UserProfilePage({ mode, onRequestClose }: { mode: ProfileMode; o
                       : 'Não foi possível enviar. Salve para tentar novamente.'}
                 </p>
               ) : null}
-              <label className="field"><span>Nome</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required disabled={isSaving} /></label>
-              <label className="field"><span>Bio</span><textarea value={bio} onChange={(event) => setBio(event.target.value)} maxLength={240} rows={3} placeholder="Conte um pouquinho sobre você…" disabled={isSaving} /><small>{bio.length}/240</small></label>
+              <TextField label="Nome" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required disabled={isSaving} />
+              <TextAreaField label="Bio" value={bio} onChange={(event) => setBio(event.target.value)} maxLength={240} rows={3} placeholder="Conte um pouquinho sobre você…" disabled={isSaving} supportingText={`${bio.length}/240`} />
               {pageError ? <p className="form-error" role="alert">{pageError}</p> : null}
               <footer>
                 <Button type="button" variant="ghost" onClick={closeEditor} disabled={isSaving}>Cancelar</Button>

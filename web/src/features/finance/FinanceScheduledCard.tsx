@@ -1,5 +1,6 @@
 import { CalendarClock, Check } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/common/Button';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { useAppServices } from '../../services/AppServicesProvider';
@@ -16,6 +17,9 @@ export function FinanceScheduledCard({ rows, ready, error, userId, categories, o
   onCardTracked?: (result: import('../../types/domain').CreditFixedConfirmationResult) => void;
 }) {
   const { finance } = useAppServices();
+  const reducedMotion = useReducedMotion();
+  const paidListId = useId();
+  const [paidOpen, setPaidOpen] = useState(false);
   const [today, setToday] = useState(() => localDateInputValue(new Date()));
   const [saving, setSaving] = useState<Set<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -105,10 +109,20 @@ export function FinanceScheduledCard({ rows, ready, error, userId, categories, o
         <EmptyState compact icon={CalendarClock} title="Nenhum gasto fixo neste mês"
           description="Marque Gasto fixo ao adicionar uma saída. No cartão, a compra é registrada ao confirmar Já foi pago?." />
       ) : null}
-      {paidRows.length ? <details className="finance-scheduled-paid">
-        <summary><Check size={14} aria-hidden="true" /><span>Pagos</span><span>{paidRows.length}</span></summary>
-        <ul className="finance-scheduled-list">{paidRows.map(renderOccurrence)}</ul>
-      </details> : null}
+      {paidRows.length ? <div className="finance-scheduled-paid">
+        <button type="button" className="finance-scheduled-paid__toggle" aria-expanded={paidOpen}
+          aria-controls={paidListId} onClick={() => setPaidOpen(open => !open)}>
+          <Check size={14} aria-hidden="true" /><span>Pagos</span><span>{paidRows.length}</span>
+        </button>
+        <motion.div id={paidListId} className="finance-scheduled-paid__body" initial={false}
+          animate={{ height: paidOpen ? 'auto' : 0 }}
+          transition={{ duration: reducedMotion ? 0 : .24, ease: [.22, 1, .36, 1] }}
+          inert={!paidOpen} aria-hidden={!paidOpen || undefined}>
+          <div className="finance-scheduled-paid__content">
+            <ul className="finance-scheduled-list">{paidRows.map(renderOccurrence)}</ul>
+          </div>
+        </motion.div>
+      </div> : null}
     </HomeSection>
   );
 }

@@ -142,7 +142,7 @@ ul {
 }
 
 .spin {
-  animation: spin 0.85s linear infinite;
+  animation: spin var(--motion-duration-spin) linear infinite;
 }
 
 @keyframes spin {
@@ -154,8 +154,8 @@ ul {
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
+    animation-duration: var(--motion-duration-reduced) !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: var(--motion-duration-reduced) !important;
   }
 }

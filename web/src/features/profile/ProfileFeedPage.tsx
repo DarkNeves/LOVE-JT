@@ -66,7 +66,7 @@ function ProfileFeedSkeleton() {
   );
 }
 
-export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; overlay?: boolean }) {
+export function ProfileFeedPage({ mode, overlay = false, covered = false }: { mode: ProfileMode; overlay?: boolean; covered?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const reduceMotion = useReducedMotion();
@@ -368,8 +368,8 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
     closeTimerRef.current = window.setTimeout(finishClose, 440);
   }, [finishClose, overlay, reduceMotion]);
 
-  useRouteLayerFocus(scrollViewportRef, goBack, !overlay);
-  nativeFinishRef.current = useAnimatedRouteBack(overlay, location.key, goBack, () => {
+  useRouteLayerFocus(scrollViewportRef, goBack, !overlay || covered);
+  nativeFinishRef.current = useAnimatedRouteBack(overlay && !covered, location.key, goBack, () => {
     window.clearTimeout(closeTimerRef.current);
     closingRef.current = false;
     closedRef.current = false;
@@ -474,6 +474,8 @@ export function ProfileFeedPage({ mode, overlay = false }: { mode: ProfileMode; 
       ref={scrollViewportRef}
       className={`profile-feed-route-layer${isClosing ? ' is-closing' : ''}`}
       role="main"
+      inert={covered}
+      aria-hidden={covered ? true : undefined}
       aria-label={`Publicações de ${authorName}`}
       aria-busy={isClosing}
       tabIndex={-1}

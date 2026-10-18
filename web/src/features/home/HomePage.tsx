@@ -28,7 +28,7 @@ import { useHomeData } from './useHomeData';
 function SectionAction({ to, label }: { to: string; label: string }) {
   return (
     <Link className="icon-button icon-button--soft home-section__add-action" to={to} aria-label={label}>
-      <Plus size={18} />
+      <Plus size={18} aria-hidden="true" />
     </Link>
   );
 }
@@ -379,7 +379,6 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
           <Link
             className="avatar-button home-profile-access"
             to="/app/profile"
-            state={{ fromHome: true, backgroundLocation: location }}
             aria-label="Abrir perfil"
           >
             <Avatar src={user?.photo_url} name={user?.username} size="lg" />
@@ -396,8 +395,8 @@ export function HomePage({ bootReady }: { bootReady: boolean }) {
           {data.sectionOrder.map((section) => sections[section])}
         </div>
 
-        <button className="refresh-button" type="button" onClick={() => void data.refresh()} disabled={data.isRefreshing}>
-          <RefreshCw className={data.isRefreshing ? 'spin' : ''} size={16} />
+        <button className="refresh-button" type="button" onClick={() => void data.refresh()} disabled={data.isRefreshing} aria-busy={data.isRefreshing}>
+          <RefreshCw className={data.isRefreshing ? 'spin' : ''} size={16} aria-hidden="true" />
           {data.isRefreshing ? 'Atualizando…' : 'Atualizar início'}
         </button>
 

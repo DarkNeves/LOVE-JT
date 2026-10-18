@@ -25,6 +25,7 @@ export function Button({
       className={`button button--${variant}${fullWidth ? ' button--full' : ''} ${className}`}
       disabled={disabled || isLoading}
       {...props}
+      aria-busy={isLoading || props['aria-busy']}
     >
       {isLoading ? <LoaderCircle className="spin" size={18} aria-hidden="true" /> : icon}
       <span>{children}</span>
