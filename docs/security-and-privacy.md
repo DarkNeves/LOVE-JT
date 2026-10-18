@@ -1,0 +1,53 @@
+# Segurança e privacidade — contratos de manutenção
+
+[Índice](index.md) · [Arquitetura](architecture.md)
+
+Este é um mapa estático de responsabilidades e limites, não uma auditoria de segurança certificada nem confirmação do Supabase Advisor em produção.
+
+## Identidade e autorização
+
+O frontend atual usa Supabase Auth por e-mail/senha, recuperação e sessão persistida/refresh em `services/supabase.ts` e `SupabaseAuthProvider`. Não documente Clerk/2FA ou Google OAuth como requisito da PWA a partir do legado.
+
+`backend/src/middleware/auth.ts` valida Bearer com `getUser`, deriva `req.user`, instala cliente autenticado em contexto por requisição e rejeita sessão inválida. O proxy em `backend/utils/supabase.ts` preserva a identidade para RLS/RPC. Service role é separado e server-side; bypass de RLS exige escopo e verificação explícitos.
+
+| Dado | Fronteira a preservar |
+| --- | --- |
+| Sala, Memórias, Recado, metas | Membership do casal; ações podem ter restrições adicionais por autor/operador |
+| Evento pessoal | Owner autenticado; não conceder acesso ao parceiro apenas por compartilhar sala |
+| Evento compartilhado | Membros autorizados; associação/owner não podem ser tomados por payload de atualização |
+| Finanças pessoais/cartões/faturas | Proprietário; leitura compartilhada não deve devolver cartão privado do parceiro |
+| Transação compartilhada | Owner, pagador e vínculo de crédito não são intercambiáveis |
+| Contas anotadas | Owner-only, sem acesso por sala e sem efeitos contábeis |
+| Assets gerenciados | Sala, uploader e vínculo ao registro validados no backend/SQL |
+| Subscription push | Usuário derivado da sessão; endpoint/chaves nunca devem ser publicados |
+
+Veja a migration `202609160001_secure_core_tables_rls.sql` e as específicas antes de mudar políticas. Helpers de membership e policies podem ter dependências recursivas: não os substitua sem rastrear consumidores. O schema vivo, grants e avisos do Advisor continuam pendentes de conferência remota.
+
+## Agenda e notificações: limites reais
+
+O SQL de domínio da Agenda restringe update das colunas de propriedade/associação e contém constraints `NOT VALID`; estas não comprovam validade de todas as linhas antigas. A proteção do frontend não substitui grants/RLS.
+
+**O worker atual `agenda-reminders` usa service role, consulta `start_time` e seleciona os dois membros da sala. Ele não lê `scope`, `owner_user_id`, `status` ou `recurrence`.** Portanto não se pode afirmar que eventos pessoais ou recorrentes tenham lembretes com a mesma privacidade/semântica da Agenda. Essa integração demanda revisão específica antes de prometer suporte completo. O payload atual inclui título do evento, relevante para privacidade na tela bloqueada. Não há confirmação de preferência de ocultação desse conteúdo.
+
+`note-updates` tem outro contrato: token real do editor, conferência de nota/autor/versão e destinatário parceiro. Não substitua esse token por service role como identidade do usuário. Detalhes e deduplicação: [notificações](modules/notifications.md).
+
+## Mídia e Socket.IO
+
+Memórias usa sign → upload Cloudinary → complete, com asset gerenciado e ownership. Não aceite exclusão por URL arbitrária ou assuma que uma URL Cloudinary prova propriedade. O serviço verifica membership, uploader, estado e vínculo, e confirma o recurso antes de marcá-lo pronto. Outros uploads genéricos têm contrato distinto. [Produto/mídia](modules/product.md).
+
+`backend/src/socket.ts` contém validação de identidade/token e associação a salas para eventos Socket.IO. Isso não prova equivalência entre todas as rotas legadas; audite cada consumer. Não envie dados pessoais financeiros por broadcast de sala.
+
+## Segredos, logs e documentação
+
+- Nunca versionar `.env`, tokens de sessão/OAuth, service role, passwords, VAPID privada, chaves privadas, dumps ou comunicações do casal.
+- `VITE_*` é público. Chaves públicas Supabase/Cloudinary/VAPID não dispensam autorização e controles do serviço.
+- Use somente nomes de variáveis e placeholders; não copie valores dos arquivos locais ou painéis para exemplos.
+- Não transcreva dados financeiros reais ou categorias pessoais dos históricos. Os TXT originais permanecem fora do Git.
+- Use logs sanitizados e IDs de correlação, sem conteúdo criptográfico de subscriptions. `server.ts` produz erro genérico e ID; `NODE_ENV=development` pode incluir stack, portanto produção exige configuração correta.
+- `.gitignore` é uma proteção parcial, não um scanner. Revise arquivos novos e staging antes de cada commit.
+
+Em incidente de credencial, não publique o valor em issue/changelog; a remediação operacional exige canal e autorização apropriados. Esta tarefa não encontrou motivo para alterar autenticação, banco ou secrets e não os modificou.
+
+## Próximas verificações, sem execução nesta tarefa
+
+Revisar políticas/grants atuais no Supabase, ownership das mídias já existentes, pipelines de lembrete por escopo, proteção de dados no lock screen e endpoints históricos não consumidos pela PWA. Não marcar esses itens como aprovados por existir documentação ou fixture antiga.
