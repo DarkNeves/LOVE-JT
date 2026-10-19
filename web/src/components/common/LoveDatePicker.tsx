@@ -53,8 +53,8 @@ export function LoveDatePicker({
     const leading = new Date(year, month, 1).getDay();
     const count = daysInMonth(year, month + 1);
     return Array.from(
-      { length: leading + count },
-      (_, index) => index < leading ? null : index - leading + 1
+      { length: Math.max(35, Math.ceil((leading + count) / 7) * 7) },
+      (_, index) => index < leading || index >= leading + count ? null : index - leading + 1
     );
   }, [viewMonth]);
 
@@ -64,12 +64,13 @@ export function LoveDatePicker({
   const maxYear = maxDate?.year ?? 9999;
   const year = viewMonth.getFullYear();
   const month = viewMonth.getMonth() + 1;
+  const today = localDateInputValue(new Date());
   const yearPageStart = Math.floor(year / 12) * 12;
 
   const monthCanBeSelected = (candidateYear: number, candidateMonth: number) => {
     const firstDay = dateValue(candidateYear, candidateMonth, 1);
     const lastDay = dateValue(candidateYear, candidateMonth, daysInMonth(candidateYear, candidateMonth));
-    return (!min || lastDay >= min) && (!max || firstDay <= max);
+    return candidateYear >= minYear && candidateYear <= maxYear && (!min || lastDay >= min) && (!max || firstDay <= max);
   };
 
   const canNavigate = (direction: -1 | 1) => {
@@ -104,7 +105,7 @@ export function LoveDatePicker({
       : monthYearFormatter.format(viewMonth);
 
   return (
-    <section className="event-picker" aria-label={title}>
+    <section className="event-picker date-calendar" aria-label={title}>
       <header>
         <strong>{title}</strong>
         <button type="button" onClick={onClose} aria-label="Fechar seletor"><X size={18} aria-hidden="true" /></button>
@@ -124,7 +125,7 @@ export function LoveDatePicker({
             onClick={() => setPickerView('years')}
             aria-label="Escolher ano e mês"
           >{headerLabel}</button>
-        ) : <span>{headerLabel}</span>}
+        ) : <span aria-live="polite">{headerLabel}</span>}
         <button
           type="button"
           aria-label={pickerView === 'years' ? 'Próximos anos' : pickerView === 'months' ? 'Próximo ano' : 'Próximo mês'}
@@ -184,6 +185,7 @@ export function LoveDatePicker({
                   type="button"
                   className={candidate === value ? 'is-selected' : ''}
                   aria-pressed={candidate === value}
+                  aria-current={candidate === today ? 'date' : undefined}
                   disabled={isDisabled}
                   onClick={() => { onChange(candidate); onClose(); }}
                   aria-label={fullDateFormatter.format(new Date(`${candidate}T12:00:00`))}

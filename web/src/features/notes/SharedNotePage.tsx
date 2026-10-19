@@ -18,7 +18,7 @@ import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 const TITLE_LIMIT = 120;
 const DESCRIPTION_LIMIT = 500;
-const DEFAULT_NOTE_BACKGROUND = '#F6E9EE';
+const DEFAULT_NOTE_BACKGROUND = '#F3F5F7';
 const NOTE_COLOR_OPTIONS: readonly LoveColorOption[] = [
   { value: null, label: 'Padrão', color: DEFAULT_NOTE_BACKGROUND },
   ...LOVE_COLOR_PRESETS

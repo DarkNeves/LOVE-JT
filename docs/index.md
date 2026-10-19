@@ -36,6 +36,7 @@ Os guias descrevem o estado auditado; código e configuração atuais prevalecem
 | Stage 7 | [Documentação](design-system-stage-7.md) · [guia de uso](design-system-usage-guide.md) |
 | Stage 8 | [Auditoria](design-system-stage-8-part-1.md) · [checklist](design-system-stage-8-validation-checklist.md) · [relatório final](design-system-stage-8-final-report.md) |
 | Após o DS | [Sete melhorias](love-jt-seven-improvements-report.md) |
+| Em implementação | [Dez melhorias de UI/UX](love-jt-ten-improvements-report.md) — oito aprovadas pelo usuário, duas reprovadas na primeira revisão; [acompanhamento de teclado e cores](love-jt-keyboard-and-legacy-colors-fix.md) com nova validação pendente |
 
 O encerramento DS foi `COMPLETE WITH DOCUMENTED LIMITATIONS`. A Stage 8 do DS não é a Etapa 8 histórica de notificações.
 

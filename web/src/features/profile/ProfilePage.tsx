@@ -26,6 +26,7 @@ import { Avatar } from '../../components/common/Avatar';
 import { Button } from '../../components/common/Button';
 import { LOVE_COLOR_PRESETS, LoveColorPicker, type LoveColorOption } from '../../components/common/LoveColorPicker';
 import { LoveDatePicker } from '../../components/common/LoveDatePicker';
+import { DatePickerSurface } from '../../components/common/DatePickerSurface';
 import { Modal } from '../../components/common/Modal';
 import { PageHeader } from '../../components/common/PageHeader';
 import { TextAreaField, TextField } from '../../components/common/TextField';
@@ -130,11 +131,13 @@ export function ProfilePage({ view, onRequestClose }: { view: ProfileSettingsVie
   const [profileError, setProfileError] = useState<string | null>(null);
   const [relationshipError, setRelationshipError] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<'birthdate' | 'relationship' | null>(null);
+  const birthdateRef = useRef<HTMLButtonElement>(null);
+  const relationshipRef = useRef<HTMLButtonElement>(null);
   const [profileSheetTarget, setProfileSheetTarget] = useState<'self' | 'partner' | null>(null);
   const [profileBio, setProfileBio] = useState(user?.profile_bio ?? '');
   const [profileTagline, setProfileTagline] = useState(user?.profile_tagline ?? '');
   const [profileCardStyle, setProfileCardStyle] = useState<ProfileCardStyle>(user?.profile_card_style ?? 'minimal');
-  const [profileCardColor, setProfileCardColor] = useState(user?.profile_card_color ?? '#7A3148');
+  const [profileCardColor, setProfileCardColor] = useState(user?.profile_card_color ?? accent.primary);
 
   const previewUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => {
@@ -147,8 +150,8 @@ export function ProfilePage({ view, onRequestClose }: { view: ProfileSettingsVie
     setProfileBio(user?.profile_bio ?? '');
     setProfileTagline(user?.profile_tagline ?? '');
     setProfileCardStyle(user?.profile_card_style ?? 'minimal');
-    setProfileCardColor(user?.profile_card_color ?? '#7A3148');
-  }, [user?.birthdate, user?.profile_bio, user?.profile_card_color, user?.profile_card_style, user?.profile_tagline, user?.username]);
+    setProfileCardColor(user?.profile_card_color ?? accent.primary);
+  }, [accent.primary, user?.birthdate, user?.profile_bio, user?.profile_card_color, user?.profile_card_style, user?.profile_tagline, user?.username]);
 
   useEffect(() => {
     setRelationshipDate(room?.relationship_start_date ?? '');
@@ -398,8 +401,8 @@ export function ProfilePage({ view, onRequestClose }: { view: ProfileSettingsVie
               <TextField label="Nome" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required />
               <div className="field">
                 <span>Data de nascimento</span>
-                <button className="event-picker-trigger" type="button" aria-expanded={datePicker === 'birthdate'} onClick={() => setDatePicker('birthdate')}><CalendarDays size={17} />{birthdate || 'dd/mm/aaaa'}</button>
-                {datePicker === 'birthdate' ? <div className="date-picker-field__panel"><LoveDatePicker value={birthdateStorage(birthdate) ?? ''} max={localDateInputValue(new Date())} title="Escolha sua data de nascimento" quickNavigation onChange={(value) => setBirthdate(birthdateDisplay(value))} onClose={() => setDatePicker(null)} /></div> : null}
+                <button ref={birthdateRef} className="event-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded={datePicker === 'birthdate'} onClick={() => setDatePicker('birthdate')}><CalendarDays size={17} />{birthdate || 'dd/mm/aaaa'}</button>
+                <DatePickerSurface isOpen={datePicker === 'birthdate'} anchorRef={birthdateRef} ariaLabel="Escolha sua data de nascimento" onClose={() => setDatePicker(null)}><LoveDatePicker value={birthdateStorage(birthdate) ?? ''} max={localDateInputValue(new Date())} title="Escolha sua data de nascimento" quickNavigation onChange={(value) => setBirthdate(birthdateDisplay(value))} onClose={() => setDatePicker(null)} /></DatePickerSurface>
               </div>
               <TextField label="E-mail" value={user?.email ?? ''} disabled readOnly />
               {photo && !cloudinary.isConfigured() ? <p className="form-warning">Configure o Cloudinary para enviar a nova foto.</p> : null}
@@ -427,8 +430,8 @@ export function ProfilePage({ view, onRequestClose }: { view: ProfileSettingsVie
         <section className="settings-content-card">
           <SettingsCardHeader icon={CalendarDays} title="Nosso relacionamento" description="A data que alimenta “Nosso tempo”." />
           <form className="form-stack" onSubmit={saveRelationship}>
-            <div className="form-row form-row--save"><div className="field"><span>Início do relacionamento</span><button className="event-picker-trigger" type="button" aria-expanded={datePicker === 'relationship'} onClick={() => setDatePicker('relationship')}><CalendarDays size={17} />{formatDateOnlyNumeric(relationshipDate) ?? 'Escolher data'}</button></div><Button type="submit" variant="secondary" isLoading={isSavingRelationship} disabled={relationshipDate === (room?.relationship_start_date ?? '')}>Atualizar</Button></div>
-            {datePicker === 'relationship' ? <div className="date-picker-field__panel"><LoveDatePicker value={relationshipDate} max={localDateInputValue(new Date())} title="Escolha o início do relacionamento" onChange={setRelationshipDate} onClose={() => setDatePicker(null)} /></div> : null}
+            <div className="form-row form-row--save"><div className="field"><span>Início do relacionamento</span><button ref={relationshipRef} className="event-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded={datePicker === 'relationship'} onClick={() => setDatePicker('relationship')}><CalendarDays size={17} />{formatDateOnlyNumeric(relationshipDate) ?? 'Escolher data'}</button></div><Button type="submit" variant="secondary" isLoading={isSavingRelationship} disabled={relationshipDate === (room?.relationship_start_date ?? '')}>Atualizar</Button></div>
+            <DatePickerSurface isOpen={datePicker === 'relationship'} anchorRef={relationshipRef} ariaLabel="Escolha o início do relacionamento" onClose={() => setDatePicker(null)}><LoveDatePicker value={relationshipDate} max={localDateInputValue(new Date())} title="Escolha o início do relacionamento" onChange={setRelationshipDate} onClose={() => setDatePicker(null)} /></DatePickerSurface>
           </form>
           {relationshipError ? <p className="form-error" role="alert">{relationshipError}</p> : null}
         </section>

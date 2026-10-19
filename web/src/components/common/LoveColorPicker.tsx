@@ -74,7 +74,7 @@ function rgbToHex({ red, green, blue }: RgbColor) {
 }
 
 function hexToRgb(value: string): RgbColor {
-  const hex = normalizeHex(value) ?? '#7A3148';
+  const hex = normalizeHex(value) ?? '#20242B';
   return {
     red: Number.parseInt(hex.slice(1, 3), 16),
     green: Number.parseInt(hex.slice(3, 5), 16),
@@ -151,7 +151,7 @@ export function LoveColorPicker<T extends string>({
   allowCustom = true,
   panelPresentation = 'inline'
 }: LoveColorPickerProps<T>) {
-  const initialHex = normalizeHex(customColor) ?? '#7A3148';
+  const initialHex = normalizeHex(customColor) ?? normalizeHex(previewColor) ?? '#20242B';
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -164,10 +164,10 @@ export function LoveColorPicker<T extends string>({
 
   useEffect(() => {
     if (isEditorOpen) return;
-    const nextHex = normalizeHex(customColor) ?? '#7A3148';
+    const nextHex = normalizeHex(customColor) ?? normalizeHex(previewColor) ?? '#20242B';
     setHexInput(nextHex);
     setHsv(rgbToHsv(hexToRgb(nextHex)));
-  }, [customColor, isEditorOpen]);
+  }, [customColor, previewColor, isEditorOpen]);
 
   const applyHsv = (next: HsvColor) => {
     const normalized = {
@@ -208,7 +208,7 @@ export function LoveColorPicker<T extends string>({
   };
 
   const openEditor = () => {
-    const nextHex = normalizeHex(customColor) ?? '#7A3148';
+    const nextHex = normalizeHex(customColor) ?? normalizeHex(previewColor) ?? '#20242B';
     setHexInput(nextHex);
     setHsv(rgbToHsv(hexToRgb(nextHex)));
     setIsOpen(false);

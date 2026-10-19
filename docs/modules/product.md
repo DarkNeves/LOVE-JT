@@ -16,6 +16,8 @@ O brilho azul do Resumo usa camada interna e preserva a sombra normal. Avatar pr
 
 Perfil próprio permite editar nome/bio e imagens conforme seus fluxos; o parceiro não recebe permissão de edição por estar visível. Feed preserva Back, fotos, pinch e camadas. Seu cabeçalho PUBLICAÇÕES perdeu apenas a sombra local.
 
+No editor próprio, Trocar capa e Remover capa ficam juntos no canto superior da prévia, fora da sobreposição do avatar. Onboarding e ajustes de perfil usam `LoveDatePicker` em `DatePickerSurface`: BottomSheet móvel e popover ancorado no desktop. O mesmo padrão apresenta a data da Memória e a conclusão da Meta; valores, limites e persistência pertencem aos respectivos fluxos. No tema claro, publicações do feed recebem limite externo neutro sem alterar mídia/gestos, e cards/ações da Home têm contraste maior. Validação visual e funcional desta rodada está pendente.
+
 `LoveThemeProvider` e `AppearanceAccountSync` tratam tema claro/escuro/sistema, presets, cor principal customizada, superfícies escuras, fundo do app, cards e layout de galeria. Há preferências locais/cache por conta e sincronização na API; não substitua por estado global sem considerar conta, primeiro carregamento e persistência. `LoveColorPicker` já é compartilhado, não uma pendência de implementação.
 
 ## Memórias: publicação, imagens e gestos

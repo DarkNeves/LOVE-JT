@@ -93,9 +93,11 @@ PWA tem buildId por SHA, version.json no-store/NetworkOnly, consulta única por 
 - Após as sete melhorias, o usuário confirmou typecheck e build web aprovados. Commit/push foram confirmados; não houve confirmação correspondente de deploy/schema remoto.
 - Relatórios de fixtures/UI/SQL em rodadas antigas não equivalem a teste atual de dados reais, Safari, Android ou todas as combinações de tema/acessibilidade.
 
-Não há script npm `test` em web/backend, mas há checks específicos em `web/scripts`. Leia antes de executar e respeite autorização. Nesta tarefa só houve leitura, edição documental e checks estáticos; nenhum build/typecheck/runtime foi iniciado.
+Não há script npm `test` em web/backend, mas há checks específicos em `web/scripts`. Leia antes de executar e respeite autorização. Na rodada documental anterior houve apenas leitura, edição e checks estáticos. Nesta entrega, `npm --prefix web run typecheck`, `npm --prefix web run build` e `node web/scripts/finance-entry-checks.cjs` passaram; não houve teste em dispositivo.
 
 ## Limitações e próximos trabalhos, sem implementação implícita
+
+No trabalho local posterior ao HEAD `580f6a7`, `DatePickerSurface` apresenta seletores de dia como BottomSheet móvel ou popover ancorado no desktop. `LoveDatePicker` mantém valores civis; `FinanceCalendar` continua especializado. O compositor da Agenda pelo `+` inicia com foco no botão Fechar. O usuário aprovou oito melhorias e reprovou o primeiro ajuste de teclado de Finanças e a remoção parcial das cores antigas. O acompanhamento mantém o backdrop de Entrada/Saída fixo na janela e mede sua borda para ajustar o conteúdo ao viewport visual; categorias conservam sua apresentação aprovada. Neutros de superfície/texto/sombra vêm dos tokens; vermelho de perda/erro é semântico, enquanto Rosa/Vinho e cores escolhidas seguem disponíveis. Veja [registro inicial](love-jt-ten-improvements-report.md) e [acompanhamento](love-jt-keyboard-and-legacy-colors-fix.md). Typecheck, build web e check de entrada financeira passaram nesta entrega, sem nova validação Android/visual.
 
 Prioridades de verificação: schema/migrations remotos, configuração real de hosts/cron/secrets, segurança/escopo do worker Agenda, caso real de competência Nubank, dispositivos/gestos/teclado, cobertura visual das sete melhorias e estado dos assets LFS após clone.
 

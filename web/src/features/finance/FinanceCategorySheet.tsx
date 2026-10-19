@@ -1,20 +1,23 @@
 import { Check, X } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import { memo } from 'react';
 
 import { BottomSheet } from '../../components/common/BottomSheet';
 import type { FinanceCategory } from '../../types/domain';
 import { handleRadioGroupKeyDown } from '../../utils/radioKeyboard';
 import { financeCategoryIcon } from './financeCategoryIcons';
+import { financeSheetBackdropStyle, useFinanceSheetViewport } from './financeSheetViewport';
 
-export function FinanceCategorySheet({ isOpen, categories, selectedId, onSelect, onClose, style }: {
+export const FinanceCategorySheet = memo(function FinanceCategorySheet({ isOpen, categories, selectedId, onSelect, onClose }: {
   isOpen: boolean; categories: readonly FinanceCategory[]; selectedId: string;
-  onSelect: (id: string) => void; onClose: () => void; style?: CSSProperties;
+  onSelect: (id: string) => void; onClose: () => void;
 }) {
+  const viewport = useFinanceSheetViewport(isOpen, true);
   const options = [{ id: '', name: 'Sem categoria' }, ...categories];
   const activeId = options.some((option) => option.id === selectedId) ? selectedId : '';
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose} ariaLabel="Selecionar categoria"
-      className="finance-category-sheet" style={style} header={<header className="finance-transaction-sheet__header">
+      className="finance-category-sheet" motionPreset="credit" backdropClassName="finance-composer-backdrop"
+      backdropStyle={financeSheetBackdropStyle(viewport)} style={{ ...viewport, height: undefined }} header={<header className="finance-transaction-sheet__header">
         <h2>Categoria</h2>
         <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar categorias"><X size={18} aria-hidden="true" /></button>
       </header>}>
@@ -34,4 +37,4 @@ export function FinanceCategorySheet({ isOpen, categories, selectedId, onSelect,
       </div>
     </BottomSheet>
   );
-}
+});

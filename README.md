@@ -6,6 +6,8 @@ Um espaço privado para casais reunirem memórias, planos, recados, metas e orga
 
 Privacidade entre usuários e salas, correção dos dados financeiros, acessibilidade e desempenho em aparelhos modestos são requisitos do produto. Temas e cores personalizados devem conviver com uma identidade visual consistente, sem efeitos que prejudiquem leitura, gestos ou fluidez.
 
+Em **Não lançado**, há ajustes locais de teclado e seletor de categoria em Finanças, apresentação adaptativa dos seletores de data, foco inicial da Agenda pelo `+`, controles da capa do Perfil e contraste de cards/ações no tema claro. Após o usuário aprovar oito das dez melhorias e reprovar teclado de Finanças e cores antigas, o código recebeu uma nova correção localizada para o compositor e uma revisão das superfícies/tons neutros. O [relatório das dez melhorias](docs/love-jt-ten-improvements-report.md) preserva o registro inicial; o [relatório das duas regressões](docs/love-jt-keyboard-and-legacy-colors-fix.md) detalha o acompanhamento. Typecheck, build web e check específico de entrada financeira foram executados com sucesso nesta entrega; o teclado de Finanças e a limpeza de cores ainda dependem de novo teste Android e visual. Publicação não foi verificada.
+
 ## Comece por aqui
 
 | Necessidade | Documento |

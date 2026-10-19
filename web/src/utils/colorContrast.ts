@@ -16,10 +16,10 @@ function relativeLuminance(hexColor: string) {
 
 export function readableForegroundFor(background: string) {
   const normalized = normalizeHexColor(background);
-  if (!normalized) return '#171114';
+  if (!normalized) return '#20242B';
   const luminance = relativeLuminance(normalized);
   const whiteContrast = 1.05 / (luminance + 0.05);
-  const darkLuminance = relativeLuminance('#171114');
+  const darkLuminance = relativeLuminance('#20242B');
   const darkContrast = (luminance + 0.05) / (darkLuminance + 0.05);
-  return whiteContrast >= darkContrast ? '#FFFFFF' : '#171114';
+  return whiteContrast >= darkContrast ? '#FFFFFF' : '#20242B';
 }

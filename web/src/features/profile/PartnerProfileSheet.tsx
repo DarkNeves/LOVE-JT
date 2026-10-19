@@ -33,7 +33,7 @@ export function PartnerProfileSheet({ user, isOpen, onClose, isOwnProfile = fals
   if (!user) return null;
   const age = profileAge(user.birthdate);
   const birthdate = formatDateOnly(user.birthdate, { day: 'numeric', month: 'long', year: 'numeric' });
-  const style: ProfileCardCss = { '--profile-card-color': user.profile_card_color ?? '#7A3148' };
+  const style: ProfileCardCss = { '--profile-card-color': user.profile_card_color ?? 'var(--color-primary)' };
   const avatar = user.avatar_url ?? user.photo_url ?? null;
   const cover = user.cover_url ?? null;
   const coverFrame = readCoverFraming(user);

@@ -51,7 +51,7 @@ Use o papel da cor, não um hexadecimal que parece equivalente num único tema.
 | Backdrop e overlays | --backdrop, --overlay-backdrop-blur, --overlay-surface, --overlay-surface-soft, --overlay-border, --overlay-text, --overlay-text-muted, --overlay-error-text, --overlay-control |
 | Mídia/ambientação | --viewer-background, --viewer-shade, --viewer-control, --viewer-control-strong, --viewer-border, --viewer-text, --shimmer, --body-ambient |
 
-O padrão CSS claro define --surface como #fffdfc; o escuro define #151517.
+O padrão CSS claro define --surface como #fcfcfd; o escuro define #151517.
 São valores de referência, não cores para copiar. --app-background-color é
 independente das superfícies; substituí-lo por --background remove a intenção
 de fundo personalizado.
@@ -650,6 +650,8 @@ contratos. A adoção não se mede pela quantidade de componentes substituídos.
 | Manter callbacks de presença/histórico existentes | Esperar timeout arbitrário para abrir destino do + ou renomear todos os canais para o mesmo tópico |
 
 ## 9. Limites e próximos passos
+
+Atualização local posterior ao Stage 8: `DatePickerSurface` aceita `isOpen`, `onClose`, `ariaLabel`, `anchorRef` e conteúdo do picker. Usa `BottomSheet` no móvel e popover em portal no desktop, com `useDialogFocus`; não converte data civil em instante nem substitui `CalendarMonth`/seletores de competência. `LoveDatePicker` e `FinanceCalendar` compartilham estilo de grade, seleção/today e controles de mês por tokens. `BottomSheet` aceita `backdropStyle` e `backdropRef` opcionais; Finanças mede o backdrop fixo para alinhar o compositor ao teclado, enquanto categorias conservam sua geometria anterior. A paleta clara usa `--border-card` neutro nos cards de Home/feed. Superfícies, textos, sombras e overlays neutros não devem conter matiz vinho independente do acento; `LoveThemeProvider` mistura variantes soft/pressed do acento com bases neutras. `--error`/`--error-bg` conservam significado de perda/erro em vermelho, e `--color-primary*` segue os presets/customização. Veja [registro inicial](love-jt-ten-improvements-report.md) e [acompanhamento](love-jt-keyboard-and-legacy-colors-fix.md). Nova verificação visual/dispositivo está pendente.
 
 O guia não certifica contraste universal, teclado avançado de todos os pickers,
 paridade pixel a pixel, custo em dispositivo ou lifecycle global resolvido.

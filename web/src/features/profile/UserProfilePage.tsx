@@ -602,8 +602,10 @@ export function UserProfilePage({ mode, onRequestClose }: { mode: ProfileMode; o
               <div className="user-profile-editor__media">
                 <div className="user-profile-editor__cover">
                   {coverPreview || profileImage(displayedUser, 'cover') ? <img src={coverPreview ?? getCloudinaryImageUrl(profileImage(displayedUser, 'cover')!, 'feed')} style={coverFramingStyle(coverPreview ? coverFramingDraft ?? DEFAULT_COVER_FRAMING : coverFraming)} alt="Prévia da capa" /> : <span><Heart fill="currentColor" /></span>}
-                  <label><Camera /><span>Trocar capa</span><input type="file" accept="image/*" onChange={chooseCover} disabled={isSaving} /></label>
-                  {profileImage(displayedUser, 'cover') ? <button type="button" onClick={() => void removeImage('cover')} disabled={Boolean(imageAction) || isSaving} aria-label="Remover capa"><Trash2 /></button> : null}
+                  <div className="user-profile-editor__cover-actions">
+                    <label><Camera aria-hidden="true" /><span>Trocar capa</span><input type="file" accept="image/*" aria-label="Trocar capa" onChange={chooseCover} disabled={isSaving} /></label>
+                    {profileImage(displayedUser, 'cover') ? <button type="button" onClick={() => void removeImage('cover')} disabled={Boolean(imageAction) || isSaving} aria-label="Remover capa"><Trash2 aria-hidden="true" /></button> : null}
+                  </div>
                 </div>
                 <div className="user-profile-editor__avatar">
                   <Avatar src={avatarPreview ?? displayedAvatarThumbnail} name={name} size="xl" />

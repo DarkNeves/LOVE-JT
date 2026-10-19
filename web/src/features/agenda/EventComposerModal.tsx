@@ -27,6 +27,7 @@ import { type CSSProperties, type FormEvent, type KeyboardEvent, type PropsWithC
 import { Button } from '../../components/common/Button';
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { Modal } from '../../components/common/Modal';
+import { DatePickerSurface } from '../../components/common/DatePickerSurface';
 import { useAppServices } from '../../services/AppServicesProvider';
 import type {
   CalendarEvent,
@@ -79,7 +80,7 @@ function EventComposerSurface({ presentation, isOpen, onClose, title, descriptio
     className="event-composer-sheet" style={sheetStyle}
     header={<header className="event-composer-sheet__header">
       <div><h2>{title}</h2><p>{description}</p></div>
-      <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar">
+      <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar" data-dialog-initial-focus="">
         <X size={20} aria-hidden="true" />
       </button>
     </header>}>
@@ -356,6 +357,11 @@ export function EventComposerModal({
   const [recurrenceCount, setRecurrenceCount] = useState(5);
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
   const [picker, setPicker] = useState<PickerTarget | null>(null);
+  const pickerAnchorRef = useRef<HTMLButtonElement | null>(null);
+  const openPicker = (target: PickerTarget, anchor: HTMLButtonElement) => {
+    pickerAnchorRef.current = anchor;
+    setPicker(target);
+  };
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -608,8 +614,7 @@ export function EventComposerModal({
                   onChange={(inputEvent) => setTitle(inputEvent.target.value)}
                   maxLength={120}
                   placeholder="Jantar, cinema, nossa viagem…"
-                  autoFocus
-                  data-dialog-initial-focus={presentation === 'bottom-sheet' ? '' : undefined}
+                  autoFocus={presentation === 'modal'}
                   required
                 />
                 <small className="character-count">{title.length}/120</small>
@@ -647,14 +652,14 @@ export function EventComposerModal({
                 <div className={`event-composer__date-grid${allDay ? ' is-all-day' : ''}`}>
                   <div className="field">
                     <span>Início</span>
-                    <button className="event-picker-trigger" type="button" onClick={() => setPicker('start-date')}>
+                    <button className="event-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded={picker === 'start-date'} onClick={event => openPicker('start-date', event.currentTarget)}>
                       <CalendarDays size={17} /> {formatDate(startDate)}
                     </button>
                   </div>
                   {!allDay ? (
                     <div className="field">
                       <span>Hora</span>
-                      <button className="event-picker-trigger" type="button" onClick={() => setPicker('start-time')}>
+                      <button className="event-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded={picker === 'start-time'} onClick={event => openPicker('start-time', event.currentTarget)}>
                         <Clock size={17} /> {startTime || 'Escolher hora'}
                       </button>
                     </div>
@@ -663,14 +668,14 @@ export function EventComposerModal({
                     <>
                       <div className="field">
                         <span>Término</span>
-                        <button className="event-picker-trigger" type="button" onClick={() => setPicker('end-date')}>
+                        <button className="event-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded={picker === 'end-date'} onClick={event => openPicker('end-date', event.currentTarget)}>
                           <CalendarDays size={17} /> {formatDate(endDate)}
                         </button>
                       </div>
                       {!allDay ? (
                         <div className="field">
                           <span>Hora</span>
-                          <button className="event-picker-trigger" type="button" onClick={() => setPicker('end-time')}>
+                          <button className="event-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded={picker === 'end-time'} onClick={event => openPicker('end-time', event.currentTarget)}>
                             <Clock size={17} /> {endTime || 'Escolher hora'}
                           </button>
                         </div>
@@ -823,7 +828,8 @@ export function EventComposerModal({
                           <button
                             className="event-picker-trigger"
                             type="button"
-                            onClick={() => setPicker('recurrence-until-date')}
+                            aria-haspopup="dialog" aria-expanded={picker === 'recurrence-until-date'}
+                            onClick={event => openPicker('recurrence-until-date', event.currentTarget)}
                           >
                             <CalendarDays size={17} /> {formatDate(recurrenceUntilDate)}
                           </button>
@@ -887,9 +893,8 @@ export function EventComposerModal({
         </div>
       </form>
     </EventComposerSurface>
-    <BottomSheet isOpen={isOpen && Boolean(picker)} onClose={() => setPicker(null)}
-      ariaLabel={pickerTitle} className="event-date-time-sheet">
-      <span className="memory-options-sheet__handle" aria-hidden="true" />
+    <DatePickerSurface isOpen={isOpen && Boolean(picker)} onClose={() => setPicker(null)}
+      anchorRef={pickerAnchorRef} ariaLabel={pickerTitle}>
       {picker ? <EventDateTimePicker
         key={picker}
         mode={isDatePicker ? 'date' : 'time'}
@@ -911,7 +916,7 @@ export function EventComposerModal({
         onTimeChange={isEndPicker ? setEndTime : setStartTime}
         onClose={() => setPicker(null)}
       /> : null}
-    </BottomSheet>
+    </DatePickerSurface>
     </>
   );
 }

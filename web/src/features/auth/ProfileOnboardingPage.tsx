@@ -1,10 +1,11 @@
 import { CalendarDays, Camera, Heart, MapPin, UserRound, X } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Avatar } from '../../components/common/Avatar';
 import { Brand } from '../../components/common/Brand';
 import { Button } from '../../components/common/Button';
 import { LoveDatePicker } from '../../components/common/LoveDatePicker';
+import { DatePickerSurface } from '../../components/common/DatePickerSurface';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { formatDateOnlyNumeric, localDateInputValue } from '../../utils/date';
@@ -27,6 +28,8 @@ export function ProfileOnboardingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [datePicker, setDatePicker] = useState<'birthdate' | 'relationship' | null>(null);
+  const birthdateRef = useRef<HTMLButtonElement>(null);
+  const relationshipRef = useRef<HTMLButtonElement>(null);
 
   const previewUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
   useEffect(() => () => {
@@ -138,13 +141,13 @@ export function ProfileOnboardingPage() {
                 className="event-picker-trigger"
                 type="button"
                 aria-expanded={datePicker === 'birthdate'}
+                aria-haspopup="dialog" ref={birthdateRef}
                 onClick={() => setDatePicker('birthdate')}
               >
                 <CalendarDays size={17} />
                 {formatDateOnlyNumeric(birthdate) ?? 'dd/mm/aaaa'}
               </button>
-              {datePicker === 'birthdate' ? (
-                <div className="date-picker-field__panel">
+              <DatePickerSurface isOpen={datePicker === 'birthdate'} anchorRef={birthdateRef} ariaLabel="Escolha sua data de nascimento" onClose={() => setDatePicker(null)}>
                   <LoveDatePicker
                     value={birthdate}
                     max={localDateInputValue(new Date())}
@@ -153,8 +156,7 @@ export function ProfileOnboardingPage() {
                     onChange={setBirthdate}
                     onClose={() => setDatePicker(null)}
                   />
-                </div>
-              ) : null}
+              </DatePickerSurface>
             </div>
             <div className="field">
               <span><Heart size={16} /> Quando a história de vocês começou? <small>Opcional</small></span>
@@ -162,13 +164,13 @@ export function ProfileOnboardingPage() {
                 className="event-picker-trigger"
                 type="button"
                 aria-expanded={datePicker === 'relationship'}
+                aria-haspopup="dialog" ref={relationshipRef}
                 onClick={() => setDatePicker('relationship')}
               >
                 <CalendarDays size={17} />
                 {formatDateOnlyNumeric(relationshipDate) ?? 'Escolher data'}
               </button>
-              {datePicker === 'relationship' ? (
-                <div className="date-picker-field__panel">
+              <DatePickerSurface isOpen={datePicker === 'relationship'} anchorRef={relationshipRef} ariaLabel="Escolha o início da história" onClose={() => setDatePicker(null)}>
                   <LoveDatePicker
                     value={relationshipDate}
                     max={localDateInputValue(new Date())}
@@ -176,8 +178,7 @@ export function ProfileOnboardingPage() {
                     onChange={setRelationshipDate}
                     onClose={() => setDatePicker(null)}
                   />
-                </div>
-              ) : null}
+                </DatePickerSurface>
               <small>Esta data será levada para o espaço do casal quando ele for criado.</small>
             </div>
 

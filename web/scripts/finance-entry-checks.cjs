@@ -116,6 +116,14 @@ function sheetFixture({ categoryFailure = false, viewport, finePointer = false, 
       effects.push(() => { cleanups.get(index)?.(); cleanups.set(index, callback()); });
     }
   };
+  const memo = (factory, dependencies) => {
+    const index = cursor++;
+    const previous = cells[index];
+    if (previous && dependencies.every((value, i) => value === previous.dependencies[i])) return previous.value;
+    const value = factory();
+    cells[index] = { dependencies, value };
+    return value;
+  };
   const react = {
     lazy: () => 'lazy-composer', Suspense: 'suspense',
     useState(initial) {
@@ -129,6 +137,8 @@ function sheetFixture({ categoryFailure = false, viewport, finePointer = false, 
     useRef(initial) { const index = cursor++; return cells[index] ??= { current: initial }; },
     useId() { return `field-${cursor++}`; },
     useEffect: effect,
+    useMemo: memo,
+    useCallback: (callback, dependencies) => memo(() => callback, dependencies),
   };
   const jsx = (type, props) => ({ type, props });
   class ApiError extends Error {}
@@ -145,7 +155,10 @@ function sheetFixture({ categoryFailure = false, viewport, finePointer = false, 
     '../../services/http': { ApiError }, '../../utils/radioKeyboard': { handleRadioGroupKeyDown() {} }, './financeEntry': entry,
     './FinanceCategorySheet': { FinanceCategorySheet: 'category-sheet' },
     './FinanceCreditSheet': { FinanceCreditSheet: 'credit-sheet' },
-    './financeSheetViewport': { useFinanceSheetViewport: () => ({ maxHeight: 760, marginBottom: 0 }) },
+    './financeSheetViewport': { useFinanceTransactionViewport: () => ({
+      backdropRef: { current: null }, backdropStyle: { paddingBottom: 0 },
+      sheetStyle: { maxHeight: 760, marginBottom: 0 },
+    }) },
     './FinanceConditionalFields': { FinanceConditionalFields: 'conditional-fields' },
     './FinanceDateField': { FinanceDateField: 'date-field' }, './financeInteraction.css': {},
     './FinanceCreditPickers': { FinanceCreditCardPicker: 'card-picker', FinanceCreditInstallmentPicker: 'installment-picker' },

@@ -10,8 +10,8 @@
 .finance-transaction-options__actions { display: grid; gap: 8px; }
 .finance-conditional-fields { min-width: 0; overflow: hidden; overflow-anchor: none; }
 .finance-conditional-content { display: grid; gap: 17px; min-width: 0; }
+.bottom-sheet-backdrop.finance-composer-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .finance-conditional-content .finance-fixed-day { transition: none; transform: none; opacity: 1; }
-.finance-credit-sheet.finance-calendar-sheet { width: min(100%, 420px); }
 .finance-calendar__month { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px; margin-bottom: 10px; }
 .finance-calendar__month strong { text-align: center; text-transform: capitalize; font-size: .9rem; }
 .finance-calendar__weekdays, .finance-calendar__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; margin-inline: calc(4px - var(--finance-sheet-inline)); }

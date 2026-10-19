@@ -4,6 +4,7 @@ import {
   type MouseEvent,
   type PropsWithChildren,
   type ReactNode,
+  type RefObject,
   useRef
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -20,6 +21,8 @@ interface BottomSheetProps extends PropsWithChildren {
   motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary';
   onExitComplete?: () => void;
   style?: CSSProperties;
+  backdropStyle?: CSSProperties;
+  backdropRef?: RefObject<HTMLDivElement | null>;
   header?: ReactNode;
 }
 
@@ -32,6 +35,8 @@ export function BottomSheet({
   motionPreset = 'default',
   onExitComplete,
   style,
+  backdropStyle,
+  backdropRef,
   header,
   children
 }: BottomSheetProps) {
@@ -52,7 +57,9 @@ export function BottomSheet({
     <AnimatePresence onExitComplete={onExitComplete}>
       {isOpen ? (
         <motion.div
+          ref={backdropRef}
           className={`bottom-sheet-backdrop ${backdropClassName}`.trim()}
+          style={backdropStyle}
           onMouseDown={closeFromBackdrop}
           custom={Boolean(reduceMotion)}
           variants={{

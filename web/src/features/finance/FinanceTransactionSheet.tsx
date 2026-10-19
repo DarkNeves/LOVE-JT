@@ -1,5 +1,5 @@
 import { ChevronDown, X } from 'lucide-react';
-import { lazy, Suspense, type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { Button } from '../../components/common/Button';
@@ -24,7 +24,7 @@ import { FinanceConditionalFields } from './FinanceConditionalFields';
 import { FinanceDateField } from './FinanceDateField';
 import './financeCredit.css';
 import './financeInteraction.css';
-import { useFinanceSheetViewport } from './financeSheetViewport';
+import { useFinanceTransactionViewport } from './financeSheetViewport';
 
 const FinanceCreditComposer = lazy(() => import('./FinanceCreditComposer').then(module => ({ default: module.FinanceCreditComposer })));
 
@@ -115,8 +115,15 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
   const categoryErrorId = useId();
   const categoryLabelId = useId();
   const categoryValueId = useId();
-  const sheetStyle = useFinanceSheetViewport(isOpen);
-  const compatibleCategories = compatibleFinanceCategories(categories, type, scope, roomId);
+  const { backdropRef, backdropStyle, sheetStyle } = useFinanceTransactionViewport(isOpen);
+  const compatibleCategories = useMemo(() => compatibleFinanceCategories(categories, type, scope, roomId), [categories, type, scope, roomId]);
+  const closeCategories = useCallback(() => setCategoryOpen(false), []);
+  const selectCategory = useCallback((id: string) => {
+    setCategoryId(id);
+    setError(null);
+    setInvalidField(null);
+    setCategoryOpen(false);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -233,6 +240,7 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
     <>
     <BottomSheet isOpen={isOpen} onClose={requestClose} ariaLabel={editingTransaction ? 'Editar movimentação' : editingRecurring ? 'Editar recorrência' : editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}
       className={`finance-transaction-sheet${isCredit ? ' finance-transaction-sheet--credit' : ''}`} style={sheetStyle} onExitComplete={onExitComplete} motionPreset={isCredit ? 'credit' : 'finance'}
+      backdropClassName="finance-composer-backdrop" backdropRef={backdropRef} backdropStyle={backdropStyle}
       header={<header className="finance-transaction-sheet__header">
         <h2>{editingTransaction ? 'Editar movimentação' : editingRecurring ? 'Editar recorrência' : editingFixed ? 'Editar gasto fixo' : 'Nova movimentação'}</h2>
         <button type="button" className="icon-button" onClick={requestClose} disabled={isSaving}
@@ -369,11 +377,7 @@ export function FinanceTransactionSheet({ isOpen, roomId, userId, onClose, onSav
         disabled={isSaving} onClick={() => { if (!submittingRef.current) onDeleteFixed(editingFixed); }}>Excluir gasto fixo</Button> : null}
     </BottomSheet>
     <FinanceCategorySheet isOpen={isOpen && categoryOpen} categories={compatibleCategories} selectedId={categoryId}
-      style={sheetStyle} onClose={() => setCategoryOpen(false)} onSelect={(id) => {
-        setCategoryId(id);
-        clearError();
-        setCategoryOpen(false);
-      }} />
+      onClose={closeCategories} onSelect={selectCategory} />
     <FinanceCreditCardPicker isOpen={isOpen && isCredit && cardPickerOpen} cards={cardData?.cards ?? []} selectedId={cardId}
       onClose={() => setCardPickerOpen(false)} onSelect={id => { setCardId(id); clearError(); setCardPickerOpen(false); }} />
     <FinanceCreditInstallmentPicker isOpen={isOpen && isCredit && !recurring && installmentPickerOpen} value={installmentCount}

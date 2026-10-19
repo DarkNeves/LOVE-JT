@@ -96,7 +96,7 @@ export function MemoryShareStudio({
   const [settings, setSettings] = useState<MemoryShareSettings>(() => ({
     format: '9:16',
     background: 'gradient',
-    solidColor: '#251A20',
+    solidColor: '#20242B',
     gradientColors: ['#183A47', '#6F7771', '#D6B58F'],
     gradientDirection: 'diagonal-down',
     backgroundPhotoId: '',
@@ -104,8 +104,8 @@ export function MemoryShareStudio({
     cardScale: 100,
     mediaHeight: 100,
     cardTheme: 'white',
-    cardAccentColor: '#7A3148',
-    cardAccentTextColor: '#FFFFFF',
+    cardAccentColor: accent.primary,
+    cardAccentTextColor: accent.onPrimary,
     showBranding: true,
     brandScale: 100
   }));

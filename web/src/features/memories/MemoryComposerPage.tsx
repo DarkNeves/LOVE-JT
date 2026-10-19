@@ -15,9 +15,11 @@ import { Button } from '../../components/common/Button';
 import { BottomSheet } from '../../components/common/BottomSheet';
 import { LOVE_COLOR_PRESETS, LoveColorPicker, type LoveColorOption } from '../../components/common/LoveColorPicker';
 import { LoveDatePicker } from '../../components/common/LoveDatePicker';
+import { DatePickerSurface } from '../../components/common/DatePickerSurface';
 import { PageHeader } from '../../components/common/PageHeader';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { useAppServices } from '../../services/AppServicesProvider';
+import { useLoveTheme } from '../../theme/LoveThemeProvider';
 import type { CouplePost, MemoryAspectRatio, MemoryLayout } from '../../types/domain';
 import { formatDateOnly, localDateInputValue } from '../../utils/date';
 import { markHomeActivity } from '../../utils/homeActivity';
@@ -445,6 +447,7 @@ function PublishingOverlay({
 
 export function MemoryComposerPage({ routeOverlay = false, onRequestClose }: { routeOverlay?: boolean; onRequestClose?: () => void } = {}) {
   const navigate = useNavigate();
+  const { accent } = useLoveTheme();
   const { posts, profiles, cloudinary } = useAppServices();
   const { room, userId } = useSessionBootstrap();
   const today = localDateInputValue(new Date());
@@ -461,6 +464,7 @@ export function MemoryComposerPage({ routeOverlay = false, onRequestClose }: { r
   const [momentDate, setMomentDate] = useState(today);
   const [cardColor, setCardColor] = useState<string | null>(null);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+  const momentDateRef = useRef<HTMLButtonElement>(null);
   const [publishingStage, setPublishingStage] = useState<PublishingStage>('idle');
   const [error, setError] = useState<string | null>(null);
   const publishingRef = useRef(false);
@@ -859,6 +863,7 @@ export function MemoryComposerPage({ routeOverlay = false, onRequestClose }: { r
                 type="button"
                 disabled={isPublishing}
                 onClick={() => setIsDatePickerOpen(true)}
+                ref={momentDateRef}
                 aria-expanded={isDatePickerOpen}
                 aria-haspopup="dialog"
               >
@@ -876,7 +881,7 @@ export function MemoryComposerPage({ routeOverlay = false, onRequestClose }: { r
                 value={cardColor}
                 previewColor={cardColor ?? 'var(--surface-strong)'}
                 options={MEMORY_CARD_COLOR_OPTIONS}
-                customColor={cardColor ?? '#7A3148'}
+                customColor={cardColor ?? accent.primary}
                 customSelected={hasCustomCardColor}
                 onSelect={setCardColor}
                 onCustomColorChange={setCardColor}
@@ -915,19 +920,12 @@ export function MemoryComposerPage({ routeOverlay = false, onRequestClose }: { r
           </Button>
         </form>
 
-        <BottomSheet
+        <DatePickerSurface
           isOpen={isDatePickerOpen}
+          anchorRef={momentDateRef}
           onClose={() => setIsDatePickerOpen(false)}
           ariaLabel="Data do momento"
-          className="memory-options-sheet memory-date-sheet"
         >
-          <span className="memory-options-sheet__handle" aria-hidden="true" />
-          <header>
-            <span className="eyebrow">DATA DO MOMENTO</span>
-            <h2>Escolha a data</h2>
-            <p>Escolha quando esse momento aconteceu.</p>
-          </header>
-          <div className="memory-date-sheet__body">
             <LoveDatePicker
               value={momentDate}
               max={today}
@@ -939,11 +937,7 @@ export function MemoryComposerPage({ routeOverlay = false, onRequestClose }: { r
               }}
               onClose={() => setIsDatePickerOpen(false)}
             />
-          </div>
-          <footer className="memory-date-sheet__footer">
-            <Button type="button" variant="ghost" onClick={() => setIsDatePickerOpen(false)}>Fechar</Button>
-          </footer>
-        </BottomSheet>
+        </DatePickerSurface>
 
         <BottomSheet
           isOpen={photoEditSelectionState === 'selecting'}

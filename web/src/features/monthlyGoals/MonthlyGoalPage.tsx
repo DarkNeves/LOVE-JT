@@ -15,12 +15,13 @@ import {
   Trophy,
   X
 } from 'lucide-react';
-import { type ChangeEvent, type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 
 import { Button } from '../../components/common/Button';
 import { LoveDatePicker } from '../../components/common/LoveDatePicker';
+import { DatePickerSurface } from '../../components/common/DatePickerSurface';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState, ErrorState } from '../../components/common/PageStatus';
 import { PhotoViewer } from '../../components/modals/PhotoViewer';
@@ -56,61 +57,6 @@ function cleanOptions(values: string[]) {
 }
 
 type SelectionPhase = 'cycling' | 'slowing' | 'confirming';
-
-function FloatingDatePicker({ anchorRef, value, max, onChange, onClose }: {
-  anchorRef: RefObject<HTMLButtonElement | null>;
-  value: string;
-  max: string;
-  onChange: (value: string) => void;
-  onClose: () => void;
-}) {
-  const popoverRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<CSSProperties>({ opacity: 0 });
-
-  useLayoutEffect(() => {
-    const place = () => {
-      const anchor = anchorRef.current;
-      const popover = popoverRef.current;
-      if (!anchor || !popover) return;
-      const anchorRect = anchor.getBoundingClientRect();
-      const width = Math.min(340, window.innerWidth - 24);
-      const height = popover.offsetHeight;
-      const left = Math.min(window.innerWidth - width - 12, Math.max(12, anchorRect.left));
-      const below = anchorRect.bottom + 8;
-      const top = below + height <= window.innerHeight - 12
-        ? below
-        : Math.max(12, anchorRect.top - height - 8);
-      setPosition({ top, left, width, opacity: 1 });
-    };
-    place();
-    window.addEventListener('resize', place, { passive: true });
-    window.addEventListener('scroll', place, { passive: true, capture: true });
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [anchorRef]);
-
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    };
-    window.addEventListener('keydown', closeOnEscape, true);
-    return () => window.removeEventListener('keydown', closeOnEscape, true);
-  }, [onClose]);
-
-  return createPortal(
-    <div className="monthly-goal-date-popover-layer" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={popoverRef} className="monthly-goal-date-popover" style={position}>
-        <LoveDatePicker value={value} max={max} title="Data da conclusão" quickNavigation onChange={onChange} onClose={onClose} />
-      </div>
-    </div>,
-    document.body
-  );
-}
 
 function ConquestSavingOverlay({ stage }: { stage: 'saving' | 'success' }) {
   useEffect(() => {
@@ -580,7 +526,7 @@ export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { rout
         footer={<><Button variant="ghost" onClick={() => { setCompletionDatePickerOpen(false); setCompletionOpen(false); }} disabled={busy !== 'idle'}>Cancelar</Button><Button icon={<Trophy />} onClick={() => void complete()} isLoading={busy === 'completing'} disabled={!photos.length || !completionDate}>{error ? 'Tentar novamente' : 'Guardar conquista'}</Button></>}
       >
         <div className="monthly-goal-completion form-stack">
-          <div className="field"><span>Data da conclusão</span><button ref={completionDateButtonRef} className="monthly-goal-date-trigger" type="button" aria-expanded={completionDatePickerOpen} onClick={() => setCompletionDatePickerOpen((current) => !current)}><CalendarDays /> {formatDateOnly(completionDate)}</button></div>
+          <div className="field"><span>Data da conclusão</span><button ref={completionDateButtonRef} className="monthly-goal-date-trigger" type="button" aria-haspopup="dialog" aria-expanded={completionDatePickerOpen} onClick={() => setCompletionDatePickerOpen((current) => !current)}><CalendarDays /> {formatDateOnly(completionDate)}</button></div>
           <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={choosePhotos} />
           <Button type="button" variant="secondary" icon={<Camera />} onClick={() => inputRef.current?.click()} disabled={photos.length >= 10}>Adicionar fotos</Button>
           {photos.length ? <div className="monthly-goal-photo-drafts">{photos.map((photo, index) => (
@@ -599,7 +545,9 @@ export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { rout
           {error ? <p className="form-error" role="alert">{error}</p> : null}
         </div>
       </Modal>
-      {completionOpen && completionStage === 'editing' && completionDatePickerOpen ? <FloatingDatePicker anchorRef={completionDateButtonRef} value={completionDate} max={localDateInputValue(new Date())} onChange={(value) => { setCompletionDate(value); setCompletionDatePickerOpen(false); }} onClose={() => setCompletionDatePickerOpen(false)} /> : null}
+      <DatePickerSurface isOpen={completionOpen && completionStage === 'editing' && completionDatePickerOpen} anchorRef={completionDateButtonRef} ariaLabel="Data da conclusão" onClose={() => setCompletionDatePickerOpen(false)}>
+        <LoveDatePicker value={completionDate} max={localDateInputValue(new Date())} title="Data da conclusão" quickNavigation onChange={setCompletionDate} onClose={() => setCompletionDatePickerOpen(false)} />
+      </DatePickerSurface>
       {completionStage !== 'editing' ? <ConquestSavingOverlay stage={completionStage} /> : null}
 
       <Modal isOpen={reuseOpen} onClose={() => setReuseOpen(false)} title="Reutilizar ideias" description="Escolha uma lista anterior para copiar e editar neste mês." size="sm" backdropVariant="strong-blur" resetScrollOnOpen>

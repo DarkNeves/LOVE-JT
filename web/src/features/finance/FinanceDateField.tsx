@@ -1,8 +1,8 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { type KeyboardEvent, type RefObject, useRef, useState } from 'react';
 import { dateKeyInTimeZone, formatDateOnly, localDateInputValue, parseDateOnly } from '../../utils/date';
-import { FinanceCreditSheet } from './FinanceCreditSheet';
+import { DatePickerSurface } from '../../components/common/DatePickerSurface';
 import { financeCalendarDays } from './financeCalendar';
 
 const MIN = '1000-01-01', MAX = '9999-12-31';
@@ -40,7 +40,7 @@ function FinanceCalendar({ value, onSelect }: { value: string; onSelect: (date: 
       pendingFocus.current = candidate; setMonth(new Date(next.getFullYear(), next.getMonth(), 1, 12));
     } else event.currentTarget.querySelector<HTMLButtonElement>(`[data-date="${candidate}"]`)?.focus({ preventScroll: true });
   };
-  return <div className="finance-calendar">
+  return <div className="finance-calendar date-calendar">
     <nav className="finance-calendar__month" aria-label="Mês do calendário">
       <button type="button" className="icon-button" aria-label="Mês anterior do calendário" disabled={monthValue.slice(0, 7) === MIN.slice(0, 7)} onClick={() => navigate(-1)}><ChevronLeft size={20} /></button>
       <strong aria-live="polite">{MONTH.format(month)}</strong>
@@ -78,8 +78,9 @@ export function FinanceDateField({ value, onChange, disabled, invalid, described
         <span>{formatDateOnly(value, { day: '2-digit', month: 'short', year: 'numeric' }) ?? 'Escolha a data'}</span><CalendarDays size={19} aria-hidden="true" />
       </button>
     </div>
-    <FinanceCreditSheet isOpen={open} title={label} ariaLabel={label === 'Data da compra' ? 'Selecionar data da compra' : 'Selecionar data de início'} closeLabel="Fechar calendário" onClose={() => setOpen(false)} className="finance-calendar-sheet">
+    <DatePickerSurface isOpen={open} anchorRef={inputRef} ariaLabel={label === 'Data da compra' ? 'Selecionar data da compra' : 'Selecionar data de início'} onClose={() => setOpen(false)}>
+      <header className="date-picker-surface__header"><strong>{label}</strong><button type="button" className="icon-button" aria-label="Fechar calendário" onClick={() => setOpen(false)}><X size={18} aria-hidden="true" /></button></header>
       <FinanceCalendar value={value} onSelect={date => { onChange(date); setOpen(false); }} />
-    </FinanceCreditSheet>
+    </DatePickerSurface>
   </>;
 }

@@ -205,11 +205,11 @@ function contrastRatio(first: string, second: string) {
 }
 
 function ensureAccentContrast(primary: string, appearance: ResolvedAppearance) {
-  const surface = appearance === 'dark' ? '#0B0B0D' : '#FFFDFC';
+  const surface = appearance === 'dark' ? '#0B0B0D' : '#FCFCFD';
   let adjusted = primary;
 
   for (let step = 1; contrastRatio(adjusted, '#FFFFFF') < 4.5 && step <= 40; step += 1) {
-    adjusted = mixHex(primary, '#151012', step * 0.025);
+    adjusted = mixHex(primary, '#171B22', step * 0.025);
   }
 
   if (appearance === 'dark') {
@@ -227,10 +227,10 @@ function deriveAccent(primarySource: string, appearance: ResolvedAppearance): Lo
 
   return {
     primary,
-    primaryPressed: mixHex(primary, isDark ? '#101012' : '#130D0F', isDark ? 0.1 : 0.16),
-    primarySoft: mixHex(primary, isDark ? '#151517' : '#FFFDFC', isDark ? 0.76 : 0.86),
-    primaryMuted: mixHex(primary, isDark ? '#FFFFFF' : '#FFFDFC', isDark ? 0.28 : 0.38),
-    primaryBorder: mixHex(primary, isDark ? '#101012' : '#130D0F', isDark ? 0.06 : 0.14),
+    primaryPressed: mixHex(primary, isDark ? '#101012' : '#171B22', isDark ? 0.1 : 0.16),
+    primarySoft: mixHex(primary, isDark ? '#151517' : '#FCFCFD', isDark ? 0.76 : 0.86),
+    primaryMuted: mixHex(primary, isDark ? '#FFFFFF' : '#FCFCFD', isDark ? 0.28 : 0.38),
+    primaryBorder: mixHex(primary, isDark ? '#101012' : '#171B22', isDark ? 0.06 : 0.14),
     onPrimary: '#FFFFFF'
   };
 }

@@ -55,6 +55,8 @@ Contas anotadas são owner-only e não dependem de membership para se tornarem p
 
 ## Lançar gasto pelo menu principal `+`
 
+O usuário reprovou o primeiro ajuste de teclado em Entrada e Saída. No acompanhamento local, o compositor mantém o backdrop do `BottomSheet` com `inset: 0`; `useFinanceTransactionViewport` mede sua borda fixa real e desloca o conteúdo flex acima do limite do `visualViewport` somente com teclado detectado. Isso evita presumir que todo Android ancora `position: fixed` no mesmo viewport. A superfície/rodapé usam a mesma altura visível; o padding de safe area volta quando o teclado fecha. O seletor de Categoria conserva o comportamento já aprovado: backdrop sem blur, animação transform/opacity e categorias compatíveis memorizadas. A data de compra continua civil em `FinanceCalendar`, como sheet no móvel e popover no desktop. Nenhum cálculo financeiro mudou. Confirmar a nova geometria no Android Chrome e PWA instalada, além de iOS, foco/scroll e fechamento repetido; detalhes no [acompanhamento](../love-jt-keyboard-and-legacy-colors-fix.md).
+
 Fluxo atual: `AppShell` → `CreationRouteOverlay` → `FinancePage initialComposerOpen` → `FinanceTransactionSheet`.
 
 - `initialComposerOpen` inicializa o estado e é respeitado no reset por layout effect. Remover essa consideração reintroduz o formulário que some na abertura.

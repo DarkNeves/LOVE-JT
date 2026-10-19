@@ -30,6 +30,8 @@ Memórias, datas especiais e metas têm integrações/selectors próprios. A mig
 
 Pelo `+`, `AgendaPage initialComposerOpen` passa `bottom-sheet`. A superfície reutiliza o BottomSheet existente, cabeçalho fixo, corpo rolável, ações sticky e adaptação de teclado por `useFinanceSheetViewport` (helper de geometria/UI, sem operações financeiras). Outros usos conservam Modal. Data/hora continuam em sheet irmão com `EventDateTimePicker`, usando o seletor de data compartilhado onde aplicável.
 
+Nesse BottomSheet, o foco inicial vai ao botão Fechar para não abrir o teclado móvel; o título segue editável por toque/teclado. Os seletores irmãos de data e hora usam `DatePickerSurface` (sheet no móvel, popover ancorado no desktop), com os mesmos `minDate`, callback de data/hora, dia inteiro e recorrência. A visualização mensal `CalendarMonth` continua calendário de navegação de eventos, sem conversão para seletor de dia. Revalidar Back, foco e as duas apresentações simultâneas da Agenda em aparelho.
+
 A mudança de superfície não altera domínio, payload, reminders ou persistência. Não transforme essa função interna em framework de overlays nem duplique o formulário.
 
 ## Contrato protegido do menu principal `+`

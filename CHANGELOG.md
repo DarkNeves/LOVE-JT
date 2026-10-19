@@ -4,7 +4,22 @@ Registro em português. Versão do pacote web não implica release: o aplicativo
 
 ## Não lançado
 
+### Corrigido
+
+- Seletor de categorias de Finanças perde blur e trabalho repetido de filtragem. Após reprovação do primeiro ajuste de teclado pelo usuário, o compositor de Entrada/Saída passa a manter o backdrop fixo cobrindo a janela e mede sua borda real para posicionar a superfície acima do teclado; novo teste Android ainda é necessário.
+- Agenda pelo `+` abre o compositor com foco no botão Fechar, sem pedir foco inicial ao campo de título.
+- Controles de trocar/remover capa ficam juntos acima da área de sobreposição do avatar; amostras de fundo escuro passam a quadrados arredondados.
+- Cards claros da Home e publicações do feed ganham limite neutro mais definido; ações `+` da Home usam a cor principal e seu contraste associado. A revisão posterior neutraliza também superfícies, textos, sombras e overlays antigos; perdas/erros usam vermelho semântico e fallbacks locais seguem o acento ativo. Presets Rosa/Vinho, cores escolhidas e estados semânticos são preservados.
+
+### Alterado
+
+- Seletores de dia de Perfil, onboarding, Memórias, Meta do mês, Agenda e compra no crédito compartilham apresentação BottomSheet no móvel e popover ancorado no desktop. Calendários de navegação por período e regras financeiras/recorrentes permanecem especializados.
+
 ### Documentação
+
+- [Relatório das dez melhorias](docs/love-jt-ten-improvements-report.md), inventário de datas, limites estáticos e checklist manual.
+- [Acompanhamento do teclado e das cores legadas](docs/love-jt-keyboard-and-legacy-colors-fix.md), com inventário, teste reprovado pelo usuário e validação de dispositivo ainda pendente.
+- Nesta entrega, typecheck, build web e `web/scripts/finance-entry-checks.cjs` executados com sucesso após alinhar a tipagem e o check ao hook do sheet financeiro; validação Android/visual e publicação permanecem sem confirmação.
 
 - README alinhado à PWA ativa e ao Supabase Auth, com funcionalidades, estrutura, setup e navegação documental.
 - Contexto mestre para IAs; guias de arquitetura, produto, Finanças, Agenda, notificações/PWA, segurança e deployment.
