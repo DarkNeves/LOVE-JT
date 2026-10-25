@@ -4,8 +4,11 @@ import { registerNativeDialogBack } from './nativeDialogHistory';
 const focusableSelector = 'a[href], button, input, textarea, select, [tabindex], [contenteditable="true"]';
 const dialogs: HTMLElement[] = [];
 let unlockedOverflow = '';
+let stackVersion = 0;
 
 export function hasOpenDialog() { return Boolean(topDialog()); }
+export function isTopDialog(panel: HTMLElement) { return topDialog() === panel; }
+export function dialogStackVersion() { return stackVersion; }
 
 function topDialog() {
   let top: HTMLElement | undefined;
@@ -26,17 +29,28 @@ function topDialog() {
   return top;
 }
 
-function visibleControls(panel: HTMLElement) {
-  return [...panel.querySelectorAll<HTMLElement>(focusableSelector)].filter((element) => (
+function isVisibleControl(element: HTMLElement) {
+  return (
     element.tabIndex >= 0
     && !element.matches(':disabled')
     && !element.closest('[inert], [hidden], [aria-hidden="true"]')
     && element.getClientRects().length > 0
     && getComputedStyle(element).visibility !== 'hidden'
-  ));
+  );
+}
+
+function visibleControls(panel: HTMLElement) {
+  return [...panel.querySelectorAll<HTMLElement>(focusableSelector)].filter(isVisibleControl);
 }
 
 function focusInside(panel: HTMLElement) {
+  // Most dialogs declare their focus target. Avoid enumerating the entire option
+  // list in the first animation frame just to focus one known control.
+  const initial = panel.querySelector<HTMLElement>('[data-dialog-initial-focus]');
+  if (initial && isVisibleControl(initial)) {
+    initial.focus({ preventScroll: true });
+    return;
+  }
   const controls = visibleControls(panel);
   (controls.find((element) => element.hasAttribute('data-dialog-initial-focus')) ?? controls[0] ?? panel).focus({ preventScroll: true });
 }
@@ -96,6 +110,7 @@ export function useDialogFocus(
       document.body.style.overflow = 'hidden';
     }
     dialogs.push(panel);
+    stackVersion += 1;
     const releaseHistory = nativeBack ? registerNativeDialogBack(() => onCloseRef.current(), () => topDialog() === panel) : undefined;
     const frame = window.requestAnimationFrame(() => {
       if (topDialog() === panel) focusInside(panel);
@@ -138,7 +153,7 @@ export function useDialogFocus(
       document.removeEventListener('focusin', handleFocus);
       const wasTop = topDialog() === panel;
       const index = dialogs.indexOf(panel);
-      if (index >= 0) dialogs.splice(index, 1);
+      if (index >= 0) { dialogs.splice(index, 1); stackVersion += 1; }
       if (dialogs.length === 0) document.body.style.overflow = unlockedOverflow;
       if (!wasTop) return;
       const remaining = topDialog();

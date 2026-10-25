@@ -42,6 +42,12 @@ Precache cobre shell/assets estáticos do build. Não há runtime cache persiste
 
 Em desenvolvimento, `main.tsx` remove registrations e caches Workbox/vite-pwa e pode recarregar uma vez para liberar controle antigo. Esse caminho é condicionado a DEV e não deve migrar para produção.
 
+## Reabrir, retomar e persistir — rodada local
+
+Retomar o mesmo documento preserva abas/stores e agora usa frescor do cache de sessão para Home, Memórias, Agenda, perfis e metas; foco/visibilidade/reconexão fazem reconciliação quando necessária. Bootstrap mantém verificação de perfil/membership, reúne chamadas simultâneas e paraleliza perfil/sala no caminho sem limpeza pendente. Overlay/readiness da Home e fluxo de atualização continuam intactos.
+
+Fechar completamente a PWA ou recarregar perde os caches de negócio em memória. O shell estático Workbox e as preferências de aparência já persistem; essa política foi mantida. Não foi criado IndexedDB, cache persistente de dados privados, fotos em resolução total, tickets de download ou fila de escritas offline. Falha/evicção de storage continua com os fallbacks existentes para tema; cache de dados novo não depende de storage. Offline pode preservar conteúdo já montado/autorizado com aviso de rede, mas uma inicialização fria não libera dados privados sem bootstrap remoto. [Inventário, justificativa e testes pendentes](../love-jt-cache-performance-and-card-sheet.md).
+
 ## Instalação, ícones e dispositivos
 
 Manifest define nome, pt-BR, standalone, orientação e ícones de `public/icons`. O [README dos ícones](../../web/public/icons/README.md) aponta a origem atual em `src/img/LOGO-512x512.png`; não reutilize a antiga afirmação de que é obrigatório gerar tudo a partir do frontend legado. Arquivos PNG usam Git LFS no repositório; após clone, a disponibilidade dos binários precisa ser conferida se houver pointers.

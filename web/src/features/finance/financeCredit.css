@@ -10,8 +10,6 @@
 .finance-credit-summary__text small { color: var(--text-muted); font-size: .66rem; line-height: 1.5; overflow-wrap: anywhere; }
 .finance-credit-summary__preview { display: grid; min-width: 0; padding-block: 6px; place-items: center; }
 .finance-credit-summary__preview .finance-credit-skeleton--card { width: min(100%, 480px); margin: 0; }
-.finance-credit-summary__footer { display: block; min-width: 0; color: var(--text-muted); font-size: .73rem; }
-.finance-credit-summary__footer > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .finance-credit-summary__archived { margin-top: 8px; color: var(--text-muted); font-size: .73rem; }
 .finance-credit-summary__archived button { display: block; min-height: 44px; color: var(--control-foreground); background: transparent; cursor: pointer; }
 .finance-credit-summary__empty { display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 132px; padding: 16px 8px; background: var(--surface-muted); border-radius: 16px; text-align: center; }
@@ -69,7 +67,7 @@ html { --finance-safe-top: env(safe-area-inset-top, 0px); }
   .finance-credit-card-stack__card[data-drag-front] { transform: none; }
   .finance-credit-card-stack__card[data-drag-target] { transform: translateY(calc(var(--stack-peek) * -1)) scale(.975); }
 }
-.finance-credit-deck__caption { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 16px; color: var(--text-muted); font-size: .74rem; }
+.finance-credit-deck__caption { display: flex; justify-content: flex-end; align-items: center; margin-top: 4px; }
 .finance-credit-deck__caption button { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; color: var(--text-strong); background: var(--surface-muted); border-radius: 12px; cursor: pointer; font-size: .74rem; }
 .finance-credit-wallet__hint { margin: 8px 0 2px; color: var(--text-muted); text-align: center; font-size: .72rem; line-height: 1.5; }
 .finance-credit-wallet__empty { display: grid; justify-items: center; gap: 16px; padding: 30px 0 20px; text-align: center; }

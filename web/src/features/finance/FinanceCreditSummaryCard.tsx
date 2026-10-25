@@ -9,14 +9,13 @@ import './financeCredit.css';
 
 import FinanceCreditArea from './FinanceCreditArea';
 import { FinanceCreditComposer } from './FinanceCreditComposer';
-export function FinanceCreditSummaryCard({ summary, error, store, onToast, onAddPurchase, onEditRecurring, onCash, requestedCard, onCloseRequestedCard, onFixedScheduled, onShowMonth }: {
+export function FinanceCreditSummaryCard({ summary, error, store, onToast, onAddPurchase, onEditRecurring, onCash, requestedCard, onCloseRequestedCard, onFixedScheduled }: {
   summary: FinanceCreditCardSummary | null; error: string | null; store: FinanceCreditStore; onToast: (message: string) => void;
   onAddPurchase: (cardId: string) => void;
   onEditRecurring: (rule: CreditRecurringRule) => void;
   onCash: (result: import('../../types/domain').CreditSettlementResult) => void;
-  requestedCard?: { id: string; date: string } | null; onCloseRequestedCard?: () => void;
+  requestedCard?: { id: string; invoiceId: string } | null; onCloseRequestedCard?: () => void;
   onFixedScheduled?: (saved: import('../../types/domain').CreditFixedResult) => void;
-  onShowMonth?: (month: string) => void;
 }) {
   const [open, setOpen] = useState(false), [visited, setVisited] = useState(false);
   const [adding, setAdding] = useState(false), [savingCard, setSavingCard] = useState(false);
@@ -35,7 +34,6 @@ export function FinanceCreditSummaryCard({ summary, error, store, onToast, onAdd
   const show = (id: string) => { setVisited(true); setDetailId(id); setOpen(true); };
   const hasDebt = BigInt(summary?.current_invoices_due_cents ?? '0') > 0n;
   const hasFutureDebt = BigInt(summary?.future_installments_cents ?? '0') > 0n;
-  const activeCount = summary?.active_count ?? cards.length;
   const empty = !cards.length && (ready || summary?.active_count === 0) && !cardsError;
   return <>
     <section className="finance-credit-summary" aria-label="Cartões pessoais">
@@ -48,7 +46,6 @@ export function FinanceCreditSummaryCard({ summary, error, store, onToast, onAdd
           : empty ? <span className="finance-credit-summary__empty"><CreditCard size={26} aria-hidden="true" />
             <strong>{archivedCards.length || hasDebt || hasFutureDebt ? 'Nenhum cartão ativo' : 'Nenhum cartão cadastrado.'}</strong><span>Adicione seu primeiro cartão</span></span>
           : <span className="finance-credit-summary__preview">{cardsError ? <span className="finance-credit-hint">Prévia da carteira indisponível</span> : <FinanceCreditSkeleton kind="card" label="Carregando prévia dos cartões" />}</span>}
-        <span className="finance-credit-summary__footer">{summary || ready ? `${activeCount} ${activeCount === 1 ? 'cartão' : 'cartões'} na carteira` : 'Sua carteira'}</span>
         {archivedCards.length ? <details className="finance-credit-summary__archived"><summary>Cartões arquivados</summary>{archivedCards.map(card =>
           <button key={card.id} type="button" onClick={() => show(card.id)}>Consultar {card.name}</button>)}</details> : null}
       </div>
@@ -56,10 +53,9 @@ export function FinanceCreditSummaryCard({ summary, error, store, onToast, onAdd
       {cardsError ? <p className="form-error" role="alert">{cardsError} <button type="button" onClick={() => void store.ensureCards(true)}>Tentar carregar prévia</button></p> : null}
     </section>
     {visited ? <>
-      <FinanceCreditArea detailsOnly isOpen={open} onClose={() => { setOpen(false); onCloseRequestedCard?.(); }} initialDetailId={detailId} initialDate={requestedCard?.date}
+      <FinanceCreditArea detailsOnly isOpen={open} onClose={() => { setOpen(false); onCloseRequestedCard?.(); }} initialDetailId={detailId} initialInvoiceId={requestedCard?.invoiceId}
         selectedId={selectedId} onSelect={setSelectedId} store={store} onToast={onToast} onAddPurchase={onAddPurchase} onEditRecurring={onEditRecurring} onCash={onCash}
-        onFixedScheduled={onFixedScheduled ? saved => { setOpen(false); onCloseRequestedCard?.(); onFixedScheduled(saved); } : undefined}
-        onShowMonth={onShowMonth ? month => { setOpen(false); onCloseRequestedCard?.(); onShowMonth(month); } : undefined} />
+        onFixedScheduled={onFixedScheduled ? saved => { setOpen(false); onCloseRequestedCard?.(); onFixedScheduled(saved); } : undefined} />
     </> : null}
     <FinanceCreditSheet isOpen={adding} title="Adicionar cartão" closeLabel="Fechar cadastro de cartão" busy={savingCard} onClose={() => setAdding(false)}>
       {adding ? <FinanceCreditComposer roomId={store.roomId} onBusy={setSavingCard}

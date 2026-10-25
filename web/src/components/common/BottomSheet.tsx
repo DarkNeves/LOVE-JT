@@ -10,6 +10,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { useDialogFocus } from './useDialogFocus';
+import { SheetDragHandle } from './SheetDragHandle';
 import { isIOSDevice } from '../../utils/device';
 
 interface BottomSheetProps extends PropsWithChildren {
@@ -18,12 +19,15 @@ interface BottomSheetProps extends PropsWithChildren {
   ariaLabel: string;
   className?: string;
   backdropClassName?: string;
-  motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary';
+  motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary' | 'selection';
   onExitComplete?: () => void;
   style?: CSSProperties;
   backdropStyle?: CSSProperties;
   backdropRef?: RefObject<HTMLDivElement | null>;
   header?: ReactNode;
+  footer?: ReactNode;
+  swipeToDismiss?: boolean;
+  dismissDisabled?: boolean;
 }
 
 export function BottomSheet({
@@ -38,19 +42,26 @@ export function BottomSheet({
   backdropStyle,
   backdropRef,
   header,
+  footer,
+  swipeToDismiss = true,
+  dismissDisabled = false,
   children
 }: BottomSheetProps) {
   const sheetRef = useRef<HTMLElement>(null);
+  const openRef = useRef(isOpen);
+  openRef.current = isOpen;
   const reduceMotion = useReducedMotion();
   const isQuickCreateMotion = motionPreset === 'quick-create';
   const isProfileMotion = motionPreset === 'profile';
+  const isSelectionMotion = motionPreset === 'selection';
   const isCreditMotion = motionPreset === 'credit' || motionPreset === 'finance-summary';
   const isFinanceMotion = motionPreset === 'finance' || isCreditMotion;
   const iosFinance = isFinanceMotion && motionPreset !== 'finance-summary' && isIOSDevice();
-  useDialogFocus(sheetRef, isOpen, onClose);
+  const requestClose = () => { if (!dismissDisabled) onClose(); };
+  useDialogFocus(sheetRef, isOpen, requestClose);
 
   const closeFromBackdrop = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) onClose();
+    if (event.target === event.currentTarget) requestClose();
   };
 
   return createPortal(
@@ -78,7 +89,7 @@ export function BottomSheet({
         >
           <motion.section
             ref={sheetRef}
-            className={`bottom-sheet${header ? ' bottom-sheet--fixed-header' : ''} ${className}`.trim()}
+            className={`bottom-sheet${header || footer ? ' bottom-sheet--fixed-header' : ''}${swipeToDismiss ? ' bottom-sheet--handle-drag' : ''} ${className}`.trim()}
             style={style}
             role="dialog"
             aria-modal="true"
@@ -92,19 +103,22 @@ export function BottomSheet({
                 transition: { duration: reduced ? 0 : iosFinance ? 0.3 : isCreditMotion ? 0.26 : isProfileMotion ? 0.36 : 0.26, ease: iosFinance ? [0.24, 0.68, 0.22, 1] : isCreditMotion ? [0.22, 1, 0.36, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : isFinanceMotion ? [0.22, 0.65, 0.3, 1] : [0.24, 0.72, 0.22, 1] }
               }),
               closed: (reduced: boolean) => ({
-                y: reduced ? 0 : isQuickCreateMotion ? 52 : '100%',
-                opacity: isCreditMotion ? 0.96 : isQuickCreateMotion ? 0 : isProfileMotion ? 0.86 : 0.72,
+                y: reduced ? 0 : isSelectionMotion ? 48 : isQuickCreateMotion ? 52 : '100%',
+                opacity: isSelectionMotion ? 1 : isCreditMotion ? 0.96 : isQuickCreateMotion ? 0 : isProfileMotion ? 0.86 : 0.72,
                 transition: {
                   duration: reduced ? 0 : isCreditMotion ? 0.24 : isQuickCreateMotion ? 0.21 : isProfileMotion ? 0.4 : 0.24,
                   ease: isQuickCreateMotion ? [0.4, 0, 1, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : [0.22, 1, 0.36, 1]
                 }
               })
             }}
-            initial={reduceMotion ? false : { y: isQuickCreateMotion ? 68 : '100%', opacity: isCreditMotion ? 0.96 : 0.72 }}
+            initial={reduceMotion ? false : { y: isSelectionMotion ? 48 : isQuickCreateMotion ? 68 : '100%', opacity: isSelectionMotion ? 1 : isCreditMotion ? 0.96 : 0.72 }}
             animate="open"
             exit="closed"
           >
-            {header ? <><div className="bottom-sheet__header">{header}</div><div className="bottom-sheet__body">{children}</div></> : children}
+            {swipeToDismiss ? <SheetDragHandle panelRef={sheetRef} openRef={openRef} onClose={requestClose} disabled={dismissDisabled} /> : null}
+            {header ? <div className="bottom-sheet__header">{header}</div> : null}
+            {header || footer ? <div className="bottom-sheet__body">{children}</div> : children}
+            {footer ? <div className="bottom-sheet__footer">{footer}</div> : null}
           </motion.section>
         </motion.div>
       ) : null}

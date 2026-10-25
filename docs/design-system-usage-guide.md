@@ -377,9 +377,10 @@ saída e sheets financeiros especializados. Não adicionar outro trap externo.
 Fonte: `web/src/components/common/BottomSheet.tsx`. Obrigatórias:
 `isOpen: boolean`, `onClose: () => void`, `ariaLabel: string`.
 Opcionais: `children`, `className?: string`, `backdropClassName?: string`,
-`style?: CSSProperties`, `header?: ReactNode`, `onExitComplete?: () => void`,
-`motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary'`
-(default). Sem prop size, drag-to-dismiss ou swipe-to-dismiss na base.
+`style?: CSSProperties`, `header?: ReactNode`, `footer?: ReactNode`, `onExitComplete?: () => void`,
+`swipeToDismiss?: boolean` (true), `dismissDisabled?: boolean` (false),
+`motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary' | 'selection'`
+(default). Sem prop size. Arraste é restrito à alça, conforme contrato abaixo.
 
 ```tsx
 import { useState } from 'react';
@@ -405,6 +406,70 @@ presença e foco; superfície/padding/safe areas de conteúdo dependem do consum
 Com header há corpo rolável separado. Nome vem de ariaLabel, não de prop title.
 FinanceCreditSheet e presets de Perfil preservam seus próprios contratos.
 O preset quick-create desta base não é a implementação do menu principal +.
+
+Na rodada de [oito melhorias de Finanças/UI](love-jt-eight-finance-ux-improvements.md),
+`motionPreset` também aceita `selection` (opt-in em FinanceCategorySheet). Usa
+48px de deslocamento em entrada/saída, sem depender da altura da lista/teclado,
+com fade do backdrop, duração de 260/240ms da superfície e zero em reduced motion.
+Os demais presets conservam seus valores. Não substitui o gerenciamento de
+viewport nem deve ser aplicado indiscriminadamente a outros sheets.
+
+`useDialogFocus` verifica primeiro o controle marcado com
+`data-dialog-initial-focus`; somente no fallback enumera os demais controles.
+Visibilidade, disabled/inert, trap por Tab, dono superior, restauração e Back
+permanecem. No composer financeiro, `autoFocusAmount` passa a false por padrão e
+o botão Fechar recebe a marca; foco de validação após envio continua permitido.
+
+O wrapper de domínio `FinanceCreditSheet` oferece `fixedContent?: ReactNode`,
+abaixo do header e fora do corpo rolável. O preset `finance-summary` define a
+altura pelo viewport; o resumo usa flex com lista rolável própria, incluindo
+estado vazio, sem animar altura. Fonte muito ampliada/viewport extremo permite
+scroll na região superior para manter acesso aos controles. Esses refinamentos
+têm somente revisão estática nesta rodada; Android/PWA e acessibilidade ainda
+precisam de verificação em execução.
+
+### Fechamento pela alça e footer fixo
+
+Na rodada de [cache/fatura](love-jt-cache-performance-and-card-sheet.md), o wrapper
+de domínio `FinanceCreditSheet` oferece `stableHeight?: boolean` (false). O detalhe
+da fatura aplica esse opt-in com altura do viewport, preservando o preset `credit`.
+Resumo usa `fixedContent`; acordeões ficam no corpo rolável com `min-height: 0`.
+Viewport baixo/fonte ampliada habilita rolagem superior de contingência. A alça
+permanece irmã independente do header/corpo; rolar a lista não captura seu gesto.
+Não há prop nova de tamanho na base `BottomSheet`, animação de altura ou mudança
+universal de geometria. Android/PWA e fonte ampliada ainda exigem teste manual.
+
+Na rodada de [cinco melhorias](love-jt-five-finance-bottomsheet-improvements.md),
+a base fornece `SheetDragHandle` como primeiro filho. O toque/caneta captura
+ponteiro somente nessa alça; a superfície acompanha com a propriedade CSS
+`translate`, independente do `transform` animado pelo preset. Distância de
+22% da altura (limitada a 56–144px) ou velocidade >.65px/ms após 24px chama o
+mesmo onClose. Gesto curto/cancelado retorna em 220ms com o easing existente;
+reduced motion elimina esse retorno animado. Não há setState por frame ou
+nova biblioteca. O backdrop acompanha por cor, sem animar blur/sombra.
+
+`swipeToDismiss=false` remove o controle/gesto para exceções; `dismissDisabled`
+bloqueia alça, backdrop e callback de Escape/Back da base durante operações.
+Botões próprios do consumidor devem continuar com o mesmo guard. O helper
+confere `isTopDialog` e `[inert]`; filho não fecha pai. Se o onClose mantiver
+o painel aberto (guard/confirmação/etapa interna), ele volta à posição aberta.
+O fechamento aceito usa presença, foco, histórico e cleanup já existentes.
+Enter/Espaço ou clique na alça também chamam o fechamento normal. Desktop
+com mouse conserva os controles de fechar e não ganha arraste pelo corpo.
+
+Os handles decorativos antigos ficam ocultos apenas nas superfícies com a
+nova alça, evitando duplicação. Menu `+` especializado reutiliza o controle
+com seu estado covered/isClosing e suas animações CSS/rotas originais;
+não foi migrado para outro BottomSheet. Modais, popovers de desktop, viewers
+de tela inteira e overlays críticos de publicação/PWA/sorteio não recebem
+o gesto. Inventário de consumidores e guards está no relatório.
+
+`footer?: ReactNode` renderiza depois do corpo, fora do scroll. O compositor
+financeiro usa botão `form=<id único>` para submeter o formulário do corpo,
+mantendo header/tipo e ação estáveis no viewport. Nenhuma lógica de formulário
+é incorporada na base. Fonte ampliada/viewport extremo pode habilitar scroll
+de contingência no header do domínio. Toda a cobertura ainda exige teste de
+dispositivo; não executar esta documentação como autorização para validações.
 
 ### LoveDatePicker
 

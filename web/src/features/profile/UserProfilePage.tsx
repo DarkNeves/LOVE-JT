@@ -31,6 +31,7 @@ import { getCloudinaryImageUrl, type ProfileFeedNavigationSeed } from '../../ser
 import { useLoveTheme } from '../../theme/LoveThemeProvider';
 import type { AppUser, ProfileGalleryPhoto, UserProfileBundle } from '../../types/domain';
 import { getRelationshipDetails } from '../../utils/date';
+import { isSessionDataAccessDenied } from '../../utils/sessionDataCache';
 import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { AvatarZoomSheet } from './AvatarZoomSheet';
@@ -137,6 +138,8 @@ export function UserProfilePage({ mode, onRequestClose }: { mode: ProfileMode; o
   const [profile, setProfile] = useState<UserProfileBundle | null>(cachedProfile);
   const [isLoading, setIsLoading] = useState(Boolean(targetUserId && !cachedProfile));
   const [pageError, setPageError] = useState<string | null>(null);
+  const [profileAccessDenied, setProfileAccessDenied] = useState(false);
+  const profileReadVersion = useRef(0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [name, setName] = useState(targetUser?.username ?? '');
@@ -258,19 +261,29 @@ export function UserProfilePage({ mode, onRequestClose }: { mode: ProfileMode; o
 
   const loadProfile = useCallback(async (force = false) => {
     if (!targetUserId) return;
+    const version = ++profileReadVersion.current;
     if (!profiles.peek(targetUserId)) setIsLoading(true);
     setPageError(null);
     try {
-      setProfile(await profiles.get(targetUserId, force));
+      const data = await profiles.get(targetUserId, force);
+      if (version !== profileReadVersion.current) return;
+      setProfile(data);
+      setProfileAccessDenied(false);
     } catch (reason) {
+      if (version !== profileReadVersion.current) return;
+      if (isSessionDataAccessDenied(reason)) { setProfile(null); setProfileAccessDenied(true); }
       setPageError(reason instanceof Error ? reason.message : 'Não foi possível carregar este perfil.');
     } finally {
-      setIsLoading(false);
+      if (version === profileReadVersion.current) setIsLoading(false);
     }
   }, [profiles, targetUserId]);
 
   useEffect(() => {
     resetPreparedCoverUpload(true);
+    const snapshot = targetUserId ? profiles.peek(targetUserId) : null;
+    if (snapshot && targetUser && (snapshot.user.username !== targetUser.username || snapshot.user.profile_bio !== targetUser.profile_bio)) {
+      profiles.invalidate(targetUser.user_id);
+    }
     setProfile(targetUserId ? profiles.peek(targetUserId) : null);
     setName(targetUser?.username ?? '');
     setBio(targetUser?.profile_bio ?? '');
@@ -282,7 +295,8 @@ export function UserProfilePage({ mode, onRequestClose }: { mode: ProfileMode; o
     setPartnerPreviewOpen(false);
     setAvatarViewerOpen(false);
     setPageError(null);
-    if (targetUserId) void loadProfile(true);
+    if (targetUserId) void loadProfile();
+    return () => { profileReadVersion.current++; };
   }, [loadProfile, profiles, resetPreparedCoverUpload, targetUser?.profile_bio, targetUser?.username, targetUserId]);
 
   useEffect(() => () => {
@@ -298,7 +312,7 @@ export function UserProfilePage({ mode, onRequestClose }: { mode: ProfileMode; o
     return () => window.clearTimeout(timeout);
   }, [feedback]);
 
-  const displayedUser = profile?.user ?? targetUser ?? null;
+  const displayedUser = profileAccessDenied ? null : profile?.user ?? targetUser ?? null;
   const displayedAvatar = displayedUser ? profileImage(displayedUser, 'avatar') : null;
   const displayedAvatarThumbnail = displayedAvatar ? getCloudinaryImageUrl(displayedAvatar, 'thumbnail') : null;
   const gallery = profile?.gallery ?? [];
@@ -595,7 +609,7 @@ export function UserProfilePage({ mode, onRequestClose }: { mode: ProfileMode; o
         {feedback ? <p className="user-profile-feedback is-success" role="status"><Check />{feedback}</p> : null}
 
         {displayedUser ? (
-          <BottomSheet isOpen={editorOpen} onClose={closeEditor} ariaLabel="Editar perfil" className="user-profile-editor" motionPreset="profile">
+          <BottomSheet isOpen={editorOpen} onClose={closeEditor} dismissDisabled={isSaving} ariaLabel="Editar perfil" className="user-profile-editor" motionPreset="profile">
             <span className="user-profile-editor__handle" aria-hidden="true" />
             <header><div><span className="eyebrow">SEU PERFIL</span><h2>Editar perfil</h2></div><button type="button" onClick={closeEditor} disabled={isSaving} aria-label="Fechar edição"><X /></button></header>
             <form onSubmit={saveProfile}>

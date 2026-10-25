@@ -6,10 +6,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { PageHeader } from '../../components/common/PageHeader';
 import { useDialogFocus } from '../../components/common/useDialogFocus';
+import { SheetDragHandle } from '../../components/common/SheetDragHandle';
 import { PageTransition, TapCard } from '../../components/motion/LoveMotion';
 import type { CalendarEvent, FinanceFixedOccurrence, FinanceTransaction } from '../../types/domain';
 import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
-import { AGENDA_EVENT_QUERY_LIMIT, agendaEventCacheKey } from '../agenda/agendaData';
+import { AGENDA_EVENT_QUERY_LIMIT, agendaEventCacheKey, createAgendaPrimaryDataWindow } from '../agenda/agendaData';
 import { EventComposerModal } from '../agenda/EventComposerModal';
 import { useAgendaReminders } from '../agenda/useAgendaReminders';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
@@ -101,6 +102,8 @@ export function QuickCreateSheet({
   // Prepare cached data during exit without mounting the finance composer here.
   useFinanceCategories(room?.room_id ?? '', userId ?? '', isOpen && isClosing && financeHandoff);
   const sheetRef = useRef<HTMLElement>(null);
+  const openRef = useRef(isOpen);
+  openRef.current = isOpen && !isClosing && !covered;
   const reduceMotion = useReducedMotion();
   const requestClose = () => {
     if (!isClosing) onClose();
@@ -132,7 +135,7 @@ export function QuickCreateSheet({
     >
       <section
         ref={sheetRef}
-        className={`bottom-sheet quick-create-sheet${isIOSDevice() ? ' quick-create-sheet--ios' : ''}`}
+        className={`bottom-sheet bottom-sheet--handle-drag quick-create-sheet${isIOSDevice() ? ' quick-create-sheet--ios' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label="Criar juntos"
@@ -142,7 +145,7 @@ export function QuickCreateSheet({
           if (event.target === event.currentTarget && event.animationName === 'quick-create-sheet-exit' && isClosing) onExitComplete();
         }}
       >
-        <span className="quick-create-sheet__handle" aria-hidden="true" />
+        <SheetDragHandle panelRef={sheetRef} openRef={openRef} onClose={requestClose} disabled={covered || isClosing} />
         <header className="quick-create-sheet__header">
           <div>
             <span className="eyebrow">CRIAR JUNTOS</span>
@@ -236,7 +239,7 @@ export function CreateTogetherPage() {
                 writeSessionData(key, next);
               };
               addEvent(
-                agendaEventCacheKey(room.room_id, userId),
+                agendaEventCacheKey(room.room_id, userId, createAgendaPrimaryDataWindow().key),
                 AGENDA_EVENT_QUERY_LIMIT
               );
             }

@@ -1,5 +1,5 @@
 import type { FinanceService } from '../../services/finance';
-import type { FinanceTransaction, ListFinanceTransactionsInput, CreditAnalyticInstallment, FinancePaymentMethod } from '../../types/domain';
+import type { FinanceTransaction, ListFinanceTransactionsInput, CreditAnalyticInstallment, FinancePaymentMethod, FinanceTransactionScope } from '../../types/domain';
 
 export type FinanceMonthQuery = Pick<ListFinanceTransactionsInput, 'room_id' | 'view' | 'from' | 'to'>;
 
@@ -94,29 +94,61 @@ export function financeTotals(rows: readonly FinanceTransaction[], installments:
 
 export interface FinanceAnalyticMovement {
   paymentMethod?: FinancePaymentMethod | null;
+  scope?: FinanceTransactionScope;
   id: string; title: string; type: 'income' | 'expense'; amount: bigint;
-  date: string; categoryId: string | null; cardId?: string;
+  date: string; categoryId: string | null; cardId?: string; invoiceId?: string;
   installmentNumber?: number; installmentCount?: number; adjustment?: boolean;
-  recurring?: boolean;
+  recurring?: boolean; reversed?: boolean;
 }
 
 /** Monthly analytical ledger; cash settlement of a card is already recognized by its installments. */
-export function financeAnalyticMovements(rows: readonly FinanceTransaction[], installments: readonly CreditAnalyticInstallment[] = []) {
+export function financeAnalyticMovements(rows: readonly FinanceTransaction[], installments: readonly CreditAnalyticInstallment[] = [], creditScope?: FinanceTransactionScope) {
   const movements: FinanceAnalyticMovement[] = [];
+  const purchaseScopes = new Map(rows.filter(row => row.credit_purchase_id).map(row => [row.credit_purchase_id!, row.scope]));
+  // Shared reads omit refunded. A linked adjustment in this period is also
+  // authoritative evidence of a refund, without inspecting titles or fetching history.
+  const refundedPurchaseIds = new Set(installments.filter(row => row.adjustment).map(row => row.id));
   for (const row of new Map(rows.map(row => [row.id, row])).values()) {
     if (row.source === 'credit_invoice_payment' || row.credit_purchase_id) continue;
     validateAmount(row);
     movements.push({ id: `cash:${row.id}`, title: row.title, type: row.type, amount: BigInt(row.amount_cents),
-      date: row.occurred_at, categoryId: row.category_id ?? null, paymentMethod: row.payment_method });
+      date: row.occurred_at, categoryId: row.category_id ?? null, paymentMethod: row.payment_method, scope: row.scope });
   }
   for (const purchase of new Map(installments.map(row => [row.installment_id, row])).values()) {
     if (!Number.isSafeInteger(purchase.amount_cents) || (purchase.amount_cents <= 0 && !purchase.adjustment)) throw new Error('Parcela com valor inválido.');
     movements.push({ id: `credit:${purchase.installment_id}`, title: purchase.title, type: 'expense',
       amount: BigInt(purchase.amount_cents), date: purchase.competence_date, categoryId: purchase.category_id ?? null,
-      cardId: purchase.card_id ?? undefined, paymentMethod: 'credit_card', installmentNumber: purchase.installment_number,
-      installmentCount: purchase.installment_count, adjustment: purchase.adjustment, recurring: Boolean(purchase.recurring_rule_id) });
+      cardId: purchase.card_id ?? undefined, invoiceId: purchase.invoice_id, paymentMethod: 'credit_card', scope: creditScope ?? purchaseScopes.get(purchase.id), installmentNumber: purchase.installment_number,
+      installmentCount: purchase.installment_count, adjustment: purchase.adjustment, recurring: Boolean(purchase.recurring_rule_id),
+      reversed: isFinanceReversedOriginal({ refunded: purchase.refunded || refundedPurchaseIds.has(purchase.id), adjustment: purchase.adjustment }) });
   }
   return movements.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+}
+
+/** Presentation only: unresolved scope never implies a shared movement. */
+export function financeMovementScopeLabel(scope?: FinanceTransactionScope) {
+  return scope === 'couple' ? 'Do casal' : null;
+}
+
+/** Refund adjustments can also carry refunded=true; only cross out the original. */
+export function isFinanceReversedOriginal(row: { refunded?: boolean; adjustment?: boolean }) {
+  return row.refunded === true && !row.adjustment;
+}
+
+export type FinanceMovementSort = 'newest' | 'oldest' | 'largest' | 'smallest';
+
+/** Sort a copy: civil ISO date, integer magnitude, then deterministic date/ID ties. */
+export function sortFinanceMovements(rows: readonly FinanceAnalyticMovement[], order: FinanceMovementSort) {
+  return [...rows].sort((a, b) => {
+    const dateOrder = b.date.localeCompare(a.date);
+    if (order === 'newest' || order === 'oldest') {
+      return (order === 'oldest' ? -dateOrder : dateOrder) || b.id.localeCompare(a.id);
+    }
+    const left = a.amount < 0n ? -a.amount : a.amount;
+    const right = b.amount < 0n ? -b.amount : b.amount;
+    const amountOrder = left === right ? 0 : left > right ? -1 : 1;
+    return (order === 'smallest' ? -amountOrder : amountOrder) || dateOrder || b.id.localeCompare(a.id);
+  });
 }
 
 export function financeAnalyticTotals(movements: readonly FinanceAnalyticMovement[]) {

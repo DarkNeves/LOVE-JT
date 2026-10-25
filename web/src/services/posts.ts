@@ -1,5 +1,6 @@
 import type { CouplePost, CouplePostDeleteRequest, CouplePostInteraction, CreatePostInput } from '../types/domain';
 import type { ApiClient, ApiEnvelope } from './http';
+import { isSessionDataAccessDenied } from '../utils/sessionDataCache';
 
 export function normalizePosts(posts: CouplePost[], limit?: number) {
   const unique = new Map(posts.map((post) => [post.id, post]));
@@ -69,6 +70,11 @@ export function createPostService(api: ApiClient) {
   const profileFeedCache = new Map<string, ProfileFeedCacheEntry>();
   const profileFeedRequests = new Map<string, Promise<ProfileFeedPage>>();
   let profileFeedCacheVersion = 0;
+  const cachePage = (key: string, entry: ProfileFeedCacheEntry) => {
+    profileFeedCache.delete(key);
+    profileFeedCache.set(key, entry);
+    while (profileFeedCache.size > 32) profileFeedCache.delete(profileFeedCache.keys().next().value!);
+  };
 
   const invalidateProfileFeedCache = () => {
     profileFeedCacheVersion += 1;
@@ -95,6 +101,10 @@ export function createPostService(api: ApiClient) {
   };
 
   return {
+    clearCache() {
+      invalidateProfileFeedCache();
+      profileFeedRequests.clear();
+    },
     async list(roomId: string, userId: string, limit = 40, selection: {
       from?: string; to?: string; postId?: string;
     } = {}) {
@@ -109,7 +119,12 @@ export function createPostService(api: ApiClient) {
     },
 
     peekProfileFeed(roomId: string, authorUserId: string, options: ProfileFeedOptions = {}) {
-      return profileFeedCache.get(profileFeedCacheKey(roomId, authorUserId, options))?.page ?? null;
+      const key = profileFeedCacheKey(roomId, authorUserId, options);
+      const entry = profileFeedCache.get(key);
+      if (!entry) return null;
+      if (Date.now() - entry.cachedAt >= 15 * 60_000) { profileFeedCache.delete(key); return null; }
+      cachePage(key, entry);
+      return entry.page;
     },
 
     isProfileFeedFresh(roomId: string, authorUserId: string, options: ProfileFeedOptions = {}) {
@@ -118,7 +133,7 @@ export function createPostService(api: ApiClient) {
     },
 
     seedProfileFeed(roomId: string, authorUserId: string, options: ProfileFeedOptions, page: ProfileFeedPage) {
-      profileFeedCache.set(profileFeedCacheKey(roomId, authorUserId, options), {
+      cachePage(profileFeedCacheKey(roomId, authorUserId, options), {
         page,
         cachedAt: Date.now(),
       });
@@ -147,9 +162,16 @@ export function createPostService(api: ApiClient) {
       const request = api.get<ApiEnvelope<ProfileFeedPage>>(`/posts/profile-feed?${query}`)
         .then((result) => {
           if (requestVersion === profileFeedCacheVersion) {
-            profileFeedCache.set(key, { page: result.data, cachedAt: Date.now() });
+            cachePage(key, { page: result.data, cachedAt: Date.now() });
           }
           return result.data;
+        })
+        .catch((reason: unknown) => {
+          if (isSessionDataAccessDenied(reason)) {
+            invalidateProfileFeedCache();
+            profileFeedRequests.clear();
+          }
+          throw reason;
         })
         .finally(() => {
           if (profileFeedRequests.get(key) === request) profileFeedRequests.delete(key);

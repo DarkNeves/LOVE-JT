@@ -509,6 +509,15 @@
 .bottom-sheet.bottom-sheet--fixed-header { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .bottom-sheet__header { position: relative; z-index: 2; flex: 0 0 auto; background: inherit; }
 .bottom-sheet__body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 16px 100px; }
+.bottom-sheet__footer { flex: 0 0 auto; }
+.bottom-sheet.bottom-sheet--handle-drag > .bottom-sheet__drag-handle { position: relative; z-index: 3; display: grid; place-items: center; flex: 0 0 44px; width: 72px; min-width: 44px; height: 44px; min-height: 44px; margin: 0 auto; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-muted); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.bottom-sheet__drag-handle > span { width: 36px; height: 4px; border-radius: 9px; background: var(--border); pointer-events: none; }
+.bottom-sheet__drag-handle:active { cursor: grabbing; }
+.bottom-sheet__drag-handle:disabled { cursor: default; opacity: .5; }
+.bottom-sheet__drag-handle:focus-visible { outline: 2px solid var(--control-foreground); outline-offset: -3px; }
+.bottom-sheet.bottom-sheet--handle-drag > [class*='__handle'],
+.bottom-sheet.bottom-sheet--handle-drag::before,
+.bottom-sheet.bottom-sheet--handle-drag > .bottom-sheet__header > header::before { display: none; }
 
 html.has-android-elastic-pull,
 html.has-android-elastic-pull body { overscroll-behavior-y: none; }

@@ -8,7 +8,7 @@ import { HomeSection } from '../home/HomeSection';
 import { FinanceCreditSheet } from './FinanceCreditSheet';
 import { FinanceMonthFilterPanel } from './FinanceMonthFilterPanel';
 import { financeCategoryIcon } from './financeCategoryIcons';
-import { financeAnalyticTotals, filterFinanceAnalyticMovements, formatFinanceCents, formatFinanceResult, type FinanceAnalyticMovement } from './financeMonth';
+import { financeAnalyticTotals, filterFinanceAnalyticMovements, financeMovementScopeLabel, formatFinanceCents, formatFinanceResult, type FinanceAnalyticMovement } from './financeMonth';
 import './financeMonthSummary.css';
 
 const MONTH_FORMAT = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
@@ -52,13 +52,15 @@ export function FinanceMonthSummary({ month, movements, cards, categories, ready
       <MonthFigures key={month.getTime()} movements={movements} ready={ready} month={month} />
       {status}
     </HomeSection>
-    <FinanceCreditSheet isOpen={open} title="Resumo do mês" onClose={() => setOpen(false)} roomy className="finance-month-sheet" motionPreset="finance-summary">
+    <FinanceCreditSheet isOpen={open} title="Resumo do mês" onClose={() => setOpen(false)} className="finance-month-sheet" motionPreset="finance-summary"
+      fixedContent={<div className="finance-month-sheet__fixed">
       <MonthFigures key={month.getTime()} movements={movements} ready={ready} month={month} />
       {status}
       <div className="finance-month-filters" role="radiogroup" aria-label="Movimentações do resumo" data-tab-swipe-ignore onKeyDown={handleRadioGroupKeyDown}>
         {FILTERS.map(item => <button key={item.id} type="button" role="radio" aria-checked={filter === item.id}
           tabIndex={filter === item.id ? 0 : -1} onClick={() => setFilter(item.id)}>{item.label}</button>)}
       </div>
+      </div>}>
       <FinanceMonthFilterPanel filter={filter}>
       {filter !== 'all' ? <p className={`finance-month-filter-total is-${filter}`}>
         <span>{filter === 'income' ? 'Total de entradas' : 'Total de despesas'}</span>
@@ -67,15 +69,17 @@ export function FinanceMonthSummary({ month, movements, cards, categories, ready
       {ready && visible.length ? <ul className="finance-transactions finance-month-list">
         {visible.map(row => {
           const card = row.cardId ? cardById.get(row.cardId) : undefined;
-          const origin = row.cardId ? `${card?.name ?? 'Cartão de crédito'}${card?.last4 ? ` •••• ${card.last4}` : ''}` : row.paymentMethod === 'credit_card' ? 'Cartão de crédito · Gasto do casal' : row.type === 'income' ? 'Entrada · Conta' : 'Saída · Conta';
+          const origin = row.cardId ? `${card?.name ?? 'Cartão de crédito'}${card?.last4 ? ` •••• ${card.last4}` : ''}` : row.paymentMethod === 'credit_card' ? 'Cartão de crédito' : row.type === 'income' ? 'Entrada · Conta' : 'Saída · Conta';
+          const scopeLabel = financeMovementScopeLabel(row.scope);
           const installment = row.installmentCount && row.installmentCount > 1 && !row.adjustment ? ` · Parcela ${row.installmentNumber}/${row.installmentCount}` : row.recurring ? ' · Recorrente' : '';
           const category = row.categoryId ? categories?.get(row.categoryId) : undefined;
           const Icon = category ? financeCategoryIcon(category) : row.cardId || row.paymentMethod === 'credit_card' ? CreditCard : row.type === 'income' ? ArrowDownLeft : ArrowUpRight;
           const signedAmount = row.type === 'income' ? row.amount : -row.amount;
-          return <li key={row.id} className={`finance-transaction finance-transaction--${row.type}`} data-movement-id={row.id}>
+          return <li key={row.id} className={`finance-transaction finance-transaction--${row.type}${row.reversed ? ' finance-movement--reversed' : ''}`} data-movement-id={row.id}>
             <span className="finance-transaction__icon" aria-hidden="true"><Icon size={18} /></span>
-            <div className="finance-transaction__details"><strong>{row.title}</strong><small>{origin}{installment}{row.adjustment ? ' · Estorno' : ''}</small>
-              <small>{formatDateOnly(row.date)}</small></div>
+            <div className="finance-transaction__details"><strong>{row.title}</strong><small>{origin}{installment}{row.adjustment ? ' · Estorno' : ''}{scopeLabel ? ` · ${scopeLabel}` : ''}</small>
+              <small>{formatDateOnly(row.date)}</small>
+              {row.reversed ? <small className="finance-movement-status">Estornada</small> : null}</div>
             <span className={`finance-transaction__amount is-${signedAmount > 0n ? 'income' : signedAmount < 0n ? 'expense' : 'neutral'}`}>{formatFinanceResult(signedAmount)}</span>
           </li>;
         })}

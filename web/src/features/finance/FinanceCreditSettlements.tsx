@@ -6,7 +6,7 @@ import { useAppServices } from '../../services/AppServicesProvider';
 import type { CreditInvoiceBalance, CreditInvoicePurchase, CreditSettlementResult, FinanceCategory } from '../../types/domain';
 import { formatDateOnly, dateKeyInTimeZone } from '../../utils/date';
 import { FinanceCreditStore } from './FinanceCreditStore';
-import { formatFinanceCents } from './financeMonth';
+import { formatFinanceCents, isFinanceReversedOriginal } from './financeMonth';
 import { financeCategoryIcon } from './financeCategoryIcons';
 
 const money = (cents: string | number | bigint) => formatFinanceCents(BigInt(cents));
@@ -59,11 +59,11 @@ export function FinanceCreditSettlements({ store, cardId, invoice, purchases, av
     {mode !== 'purchases' && card && BigInt(card.credit_balance_cents ?? '0') > 0n ? <p className="finance-credit-hint">Crédito no cartão: {money(card.credit_balance_cents!)} · usado nas próximas cobranças</p> : null}
     {mode !== 'actions' && purchases.length ? <div className="finance-credit-purchases"><h3>Compras</h3><ul className="finance-transactions">{purchases.map(row => {
       const category = categories.find(item => item.id === row.category_id), Icon = financeCategoryIcon(category);
-      return <li key={row.installment_id}><button type="button" className="finance-credit-purchase-row" aria-label={`Ver compra: ${row.title}`} disabled={row.refunded || !row.total_amount_cents}
+      return <li key={row.installment_id}><button type="button" className={`finance-credit-purchase-row${isFinanceReversedOriginal(row) ? ' finance-movement--reversed' : ''}`} aria-label={`Ver compra: ${row.title}${isFinanceReversedOriginal(row) ? ', Estornada' : ''}`} disabled={row.refunded || !row.total_amount_cents}
         onClick={() => { setError(''); setConfirmRefund(false); attempt.current = crypto.randomUUID(); setRefunding(row); }}>
         <span className="finance-transaction__icon" aria-hidden="true"><Icon size={18} /></span>
         <div className="finance-transaction__details"><strong>{row.title}</strong><small>{category?.name ?? 'Categoria'} · {formatDateOnly(row.purchase_date, { day: '2-digit', month: 'short' })} · {row.installment_count === 1 ? '1x' : `${row.installment_number}/${row.installment_count}`}
-          {row.refunded ? ' · Estornada' : row.remaining_cents === '0' ? ' · Liquidada' : ''}</small></div>
+          {isFinanceReversedOriginal(row) ? ' · Estornada' : row.adjustment ? ' · Estorno' : row.remaining_cents === '0' ? ' · Liquidada' : ''}</small></div>
         <span className="finance-transaction__amount">{money(row.amount_cents)}</span>
       </button></li>;
     })}</ul></div> : null}

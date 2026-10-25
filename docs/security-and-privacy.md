@@ -31,6 +31,16 @@ O SQL de domínio da Agenda restringe update das colunas de propriedade/associa�
 
 `note-updates` tem outro contrato: token real do editor, conferência de nota/autor/versão e destinatário parceiro. Não substitua esse token por service role como identidade do usuário. Detalhes e deduplicação: [notificações](modules/notifications.md).
 
+## Reutilização local de dados privados
+
+O cache de sessão é somente memória do documento. Conta/saída e sala/membership são fronteiras de invalidação; a geração do contexto impede que um store antigo de crédito reapareça após sair/reingressar no mesmo casal. Serviços com caches próprios são recriados na troca de conta, e feed de perfil é limpo na mudança de sala/membros. Até o bootstrap da conta atual ser resolvido, o provider não entrega o estado pronto de uma conta/sessão anterior.
+
+Chaves incluem owner/usuário, sala e seleção aplicável; Agenda inclui a janela primária, períodos financeiros conservam seus contratos existentes. O `ApiClient` só compartilha GETs simultâneos com a mesma URL e credencial, descartando a entrada ao finalizar; a credencial da chave permanece apenas na memória, sem logs/storage. Escritas não são deduplicadas/repetidas automaticamente. Respostas de cache invalidadas não repovoam o contexto e confirmações locais substituem leituras antigas.
+
+401/403 em leituras do cache remove a entrada; consumidores afetados limpam/quarentenam a apresentação. Negativa de identidade/membership no bootstrap tira a árvore privada de uso. Erros transitórios podem manter dados já autorizados com o tratamento de erro existente. Isso não prova autorização atual em outra máquina: Realtime, leitura ao retornar e o servidor continuam necessários. Cache não contorna RLS nem torna saldo antigo autoritativo.
+
+Não foi acrescentada persistência de perfil, sala, recado, eventos, metas, registros financeiros, faturas, cartões ou fotos privadas. IndexedDB/localStorage não foram tratados como criptografia; não há chave local ao lado de um suposto conteúdo protegido. Tema/layout existentes e shell Workbox continuam persistindo pelos contratos anteriores. Cache HTTP de imagens pelo navegador/CDN é distinto e não recebeu novas regras. Detalhes, classificação e limites no [relatório](love-jt-cache-performance-and-card-sheet.md).
+
 ## Mídia e Socket.IO
 
 Memórias usa sign → upload Cloudinary → complete, com asset gerenciado e ownership. Não aceite exclusão por URL arbitrária ou assuma que uma URL Cloudinary prova propriedade. O serviço verifica membership, uploader, estado e vínculo, e confirma o recurso antes de marcá-lo pronto. Outros uploads genéricos têm contrato distinto. [Produto/mídia](modules/product.md).

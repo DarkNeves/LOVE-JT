@@ -42,6 +42,14 @@ O encerramento DS foi `COMPLETE WITH DOCUMENTED LIMITATIONS`. A Stage 8 do DS n�
 
 ## Finanças: ADRs e relatórios de evolução
 
+- [Cache, desempenho e detalhe de fatura](love-jt-cache-performance-and-card-sheet.md): inventário transversal, reutilização em memória, fronteiras de autenticação, decisão de persistência e sheet estável; validação de execução pendente.
+
+- [Rótulos de movimentos e carregamento de cartões](love-jt-movement-labels-credit-card-loading.md): regra visual de escopo, reutilização do store por sessão/sala/membership, atualização e limites de autorização; validação estática e roteiro Android/PWA pendente.
+
+- [Cinco melhorias de Finanças e BottomSheets](love-jt-five-finance-bottomsheet-improvements.md): cache de entradas entre apresentações, vínculo exato de fatura, informação, compositor estável e inventário de arraste pela alça. Implementação local, validação exclusivamente estática.
+
+- [Oito refinamentos de Finanças/UI](love-jt-eight-finance-ux-improvements.md): implementação local, ordenação, foco, resumo estável, categorias, carteira e estornos; limite compartilhado entre meses e validação de dispositivo pendente.
+
 - Bases: [Etapa 1](../adr/FINANCE_STAGE1.md), [Etapa 2](../adr/FINANCE_STAGE2.md), [Etapa 3](../adr/FINANCE_STAGE3.md), [pós-Etapa 3](../adr/FINANCE_POST_STAGE3.md).
 - Crédito: [Etapa 5](../backend/supabase/finance-credit-stage5.md), [Etapa 6](../backend/supabase/finance-credit-stage6.md), [integrações](finance-credit-integration-proposal.md).
 - Fixos/cartão: [proposta](finance-fixed-credit-confirmation-proposal.md), [validação](finance-fixed-credit-confirmation-validation.md).

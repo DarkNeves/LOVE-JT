@@ -19,7 +19,15 @@ import type { ApiClient, ApiEnvelope } from './http';
 import type { CreditInstallmentPage, CreditFuturePage, CreditRecurringFields, CreateCreditRecurringInput, CreditRecurringRule, CreditRecurringResult, CreditRecurringPage } from '../types/domain';
 
 export function createFinanceService(api: ApiClient) {
+  // In-memory, service-instance scoped confirmation channel. No records are
+  // broadcast across tabs or persisted here; only successful HTTP writes emit.
+  const transactions = new EventTarget();
   return {
+    subscribeTransactions(listener: (row: FinanceTransaction) => void) {
+      const saved = (event: Event) => listener((event as CustomEvent<FinanceTransaction>).detail);
+      transactions.addEventListener('saved', saved);
+      return () => transactions.removeEventListener('saved', saved);
+    },
     async listExpenseChecklist(month: string) {
       return (await api.get<ApiEnvelope<import('../types/domain').FinanceExpenseChecklistItem[]>>(`/finance/expense-checklist?${new URLSearchParams({ month })}`)).data;
     },
@@ -143,12 +151,14 @@ export function createFinanceService(api: ApiClient) {
     },
     async create(input: CreateFinanceTransactionInput) {
       const result = await api.post<ApiEnvelope<FinanceTransaction>>('/finance/transactions', input);
+      transactions.dispatchEvent(new CustomEvent('saved', { detail: result.data }));
       return result.data;
     },
     async update(id: string, input: UpdateFinanceTransactionInput) {
       const result = await api.patch<ApiEnvelope<FinanceTransaction>>(
         `/finance/transactions/${encodeURIComponent(id)}`, input,
       );
+      transactions.dispatchEvent(new CustomEvent('saved', { detail: result.data }));
       return result.data;
     },
     async remove(id: string) {

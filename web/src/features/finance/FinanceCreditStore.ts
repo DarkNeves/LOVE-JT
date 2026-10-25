@@ -1,4 +1,5 @@
 import type { FinanceService } from '../../services/finance';
+import { ApiError } from '../../services/http';
 import { dateKeyInTimeZone } from '../../utils/date';
 import type { FinanceCreditCard, FinanceCreditCardDetails, FinanceCreditCardSummary, CreditPurchaseResult,
   CreditAnalyticInstallment, CreditFuturePage, CreditRecurringPage, CreditRecurringRule, CreditInstallmentPage } from '../../types/domain';
@@ -13,6 +14,7 @@ export class FinanceCreditStore {
   private ready = false;
   private summaryError: string | null = null;
   private cardsError: string | null = null;
+  private cardsAccessDenied = false;
   private summaryAt = 0;
   private cardsAt = 0;
   private revision = 0;
@@ -34,7 +36,9 @@ export class FinanceCreditStore {
   constructor(private finance: Service, readonly roomId: string, readonly userId: string) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private notify() { this.listeners.forEach(listener => listener()); }
-  read() { return { summary: this.summary, cards: this.cards.filter(card => card.is_active), archivedCards: this.cards.filter(card => !card.is_active), ready: this.ready,
+  read() { return { summary: this.cardsAccessDenied ? null : this.summary,
+    cards: this.cardsAccessDenied ? [] : this.cards.filter(card => card.is_active),
+    archivedCards: this.cardsAccessDenied ? [] : this.cards.filter(card => !card.is_active), ready: this.ready,
     summaryError: this.summaryError, cardsError: this.cardsError, analyticVersion: this.analyticVersion }; }
   private validateCard(card: FinanceCreditCard) {
     if (card.room_id !== this.roomId || card.owner_user_id !== this.userId || !card.limit
@@ -75,7 +79,7 @@ export class FinanceCreditStore {
             || old.credit_balance_cents !== card.credit_balance_cents || old.current_invoice_cents !== card.current_invoice_cents
             || old.has_history !== card.has_history || old.issuer_code !== card.issuer_code;
         }));
-        this.cards = cards; this.ready = true; this.cardsAt = Date.now();
+        this.cards = cards; this.cardsAccessDenied = false; this.ready = true; this.cardsAt = Date.now();
         if (financialChange) {
           // Card reads can observe a charge materialized by Programados or another session.
           // Do not lose that change by replacing the old limit before the detail comparison.
@@ -83,7 +87,23 @@ export class FinanceCreditStore {
           this.invalidateAnalyticPeriods();
         }
       }
-    }).catch(reason => { if (revision === this.revision) this.cardsError = reason instanceof Error ? reason.message : 'Não foi possível carregar os cartões.'; })
+    }).catch(reason => {
+      if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
+        // A denied read cannot leave formerly selectable cards in the warm cache.
+        // Delayed materialization/confirmation responses cannot expose them again;
+        // only a successful authorized list clears this guard.
+        this.cardsAccessDenied = true;
+        for (const card of this.cards) this.cardRevisions.set(card.id, (this.cardRevisions.get(card.id) ?? 0) + 1);
+        this.cards = []; this.ready = false; this.cardsAt = 0;
+        this.summary = null; this.summaryAt = 0;
+        this.details.clear(); this.periods.clear(); this.sharedPeriods.clear();
+        this.future.clear(); this.recurring.clear(); this.invoiceMonths.clear();
+        this.invoicePages.clear(); this.invoiceDetails.clear();
+        this.revision++; revision = this.revision;
+        this.analyticVersion++;
+      } else if (revision !== this.revision) return;
+      this.cardsError = reason instanceof Error ? reason.message : 'Não foi possível carregar os cartões.';
+    })
       .finally(() => { this.cardsRequest = null; this.notify(); if (revision !== this.revision) void this.ensureCards(true); });
     return this.cardsRequest;
   }
@@ -233,7 +253,7 @@ export class FinanceCreditStore {
       const additions = result.installments.filter(row => (row.analytic_competence_date ?? row.competence_date) >= from && (row.analytic_competence_date ?? row.competence_date) < to)
         .map(row => ({ id: purchase.id, installment_id: row.id, card_id: purchase.card_id, owner_user_id: purchase.owner_user_id,
           title: purchase.title, category_id: purchase.category_id, purchase_date: purchase.purchase_date, competence_date: row.analytic_competence_date ?? row.competence_date,
-          invoice_competence_date: row.competence_date,
+          invoice_competence_date: row.competence_date, invoice_id: row.invoice_id,
           amount_cents: row.amount_cents, installment_number: row.installment_number, installment_count: purchase.installment_count,
           recurring_rule_id: purchase.recurring_rule_id ?? null }));
       if (additions.length) {
@@ -344,7 +364,13 @@ export class FinanceCreditStore {
   }
   readInvoice(cardId: string, id: string, offset = 0) { return this.invoiceDetails.get(`${cardId}:${id}:${offset}`) ?? { data: null, error: null }; }
   ensureInvoice(cardId: string, id: string, offset = 0, force = false) {
-    return this.ensureCached(this.invoiceDetails, `${cardId}:${id}:${offset}`, cardId, () => this.finance.getCreditInvoice(id, offset), force);
+    return this.ensureCached(this.invoiceDetails, `${cardId}:${id}:${offset}`, cardId, async () => {
+      const data = await this.finance.getCreditInvoice(id, offset);
+      if (data.invoice.id !== id || data.invoice.card_id !== cardId || data.invoice.owner_user_id !== this.userId) {
+        throw new Error('A fatura retornada não corresponde ao cartão selecionado.');
+      }
+      return data;
+    }, force);
   }
   acceptSettlement(result: import('../../types/domain').CreditSettlementResult) {
     this.validateCard(result.card);

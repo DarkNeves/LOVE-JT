@@ -15,6 +15,7 @@ import { createRoomService, type RoomService } from './rooms';
 import { createUserService, type UserService } from './users';
 
 export interface AppServices {
+  invalidateReads: () => void;
   finance: FinanceService;
   users: UserService;
   rooms: RoomService;
@@ -30,10 +31,12 @@ export interface AppServices {
 const ServicesContext = createContext<AppServices | null>(null);
 
 export function AppServicesProvider({ children }: PropsWithChildren) {
-  const { getAccessToken } = useSupabaseAuth();
+  const { getAccessToken, user } = useSupabaseAuth();
+  const accountId = user?.id ?? '';
   const services = useMemo(() => {
     const api = new ApiClient(env.apiBaseUrl, getAccessToken);
     return {
+      invalidateReads: () => api.invalidateReads(),
       finance: createFinanceService(api),
       users: createUserService(api),
       rooms: createRoomService(api),
@@ -45,7 +48,8 @@ export function AppServicesProvider({ children }: PropsWithChildren) {
       calendar: createCalendarService(api),
       cloudinary: createCloudinaryService(api)
     };
-  }, [getAccessToken]);
+  // Service-owned profile/feed caches must not survive an account lifecycle.
+  }, [getAccessToken, accountId]);
 
   return <ServicesContext.Provider value={services}>{children}</ServicesContext.Provider>;
 }

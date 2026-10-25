@@ -95,9 +95,9 @@ export function useFinanceTransactionViewport(open: boolean) {
       const sheet = {
         maxHeight: metrics.maxHeight,
         marginBottom: 0,
-        height: keyboardVisible ? metrics.maxHeight : undefined,
+        height: metrics.maxHeight,
         '--finance-sheet-bottom-padding': keyboardVisible ? '8px' : 'max(20px, calc(env(safe-area-inset-bottom) + 16px))',
-        '--finance-form-min-height': keyboardVisible ? '100%' : 'auto',
+        '--finance-form-min-height': 'auto',
       } as FinanceSheetViewportStyle;
       setGeometry(current => current?.bottomInset === bottomInset
         && current.sheet.maxHeight === sheet.maxHeight && current.sheet.height === sheet.height
@@ -124,8 +124,7 @@ export function useFinanceTransactionViewport(open: boolean) {
     const body = active.closest<HTMLElement>('.finance-transaction-sheet .bottom-sheet__body');
     if (!body) return;
     const input = active.getBoundingClientRect(), bounds = body.getBoundingClientRect();
-    const footer = body.querySelector<HTMLElement>('button[type=submit]');
-    const availableBottom = bounds.bottom - (footer?.offsetHeight ?? 48) - 16;
+    const availableBottom = bounds.bottom - 16;
     if (input.bottom > availableBottom) body.scrollTop += input.bottom - availableBottom;
     else if (input.top < bounds.top + 8) body.scrollTop -= bounds.top + 8 - input.top;
   }, [geometry]);

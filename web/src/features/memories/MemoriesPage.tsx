@@ -325,7 +325,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, 
         onInteraction={onInteraction}
         onMore={() => { setMenuError(null); setConfirmingDelete(false); setMenuOpen(true); }}
       />
-      <BottomSheet isOpen={menuOpen} onClose={() => !isWorking && setMenuOpen(false)} ariaLabel="Opções da conquista" className="memory-options-sheet">
+      <BottomSheet isOpen={menuOpen} onClose={() => !isWorking && setMenuOpen(false)} dismissDisabled={isWorking} ariaLabel="Opções da conquista" className="memory-options-sheet">
           <span className="memory-options-sheet__handle" aria-hidden="true" />
           <header><span className="eyebrow">CONQUISTA DO MÊS</span><h2>{confirmingDelete ? 'Excluir conquista?' : 'Opções'}</h2></header>
           {confirmingDelete ? (

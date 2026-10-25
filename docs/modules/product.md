@@ -54,6 +54,12 @@ Até cinco opções, mínimo de duas para sorteio e conclusão com uma a dez fot
 
 Conquistas participam de Memórias/Galeria. A migration `202610120008_monthly_goal_agenda_completion.sql` vincula um evento canônico da Agenda à conclusão, com unicidade e controle server-side. Não duplique esse evento no frontend; aplicação remota permanece sem confirmação nesta tarefa.
 
+## Reutilização de leituras e retorno — rodada local
+
+Home, Memórias, Recado, Meta e bundles de perfil compartilham `sessionDataCache`, agora com frescor de 30s, retenção de leitura de 15min e até 96 entradas concluídas. Retorno breve à Home/Memórias não força todos os endpoints; foco/visibilidade/reconexão reconciliam dados antigos sem descartar conteúdo válido. Realtime e refresh manual continuam forçados; Memórias e Meta usam as mesmas chaves de meta atual/histórico, e mutações confirmadas invalidam só os conjuntos de meta da sala. Home mantém suas consultas iniciais independentes em paralelo.
+
+Perfil usa o cache de sessão existente em vez de um segundo Map sem validade; abrir novamente não força GET se a leitura ainda está fresca. Feed mantém a estratégia anterior de seed/paginação e frescor de 5min, agora com limite de 32 páginas, retenção de 15min e limpeza por contexto/negação de acesso. Respostas atrasadas são protegidas por versões e pelo ciclo da apresentação. Nenhum conteúdo privado foi persistido entre reinícios completos. Cloudinary, variantes de imagem, preload/decoding limitado, galeria e qualidade permanecem. [Inventário e checklist](../love-jt-cache-performance-and-card-sheet.md).
+
 ## Fora da superfície ativa e validação
 
 Chat, biblioteca, playback, Spotify/YouTube e integrações Google Calendar antigas têm código histórico/backend, mas não rotas ativas verificadas na PWA. Capacitor/releases nativos são propostas históricas, sem configuração atual. Não removê-los automaticamente nem vendê-los como funcionalidades ativas.

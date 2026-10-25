@@ -16,7 +16,7 @@ import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { HomeSection } from '../home/HomeSection';
 import { FinanceTransactionSheet } from './FinanceTransactionSheet';
 import { FinanceToast } from './FinanceToast';
-import { financeAnalyticMovements, financeCashTotals, financeMonthRange, financeTotals, formatFinanceCents } from './financeMonth';
+import { financeAnalyticMovements, financeCashTotals, financeMonthRange, financeTotals, formatFinanceCents, sortFinanceMovements, type FinanceMovementSort } from './financeMonth';
 import { useFinanceMonth } from './useFinanceMonth';
 import { useFinanceCategories } from './useFinanceCategories';
 import { useFinanceFixed } from './useFinanceFixed';
@@ -35,6 +35,7 @@ import './financeInteraction.css';
 import { FinanceExpenseChecklistCard } from './FinanceExpenseChecklistCard';
 import { FinanceMovementsList } from './FinanceMovementsList';
 import { FinanceCreditSheet } from './FinanceCreditSheet';
+import { FinanceMovementSortControl } from './FinanceMovementSortControl';
 
 type FinanceView = ListFinanceTransactionsInput['view'];
 
@@ -103,7 +104,7 @@ export function FinancePage({ initialComposerOpen = false, onComposerClosed }: {
   const [editingTransaction, setEditingTransaction] = useState<FinanceTransaction | null>(null);
   const [deletingRow, setDeletingRow] = useState<FinanceTransaction | null>(null);
   const [selectedTransaction, setSelectedTransaction] = useState<FinanceTransaction | null>(null);
-  const [requestedCard, setRequestedCard] = useState<{ id: string; date: string } | null>(null);
+  const [requestedCard, setRequestedCard] = useState<{ id: string; invoiceId: string } | null>(null);
   const pendingTransactionAction = useRef<{ action: 'edit' | 'delete'; row: FinanceTransaction } | null>(null);
   const [toastOpen, setToastOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('Movimentação adicionada');
@@ -114,10 +115,18 @@ export function FinancePage({ initialComposerOpen = false, onComposerClosed }: {
   });
   const isCouple = selectedView === 'couple';
   const [allMovementsOpen, setAllMovementsOpen] = useState(false);
-  const pendingMovementAction = useRef<{ row: FinanceTransaction } | { id: string; date: string } | null>(null);
+  const [movementSort, setMovementSort] = useState<FinanceMovementSort>('newest');
+  const pendingMovementAction = useRef<{ row: FinanceTransaction } | { id: string; invoiceId: string } | null>(null);
   useEffect(() => { pendingMovementAction.current = null; setAllMovementsOpen(false); }, [selectedView, selectedMonth, userId]);
   const partnerName = partner?.username?.trim() || 'Seu amor';
-  const data = useFinanceMonth(room?.room_id ?? '', userId ?? '', selectedView, selectedMonth);
+  const data = useFinanceMonth(room?.room_id ?? '', userId ?? '', selectedView, selectedMonth, mainTabActive !== false);
+  useEffect(() => {
+    const row = data.lastSaved;
+    if (!row) return;
+    const [year, month] = row.occurred_at.split('-').map(Number);
+    setSelectedMonth(new Date(year, month - 1, 1, 12));
+    setSelectedView(row.scope === 'couple' ? 'couple' : 'mine');
+  }, [data.lastSaved]);
   const savings = useFinanceSavings(room?.room_id ?? '', userId ?? '', !isCouple);
   const credit = useFinanceCreditCards(room?.room_id ?? '', userId ?? '', !isCouple);
   const creditPeriod = financeMonthRange(selectedMonth);
@@ -145,7 +154,8 @@ export function FinancePage({ initialComposerOpen = false, onComposerClosed }: {
   const totals = useMemo(() => data.ready && (!isCouple || analytic.ready) ? financeTotals(data.transactions, isCouple ? analytic.installments : []) : null, [data.ready, data.transactions, isCouple, analytic.ready, analytic.installments]);
   const available = totals ? availableFinanceBalance(financeCashTotals(data.transactions).balance, selectedView, savings.snapshot) : undefined;
   const monthlyInstallments = analytic.installments;
-  const monthlyMovements = financeAnalyticMovements(data.transactions, monthlyInstallments);
+  const monthlyMovements = useMemo(() => financeAnalyticMovements(data.transactions, monthlyInstallments, isCouple ? 'couple' : undefined), [data.transactions, monthlyInstallments, isCouple]);
+  const sortedMovements = useMemo(() => sortFinanceMovements(monthlyMovements, movementSort), [monthlyMovements, movementSort]);
   const transactionById = new Map(data.transactions.map(row => [`cash:${row.id}`, row]));
   const cardById = new Map([...credit.cards, ...credit.archivedCards].map(card => [card.id, card]));
   const summaryReady = data.ready && analytic.ready;
@@ -299,7 +309,6 @@ export function FinancePage({ initialComposerOpen = false, onComposerClosed }: {
               setSelectedMonth(new Date(year, month - 1, 1, 12)); setSelectedView(saved.occurrence.scope === 'couple' ? 'couple' : 'mine');
               setToastMessage('Gasto fixo vinculado a Programados'); setToastOpen(true);
             }}
-            onShowMonth={month => { const [year, number] = month.split('-').map(Number); setSelectedMonth(new Date(year, number - 1, 1, 12)); setSelectedView('mine'); }}
             onToast={message => { setToastMessage(message); setToastOpen(true); }} /> : null}
 
           {isCouple ? (
@@ -333,12 +342,13 @@ export function FinancePage({ initialComposerOpen = false, onComposerClosed }: {
             installments={monthlyInstallments} error={summaryError} onRetry={retrySummary} />
 
           {userId ? <FinanceExpenseChecklistCard key={userId} userId={userId} visible={!isCouple} /> : null}
-          <HomeSection id="finance-movements" title="Movimentações" icon={ReceiptText} naturalHeight>
+          <HomeSection id="finance-movements" title="Movimentações" icon={ReceiptText} naturalHeight
+            action={<FinanceMovementSortControl value={movementSort} onChange={setMovementSort} />}>
             {summaryError ? <ErrorState compact title={summaryReady ? 'Não foi possível atualizar' : 'Movimentações indisponíveis'} message={summaryError} onRetry={retrySummary} /> : null}
             {!summaryReady && !summaryError ? <p role="status">Atualizando movimentações do mês…</p> : null}
             {monthlyMovements.length > 0 ? (
-              <FinanceMovementsList movements={monthlyMovements.slice(0, 5)} transactions={transactionById} cards={cardById} categories={categoryById} userId={userId ?? ''} partnerName={partnerName}
-                onTransaction={setSelectedTransaction} onCard={(id, date) => setRequestedCard({ id, date })} />
+              <FinanceMovementsList movements={sortedMovements.slice(0, 5)} transactions={transactionById} cards={cardById} categories={categoryById} userId={userId ?? ''} partnerName={partnerName}
+                onTransaction={setSelectedTransaction} onCard={(id, invoiceId) => setRequestedCard({ id, invoiceId })} />
             ) : summaryReady && !summaryError ? (
               <EmptyState compact icon={ReceiptText}
                 title={isCouple ? 'Nenhuma movimentação do casal neste mês' : 'Você ainda não registrou movimentações neste mês'}
@@ -348,6 +358,7 @@ export function FinancePage({ initialComposerOpen = false, onComposerClosed }: {
           </HomeSection>
         </div>
         <FinanceCreditSheet isOpen={allMovementsOpen} title="Movimentações" onClose={() => { pendingMovementAction.current = null; setAllMovementsOpen(false); }} className="finance-movements-sheet"
+          action={<FinanceMovementSortControl value={movementSort} onChange={setMovementSort} />}
           onExitComplete={() => {
             const finish = () => {
               if (!pendingMovementAction.current) return;
@@ -359,9 +370,9 @@ export function FinancePage({ initialComposerOpen = false, onComposerClosed }: {
             finish();
           }}>
           <p className="finance-movements-period">{MONTH_FORMAT.format(selectedMonth)} · {isCouple ? 'Nós' : 'Meu'}</p>
-          <FinanceMovementsList movements={monthlyMovements} transactions={transactionById} cards={cardById} categories={categoryById} userId={userId ?? ''} partnerName={partnerName}
+          <FinanceMovementsList movements={sortedMovements} transactions={transactionById} cards={cardById} categories={categoryById} userId={userId ?? ''} partnerName={partnerName}
             onTransaction={row => { pendingMovementAction.current = { row }; setAllMovementsOpen(false); }}
-            onCard={(id, date) => { pendingMovementAction.current = { id, date }; setAllMovementsOpen(false); }} />
+            onCard={(id, invoiceId) => { pendingMovementAction.current = { id, invoiceId }; setAllMovementsOpen(false); }} />
         </FinanceCreditSheet>
         {room?.room_id && userId ? (
           <FinanceTransactionSheet key={`${userId}:${room.room_id}`} isOpen={composerOpen} roomId={room.room_id} userId={userId}
@@ -396,7 +407,7 @@ export function FinancePage({ initialComposerOpen = false, onComposerClosed }: {
               setToastMessage('Gasto vinculado ao cartão.'); setToastOpen(true);
             }}
             quickCreateEntry={quickCreateEntry}
-            autoFocusAmount={!editingFixed}
+            autoFocusAmount={false}
             onDeleteFixed={definition => {
               if (definition.owner_user_id !== userId) return;
               pendingFixedDelete.current = definition;

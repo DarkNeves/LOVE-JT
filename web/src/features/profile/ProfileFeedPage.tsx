@@ -21,7 +21,7 @@ import {
   type ProfileFeedPage as ProfileFeedPageData,
 } from '../../services/posts';
 import type { CouplePost } from '../../types/domain';
-import { readSessionData, writeSessionData } from '../../utils/sessionDataCache';
+import { isSessionDataAccessDenied, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { MemoryCardVisual } from '../memories/MemoryCardVisual';
@@ -191,12 +191,13 @@ export function ProfileFeedPage({ mode, overlay = false, covered = false }: { mo
       if (!cancelled) applyInitialPage(page, hasImmediatePage);
     }).catch((reason) => {
       if (cancelled) return;
-      if (hasImmediatePage) {
+      if (hasImmediatePage && !isSessionDataAccessDenied(reason)) {
         setStatus('ready');
         setPageSynchronized(true);
         return;
       }
       setError(reason instanceof Error ? reason.message : 'Não foi possível carregar as publicações deste perfil.');
+      if (isSessionDataAccessDenied(reason)) setItems([]);
       setStatus('error');
       setPositioned(true);
     });

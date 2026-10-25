@@ -16,11 +16,11 @@ export function useFinanceCategories(roomId: string, userId: string, enabled = t
     const cached = readSessionData<FinanceCategory[]>(key);
     const force = requestedRetry.current.key === key && retry > requestedRetry.current.retry;
     requestedRetry.current = { key, retry };
-    if (cached.hit && !force) {
+    if (cached.hit && !cached.stale && !force) {
       setState({ key, status: 'ready', categories: cached.value });
       return;
     }
-    setState({ key, status: 'loading', categories: cached.hit ? cached.value : [] });
+    setState({ key, status: cached.hit ? 'ready' : 'loading', categories: cached.hit ? cached.value : [] });
     void loadSessionData(key, async () => {
       const categories = await finance.listCategories(roomId);
       if (!Array.isArray(categories)) throw new Error('Resposta de categorias inválida.');

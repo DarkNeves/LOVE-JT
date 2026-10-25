@@ -17,6 +17,7 @@ import {
 } from '../../utils/eventRecurrence';
 import {
   clearSessionDataByPrefix,
+  isSessionDataAccessDenied,
   loadSessionData,
   readSessionData,
   writeSessionData
@@ -136,7 +137,7 @@ export function AgendaPage({ active = true, initialComposerOpen = false, onCompo
   const { calendar } = useAppServices();
   const { room, userId, user, partner } = useSessionBootstrap();
   const [dataWindow] = useState(createAgendaPrimaryDataWindow);
-  const cacheKey = agendaEventCacheKey(room?.room_id ?? '', userId ?? '');
+  const cacheKey = agendaEventCacheKey(room?.room_id ?? '', userId ?? '', dataWindow.key);
   const cached = readSessionData<CalendarEvent[]>(cacheKey);
   const [events, setEvents] = useState<CalendarEvent[]>(() => cached.hit ? cached.value : []);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(() => cached.hit ? 'ready' : 'loading');
@@ -281,6 +282,7 @@ export function AgendaPage({ active = true, initialComposerOpen = false, onCompo
       setStatus('ready');
     } catch (reason) {
       if (eventsRequestRef.current !== requestId) return;
+      if (isSessionDataAccessDenied(reason)) setEvents([]);
       setError(reason instanceof Error ? reason.message : 'Não foi possível carregar a agenda.');
       setStatus('error');
     } finally {
@@ -354,6 +356,7 @@ export function AgendaPage({ active = true, initialComposerOpen = false, onCompo
       setPeriodStatus('ready');
     } catch (reason) {
       if (periodRequestRef.current !== requestId) return;
+      if (isSessionDataAccessDenied(reason)) setPeriodEvents([]);
       periodPendingWindowRef.current = null;
       setPeriodError(reason instanceof Error ? reason.message : 'Não foi possível carregar este período.');
       setPeriodStatus('error');
@@ -361,6 +364,22 @@ export function AgendaPage({ active = true, initialComposerOpen = false, onCompo
   }, [cacheKey, calendar, dataWindow, room?.room_id, userId]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const resume = () => {
+      if (!active || document.visibilityState !== 'visible') return;
+      void load(false, true);
+      if (mode !== 'list') void loadPeriodWindow(activePeriodWindow);
+    };
+    resume();
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    return () => {
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+    };
+  }, [active, activePeriodWindow, load, loadPeriodWindow, mode]);
   useEffect(() => {
     if (mode !== 'list') void loadPeriodWindow(activePeriodWindow);
   }, [activePeriodWindow, loadPeriodWindow, mode]);
@@ -586,7 +605,7 @@ export function AgendaPage({ active = true, initialComposerOpen = false, onCompo
       await calendar.remove(selectedEvent.id, room.room_id);
       eventsRequestRef.current += 1;
       periodRequestRef.current += 1;
-      clearSessionDataByPrefix(cacheKey);
+      clearSessionDataByPrefix(agendaEventCacheKey(room.room_id, userId ?? ''));
       setEvents((current) => {
         const next = current.filter((event) => event.id !== selectedEvent.id);
         writeSessionData(cacheKey, next);
@@ -600,7 +619,7 @@ export function AgendaPage({ active = true, initialComposerOpen = false, onCompo
     } finally {
       setIsDeletingEvent(false);
     }
-  }, [cacheKey, calendar, room?.room_id, selectedEvent]);
+  }, [cacheKey, calendar, room?.room_id, selectedEvent, userId]);
 
   const saveEventToAgenda = useCallback((saved: CalendarEvent) => {
     const sortEvents = (items: CalendarEvent[]) => [...items].sort(
@@ -613,7 +632,7 @@ export function AgendaPage({ active = true, initialComposerOpen = false, onCompo
     };
     eventsRequestRef.current += 1;
     periodRequestRef.current += 1;
-    clearSessionDataByPrefix(cacheKey);
+    clearSessionDataByPrefix(agendaEventCacheKey(room?.room_id ?? '', userId ?? ''));
     setEvents((current) => {
       const next = upsert(current);
       writeSessionData(cacheKey, next);
@@ -622,7 +641,7 @@ export function AgendaPage({ active = true, initialComposerOpen = false, onCompo
 
     setPeriodEvents((current) => upsert(current));
     setComposerEvent(null);
-  }, [cacheKey]);
+  }, [cacheKey, room?.room_id, userId]);
 
   return (
     <PageTransition>

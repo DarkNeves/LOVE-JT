@@ -179,7 +179,7 @@ function ProfileRouteOverlay({
 export function AppRouter() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { status, isInitialBootstrap, user, partner } = useSessionBootstrap();
+  const { status, isInitialBootstrap, user, partner, room, userId } = useSessionBootstrap();
   const { status: authStatus } = useSupabaseAuth();
   const pathname = location.pathname;
   const creationOverlay = creationOverlayMode(location);
@@ -386,7 +386,8 @@ export function AppRouter() {
 
   return (
     <BootPresentationContext.Provider value={setHomePrepared}>
-      <div inert={bootVisible ? true : undefined} aria-hidden={bootVisible ? true : undefined}>
+      <div key={JSON.stringify([userId, room?.room_id, room?.user_1, room?.user_2, room?.filled])}
+        inert={bootVisible ? true : undefined} aria-hidden={bootVisible ? true : undefined}>
         {routeContent}
       </div>
       {bootVisible ? <BootstrapScreen

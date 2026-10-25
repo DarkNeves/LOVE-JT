@@ -30,7 +30,7 @@ export function useAgendaMemories(from: string, to: string, enabled: boolean, su
     }
   }, [enabled, from, key, posts, room?.room_id, to, userId]);
   useEffect(() => {
-    void load(readSessionData<CouplePost[]>(key).hit);
+    void load();
     return () => { version.current += 1; };
   }, [key, load]);
   useEffect(() => {
@@ -40,8 +40,14 @@ export function useAgendaMemories(from: string, to: string, enabled: boolean, su
       name: subscriptionName, roomId: room.room_id, posts: true, postDeletes: true,
       onPostsChanged: refresh, onPostDeleted: refresh
     });
-    window.addEventListener('focus', refresh);
-    return () => { unsubscribe(); window.removeEventListener('focus', refresh); };
+    const resume = () => { if (document.visibilityState === 'visible') void load(); };
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    return () => {
+      unsubscribe(); window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', resume); window.removeEventListener('online', resume);
+    };
   }, [enabled, load, prefix, room?.room_id, subscriptionName]);
   const refresh = useCallback(() => load(true), [load]);
   return {

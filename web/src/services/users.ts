@@ -1,5 +1,6 @@
 import type { AppUser, UpdateProfileInput } from '../types/domain';
 import { ApiError, type ApiClient, type ApiEnvelope } from './http';
+import { clearSessionDataByPrefix } from '../utils/sessionDataCache';
 
 export interface OnboardUserInput extends UpdateProfileInput {
   user_id: string;
@@ -28,11 +29,13 @@ export function createUserService(api: ApiClient) {
 
     async onboard(input: OnboardUserInput) {
       const result = await api.put<ApiEnvelope<AppUser>>(`/users/${encodeURIComponent(input.user_id)}`, input);
+      clearSessionDataByPrefix(`profile:${input.user_id}`);
       return result.data;
     },
 
     async update(userId: string, input: UpdateProfileInput) {
       const result = await api.patch<ApiEnvelope<AppUser>>(`/users/${encodeURIComponent(userId)}`, input);
+      clearSessionDataByPrefix(`profile:${userId}`);
       return result.data;
     }
   };

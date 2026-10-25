@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 
 import { BottomSheet } from '../../components/common/BottomSheet';
 import type { FinanceCategory } from '../../types/domain';
@@ -12,15 +12,10 @@ export const FinanceCategorySheet = memo(function FinanceCategorySheet({ isOpen,
   onSelect: (id: string) => void; onClose: () => void;
 }) {
   const viewport = useFinanceSheetViewport(isOpen, true);
-  const options = [{ id: '', name: 'Sem categoria' }, ...categories];
+  const options = useMemo(() => [{ id: '', name: 'Sem categoria' }, ...categories], [categories]);
   const activeId = options.some((option) => option.id === selectedId) ? selectedId : '';
-  return (
-    <BottomSheet isOpen={isOpen} onClose={onClose} ariaLabel="Selecionar categoria"
-      className="finance-category-sheet" motionPreset="credit" backdropClassName="finance-composer-backdrop"
-      backdropStyle={financeSheetBackdropStyle(viewport)} style={{ ...viewport, height: undefined }} header={<header className="finance-transaction-sheet__header">
-        <h2>Categoria</h2>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar categorias"><X size={18} aria-hidden="true" /></button>
-      </header>}>
+  // Keep the option subtree stable while visualViewport emits keyboard resize frames.
+  const content = useMemo(() => (
       <div className="finance-category-options" role="radiogroup" aria-label="Categoria" onKeyDown={handleRadioGroupKeyDown}>
         {options.map((option) => {
           const Icon = financeCategoryIcon('code' in option ? option : undefined);
@@ -35,6 +30,15 @@ export const FinanceCategorySheet = memo(function FinanceCategorySheet({ isOpen,
           );
         })}
       </div>
+  ), [options, activeId, onSelect]);
+  return (
+    <BottomSheet isOpen={isOpen} onClose={onClose} ariaLabel="Selecionar categoria"
+      className="finance-category-sheet" motionPreset="selection" backdropClassName="finance-composer-backdrop"
+      backdropStyle={financeSheetBackdropStyle(viewport)} style={{ ...viewport, height: undefined }} header={<header className="finance-transaction-sheet__header">
+        <h2>Categoria</h2>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar categorias"><X size={18} aria-hidden="true" /></button>
+      </header>}>
+      {content}
     </BottomSheet>
   );
 });

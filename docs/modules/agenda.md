@@ -57,6 +57,12 @@ Agenda do `+` pode coexistir com a aba montada/cacheada. Os canais são nomeados
 
 O mesmo relato protege Finanças: seu reset de layout deve respeitar `initialComposerOpen`. Não resolva a apresentação da Agenda quebrando essa outra ação do menu.
 
+## Cache e retorno — rodada local
+
+A chave da janela primária é `agenda:<room>:<user>:primary:<window.key>`; período estendido conserva também seu intervalo. Home e Agenda com a mesma janela compartilham leitura, sem usar dados de outra janela como resultado completo. Criação pelo `+` atualiza a janela atual; save/delete na Agenda invalidam o prefixo da conta/sala antes de projetar o resultado confirmado. Filtros e recorrências continuam nos selectors existentes.
+
+O cache de sessão usa frescor de 30s/retém leitura por até 15min. Ao ativar a Agenda ou voltar por foco/visibilidade/reconexão, o loader normal reaproveita dados recentes e revalida os antigos. Memórias da Agenda deixa de forçar GET só por haver cache ao montar; mantém invalidação de Realtime e os nomes por apresentação. Não houve alteração de identidade/cleanup de canais, SSE ou criação imediata. Dados pessoais/compartilhados continuam sob os filtros e RLS existentes, sem persistência offline. [Relatório](../love-jt-cache-performance-and-card-sheet.md).
+
 ## Lembretes e validação
 
 `useAgendaReminders` trata capacidade/permissão/subscription; não contém motor completo de ocorrências. O worker atual ainda não aplica scope/status/recorrência avançada. [Notificações](notifications.md) separa o existente da integração histórica planejada.

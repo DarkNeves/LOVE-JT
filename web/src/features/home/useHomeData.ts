@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
@@ -10,7 +10,7 @@ import {
   markHomeActivity,
   readHomeActivity
 } from '../../utils/homeActivity';
-import { loadSessionData, readSessionData } from '../../utils/sessionDataCache';
+import { isSessionDataAccessDenied, loadSessionData, readSessionData } from '../../utils/sessionDataCache';
 import {
   agendaEventCacheKey,
   createAgendaPrimaryDataWindow,
@@ -88,10 +88,14 @@ function getInitialSectionOrder(roomId: string | undefined, state: HomeState, no
 export function useHomeData() {
   const { posts, calendar, notes, monthlyGoals } = useAppServices();
   const { userId, room, refresh: refreshSession } = useSessionBootstrap();
+  const versions = useRef({ posts: 0, events: 0, note: 0, goal: 0 });
+  useEffect(() => () => {
+    for (const key of ['posts', 'events', 'note', 'goal'] as const) versions.current[key]++;
+  }, []);
   const [eventsWindow] = useState(createAgendaPrimaryDataWindow);
   const cachePrefix = `${room?.room_id ?? ''}:${userId ?? ''}`;
   const postsKey = `home-posts:${cachePrefix}`;
-  const eventsKey = agendaEventCacheKey(room?.room_id ?? '', userId ?? '');
+  const eventsKey = agendaEventCacheKey(room?.room_id ?? '', userId ?? '', eventsWindow.key);
   const noteKey = `note:${cachePrefix}`;
   const monthlyGoalKey = `monthly-goal:${cachePrefix}`;
   const [state, setState] = useState<HomeState>(() => {
@@ -115,19 +119,23 @@ export function useHomeData() {
 
   const loadPosts = useCallback(async (force = false) => {
     if (!room?.room_id || !userId) return;
+    const version = ++versions.current.posts;
     if (!force && !readSessionData<CouplePost[]>(postsKey).hit) {
       setState((current) => ({ ...current, postsStatus: 'loading' }));
     }
     try {
       const data = await loadSessionData(postsKey, () => posts.list(room.room_id, userId, 4), force);
+      if (version !== versions.current.posts) return;
       setState((current) => ({ ...current, posts: data, postsStatus: 'ready' }));
-    } catch {
-      setState((current) => ({ ...current, postsStatus: 'error' }));
+    } catch (reason) {
+      if (version !== versions.current.posts) return;
+      setState((current) => ({ ...current, postsStatus: 'error', ...(isSessionDataAccessDenied(reason) ? { posts: [] } : {}) }));
     }
   }, [posts, postsKey, room?.room_id, userId]);
 
   const loadEvents = useCallback(async (force = false) => {
     if (!room?.room_id || !userId) return;
+    const version = ++versions.current.events;
     if (!force && !readSessionData<CalendarEvent[]>(eventsKey).hit) {
       setState((current) => ({ ...current, eventsStatus: 'loading' }));
     }
@@ -139,39 +147,47 @@ export function useHomeData() {
         eventsWindow,
         force
       );
+      if (version !== versions.current.events) return;
       setState((current) => ({
         ...current,
         events: Array.isArray(data) ? data : [],
         eventsStatus: 'ready'
       }));
-    } catch {
-      setState((current) => ({ ...current, eventsStatus: 'error' }));
+    } catch (reason) {
+      if (version !== versions.current.events) return;
+      setState((current) => ({ ...current, eventsStatus: 'error', ...(isSessionDataAccessDenied(reason) ? { events: [] } : {}) }));
     }
   }, [calendar, eventsKey, eventsWindow, room?.room_id, userId]);
 
   const loadNote = useCallback(async (force = false) => {
     if (!room?.room_id || !userId) return;
+    const version = ++versions.current.note;
     if (!force && !readSessionData<CoupleNote | null>(noteKey).hit) {
       setState((current) => ({ ...current, noteStatus: 'loading' }));
     }
     try {
       const data = await loadSessionData(noteKey, () => notes.get(room.room_id), force);
+      if (version !== versions.current.note) return;
       setState((current) => ({ ...current, note: data, noteStatus: 'ready' }));
-    } catch {
-      setState((current) => ({ ...current, noteStatus: 'error' }));
+    } catch (reason) {
+      if (version !== versions.current.note) return;
+      setState((current) => ({ ...current, noteStatus: 'error', ...(isSessionDataAccessDenied(reason) ? { note: null } : {}) }));
     }
   }, [noteKey, notes, room?.room_id, userId]);
 
   const loadMonthlyGoal = useCallback(async (force = false) => {
     if (!room?.room_id || !userId) return;
+    const version = ++versions.current.goal;
     if (!force && !readSessionData<MonthlyGoal | null>(monthlyGoalKey).hit) {
       setState((current) => ({ ...current, monthlyGoalStatus: 'loading' }));
     }
     try {
       const data = await loadSessionData(monthlyGoalKey, () => monthlyGoals.getCurrent(room.room_id), force);
+      if (version !== versions.current.goal) return;
       setState((current) => ({ ...current, monthlyGoal: data, monthlyGoalStatus: 'ready' }));
-    } catch {
-      setState((current) => ({ ...current, monthlyGoalStatus: 'error' }));
+    } catch (reason) {
+      if (version !== versions.current.goal) return;
+      setState((current) => ({ ...current, monthlyGoalStatus: 'error', ...(isSessionDataAccessDenied(reason) ? { monthlyGoal: null } : {}) }));
     }
   }, [monthlyGoalKey, monthlyGoals, room?.room_id, userId]);
 
@@ -182,10 +198,10 @@ export function useHomeData() {
   const refresh = useCallback(async (silent = false) => {
     if (!silent) setState((current) => ({ ...current, isRefreshing: true }));
     await Promise.allSettled([
-      loadPosts(true),
-      loadEvents(true),
-      loadNote(true),
-      loadMonthlyGoal(true),
+      loadPosts(!silent),
+      loadEvents(!silent),
+      loadNote(!silent),
+      loadMonthlyGoal(!silent),
       refreshSession({ silent: true })
     ]);
     if (!silent) setState((current) => ({ ...current, isRefreshing: false }));
@@ -228,9 +244,15 @@ export function useHomeData() {
   }, [loadEvents, loadMonthlyGoal, loadNote, loadPosts, room?.room_id]);
 
   useEffect(() => {
-    const refreshOnFocus = () => void refresh(true);
+    const refreshOnFocus = () => { if (document.visibilityState === 'visible') void refresh(true); };
     window.addEventListener('focus', refreshOnFocus);
-    return () => window.removeEventListener('focus', refreshOnFocus);
+    document.addEventListener('visibilitychange', refreshOnFocus);
+    window.addEventListener('online', refreshOnFocus);
+    return () => {
+      window.removeEventListener('focus', refreshOnFocus);
+      document.removeEventListener('visibilitychange', refreshOnFocus);
+      window.removeEventListener('online', refreshOnFocus);
+    };
   }, [refresh]);
 
   return {

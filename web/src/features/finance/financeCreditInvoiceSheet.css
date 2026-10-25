@@ -1,0 +1,18 @@
+/* Fixed viewport surface; accordion growth belongs only to the existing body. */
+.finance-credit-invoice-sheet .bottom-sheet__header {
+  min-height: 0;
+  max-height: calc(100% - 8rem);
+  flex-shrink: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.finance-credit-invoice-sheet__summary {
+  padding: 0 var(--finance-sheet-inline) 12px;
+}
+.bottom-sheet.bottom-sheet--fixed-header.finance-credit-invoice-sheet .bottom-sheet__body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+}
+.finance-credit-invoice-sheet .finance-credit-details { min-height: 0; }

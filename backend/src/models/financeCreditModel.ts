@@ -84,13 +84,30 @@ export async function createFixed(input: import('../types/financeCredit').Create
   });
   if (error) throw error; return data;
 }
+/** One bounded, RLS-protected projection for the installments already on this page. */
+async function withInvoiceLinks(rows: CreditAnalyticInstallment[]) {
+  const rawId = (row: CreditAnalyticInstallment) => row.installment_id.split(':').slice(-1)[0] ?? '';
+  const ids = [...new Set(rows.filter(row => row.card_id).map(rawId)
+    .filter(id => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)))];
+  if (!ids.length) return rows;
+  const links = await supabase.from('finance_credit_installments').select('id,card_id,invoice_id')
+    .in('id', ids).range(0, ids.length - 1);
+  if (links.error) throw links.error;
+  const byId = new Map((links.data ?? []).map(row => [row.id, row]));
+  return rows.map(row => {
+    const link = row.card_id ? byId.get(rawId(row)) : undefined;
+    return { ...row, invoice_id: link?.card_id === row.card_id ? link?.invoice_id : undefined };
+  });
+}
+
 export async function listSharedInstallments(query: ListCreditPurchasesInput): Promise<CreditInstallmentPage> {
   const materialized = await supabase.rpc('ensure_room_credit_recurring', { p_room_id: query.room_id });
   if (materialized.error) throw materialized.error;
   const { data, error } = await supabase.rpc('list_finance_shared_credit', {
     p_room_id: query.room_id, p_from: query.from, p_to: query.to, p_limit: query.limit ?? 200, p_offset: query.offset ?? 0,
   });
-  if (error) throw error; return { ...data, materialized_cards: materialized.data };
+  if (error) throw error;
+  return { ...data, installments: await withInvoiceLinks(data.installments), materialized_cards: materialized.data };
 }
 export async function confirmTracking(id: string): Promise<import('../types/financeCredit').CreditFixedConfirmationResult> {
   const { data, error } = await supabase.rpc('confirm_finance_credit_tracking', { p_tracking_id: id });
@@ -139,6 +156,7 @@ export async function listInstallments(query: ListCreditPurchasesInput & { card_
   });
   if (error) throw error;
   const page = data as Omit<CreditInstallmentPage, 'materialized_cards'>;
+  page.installments = await withInvoiceLinks(page.installments);
   const ids = [...new Set(page.installments.map(row => row.id))];
   // Presentation metadata in one bounded owner-only read, never a request per card or movement.
   if (ids.length) {

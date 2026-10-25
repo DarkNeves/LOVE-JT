@@ -81,6 +81,7 @@ export class FinanceMonthStore {
     const queries = [...new Set(affected)].map(entry => entry.query);
     for (const query of queries) {
       const entry = this.entry(query);
+      if (entry.confirmed.get(row.id) === row) continue;
       entry.confirmed.set(row.id, row);
       entry.rows = mergeFinanceTransactions(entry.rows, [row], query, this.userId);
       entry.version += 1;

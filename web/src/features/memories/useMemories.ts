@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
 import type { CouplePost, MonthlyGoal } from '../../types/domain';
-import { clearSessionDataByPrefix, loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
+import { clearSessionDataByPrefix, isSessionDataAccessDenied, loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 export function useMemories(requestedPostId?: string) {
@@ -13,7 +13,6 @@ export function useMemories(requestedPostId?: string) {
   const monthlyGoalCacheKey = `memory-monthly-goals:${room?.room_id ?? ''}:${userId ?? ''}`;
   const cached = readSessionData<CouplePost[]>(cacheKey);
   const cachedMonthlyGoals = readSessionData<MonthlyGoal[]>(monthlyGoalCacheKey);
-  const hadCachedMonthlyGoalsRef = useRef(cachedMonthlyGoals.hit);
   const requestVersion = useRef(0);
   const [items, setItems] = useState<CouplePost[]>(() => cached.hit ? cached.value : []);
   const [resolvedRequestedId, setResolvedRequestedId] = useState<string | undefined>(() =>
@@ -28,10 +27,13 @@ export function useMemories(requestedPostId?: string) {
     if (!room?.room_id || !userId) return;
     const version = ++requestVersion.current;
     if (refreshing && !silent) setIsRefreshing(true);
-    else if (!readSessionData<CouplePost[]>(cacheKey).hit || requestedPostId) setStatus('loading');
+    else {
+      const snapshot = readSessionData<CouplePost[]>(cacheKey);
+      if (!snapshot.hit || (requestedPostId && !snapshot.value.some(post => post.id === requestedPostId))) setStatus('loading');
+    }
     setError(null);
     try {
-      let data = await loadSessionData(cacheKey, () => posts.list(room.room_id, userId, 100), refreshing);
+      let data: CouplePost[] = await loadSessionData<CouplePost[]>(cacheKey, () => posts.list(room.room_id, userId, 100), refreshing);
       if (requestedPostId && !data.some((post) => post.id === requestedPostId)) {
         const target = await loadSessionData(
           `memory-detail:${room.room_id}:${userId}:${requestedPostId}`,
@@ -46,24 +48,25 @@ export function useMemories(requestedPostId?: string) {
       try {
         const goals = await loadSessionData(monthlyGoalCacheKey, async () => {
           const [currentGoal, historicalGoals] = await Promise.all([
-            monthlyGoals.getCurrent(room.room_id),
-            monthlyGoals.getHistory(room.room_id)
+            loadSessionData(`monthly-goal:${room.room_id}:${userId}`, () => monthlyGoals.getCurrent(room.room_id), refreshing),
+            loadSessionData(`monthly-goal-history:${room.room_id}:${userId}`, () => monthlyGoals.getHistory(room.room_id), refreshing)
           ]);
           return [...(currentGoal ? [currentGoal] : []), ...historicalGoals].filter(
             (entry) => Boolean(entry.completed_at && entry.completion_photos.length)
           );
-        }, refreshing || hadCachedMonthlyGoalsRef.current);
+        }, refreshing);
         if (requestVersion.current !== version) return;
         setMonthlyGoalItems(goals);
-      } catch {
+      } catch (reason) {
         if (requestVersion.current !== version) return;
-        if (!readSessionData<MonthlyGoal[]>(monthlyGoalCacheKey).hit) {
+        if (isSessionDataAccessDenied(reason) || !readSessionData<MonthlyGoal[]>(monthlyGoalCacheKey).hit) {
           setMonthlyGoalItems([]);
         }
       }
       setStatus('ready');
     } catch (reason) {
       if (requestVersion.current !== version) return;
+      if (isSessionDataAccessDenied(reason)) { setItems([]); setMonthlyGoalItems([]); }
       setError(reason instanceof Error ? reason.message : 'Não foi possível carregar as memórias.');
       setStatus('error');
     } finally {
@@ -120,9 +123,15 @@ export function useMemories(requestedPostId?: string) {
   }, [applyDeleteRequest, load, removePost, room?.room_id]);
 
   useEffect(() => {
-    const refreshOnFocus = () => void load(true, true);
+    const refreshOnFocus = () => { if (document.visibilityState === 'visible') void load(false, true); };
     window.addEventListener('focus', refreshOnFocus);
-    return () => window.removeEventListener('focus', refreshOnFocus);
+    document.addEventListener('visibilitychange', refreshOnFocus);
+    window.addEventListener('online', refreshOnFocus);
+    return () => {
+      window.removeEventListener('focus', refreshOnFocus);
+      document.removeEventListener('visibilitychange', refreshOnFocus);
+      window.removeEventListener('online', refreshOnFocus);
+    };
   }, [load]);
 
   const setInteraction = useCallback(async (postId: string, liked: boolean, favorited: boolean) => {

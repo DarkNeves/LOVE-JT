@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { supabase } from '../../services/supabase';
+import { clearAllSessionData } from '../../utils/sessionDataCache';
 
 type AuthStatus = 'loading' | 'signed-out' | 'signed-in';
 
@@ -35,6 +36,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     let active = true;
     const applySession = (nextSession: Session | null) => {
       if (!active) return;
+      if (!nextSession || sessionRef.current?.user.id !== nextSession.user.id) clearAllSessionData();
       sessionRef.current = nextSession;
       setSession(nextSession);
       setStatus(nextSession ? 'signed-in' : 'signed-out');

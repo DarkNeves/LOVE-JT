@@ -29,7 +29,7 @@ export function FinanceDeleteSheet({ row, userId, onClose, onDeleted }: {
     } finally { submitting.current = false; if (mounted.current) setSaving(false); }
   };
   return (
-    <BottomSheet isOpen={Boolean(row)} onClose={close} ariaLabel="Excluir movimentação" className="finance-delete-sheet">
+    <BottomSheet isOpen={Boolean(row)} onClose={close} dismissDisabled={saving} ariaLabel="Excluir movimentação" className="finance-delete-sheet">
       <span className="memory-options-sheet__handle" aria-hidden="true" />
       <h2>Excluir movimentação?</h2>
       {row ? <p><strong>{row.title}</strong> · {formatFinanceCents(BigInt(row.amount_cents))}</p> : null}

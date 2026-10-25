@@ -13,7 +13,7 @@ import { useAppServices } from '../../services/AppServicesProvider';
 import { subscribeToRoomChanges } from '../../services/realtime';
 import type { CoupleNote } from '../../types/domain';
 import { markHomeActivity } from '../../utils/homeActivity';
-import { loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
+import { isSessionDataAccessDenied, loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 const TITLE_LIMIT = 120;
@@ -40,6 +40,7 @@ function noteCardStyle(backgroundColor: string | null, textColor: 'white' | 'bla
 export function SharedNotePage({ onRequestClose }: { onRequestClose?: () => void } = {}) {
   const navigate = useNavigate();
   const savingRef = useRef(false);
+  const readVersion = useRef(0);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -65,9 +66,11 @@ export function SharedNotePage({ onRequestClose }: { onRequestClose?: () => void
 
   const load = useCallback(async (preserveDraft = false, force = false) => {
     if (!room?.room_id || !userId) return;
+    const version = ++readVersion.current;
     if (!preserveDraft && !readSessionData<CoupleNote | null>(cacheKey).hit) setStatus('loading');
     try {
       const current = await loadSessionData(cacheKey, () => notes.get(room.room_id), force);
+      if (version !== readVersion.current) return;
       setNote(current);
       if (!preserveDraft) {
         setTitle(current?.title ?? '');
@@ -78,12 +81,16 @@ export function SharedNotePage({ onRequestClose }: { onRequestClose?: () => void
       setStatus('ready');
       setError(null);
     } catch (reason) {
+      if (version !== readVersion.current) return;
+      if (isSessionDataAccessDenied(reason)) {
+        setNote(null); setTitle(''); setDescription(''); setBackgroundColor(null); setTextColor(null);
+      }
       setStatus('error');
       setError(reason instanceof Error ? reason.message : 'Não foi possível carregar o recado.');
     }
   }, [cacheKey, notes, room?.room_id, userId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => { readVersion.current++; }; }, [load]);
   useEffect(() => {
     if (!room?.room_id) return;
     return subscribeToRoomChanges({

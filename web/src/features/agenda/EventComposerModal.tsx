@@ -67,16 +67,16 @@ interface EventComposerModalProps {
 }
 
 /** Presentation only: the event form and its save/validation ownership stay below. */
-function EventComposerSurface({ presentation, isOpen, onClose, title, description, footer, children }: PropsWithChildren<{
+function EventComposerSurface({ presentation, isOpen, onClose, title, description, footer, busy, children }: PropsWithChildren<{
   presentation: 'modal' | 'bottom-sheet'; isOpen: boolean; onClose: () => void;
-  title: string; description: string; footer: ReactNode;
+  title: string; description: string; footer: ReactNode; busy: boolean;
 }>) {
   // Existing UI-only viewport adapter: no financial data or operations are involved.
   const sheetStyle = useFinanceSheetViewport(isOpen && presentation === 'bottom-sheet');
   if (presentation === 'modal') return <Modal isOpen={isOpen} onClose={onClose}
     backdropVariant="light-blur" motionPreset="fast" size="lg" className="event-composer-modal"
     resetScrollOnOpen title={title} description={description} footer={footer}>{children}</Modal>;
-  return <BottomSheet isOpen={isOpen} onClose={onClose} ariaLabel={title}
+  return <BottomSheet isOpen={isOpen} onClose={onClose} dismissDisabled={busy} ariaLabel={title}
     className="event-composer-sheet" style={sheetStyle}
     header={<header className="event-composer-sheet__header">
       <div><h2>{title}</h2><p>{description}</p></div>
@@ -584,6 +584,7 @@ export function EventComposerModal({
     <>
     <EventComposerSurface
       presentation={presentation}
+      busy={isSaving}
       isOpen={isOpen}
       onClose={isSaving ? () => undefined : picker ? () => setPicker(null) : onClose}
       title={isEditing ? 'Editar momento' : 'Planejar um momento'}

@@ -1,24 +1,21 @@
 import type { AppUser, CouplePostInteraction, UserProfileBundle } from '../types/domain';
 import type { ApiClient, ApiEnvelope } from './http';
+import { clearSessionDataByPrefix, loadSessionData, readSessionData, updateSessionDataByPrefix } from '../utils/sessionDataCache';
 
 export function createProfileService(api: ApiClient) {
-  const cache = new Map<string, UserProfileBundle>();
+  const key = (userId: string) => `profile:${userId}`;
 
   return {
     peek(userId: string) {
-      return cache.get(userId) ?? null;
+      const cached = readSessionData<UserProfileBundle>(key(userId));
+      return cached.hit ? cached.value : null;
     },
 
     async get(userId: string, force = false) {
-      if (!force) {
-        const cached = cache.get(userId);
-        if (cached) return cached;
-      }
-      const result = await api.get<ApiEnvelope<UserProfileBundle>>(
-        `/users/${encodeURIComponent(userId)}/profile`
-      );
-      cache.set(userId, result.data);
-      return result.data;
+      return loadSessionData(key(userId), async () => {
+        const result = await api.get<ApiEnvelope<UserProfileBundle>>(`/users/${encodeURIComponent(userId)}/profile`);
+        return result.data;
+      }, force);
     },
 
     async setImage(userId: string, kind: 'avatar' | 'cover', mediaAssetId: string) {
@@ -26,7 +23,7 @@ export function createProfileService(api: ApiClient) {
         `/users/${encodeURIComponent(userId)}/profile/images/${kind}`,
         { media_asset_id: mediaAssetId }
       );
-      cache.delete(userId);
+      clearSessionDataByPrefix(key(userId));
       return result.data;
     },
 
@@ -34,14 +31,14 @@ export function createProfileService(api: ApiClient) {
       const result = await api.delete<ApiEnvelope<AppUser>>(
         `/users/${encodeURIComponent(userId)}/profile/images/${kind}`
       );
-      cache.delete(userId);
+      clearSessionDataByPrefix(key(userId));
       return result.data;
     },
 
     updatePostInteraction(postId: string, interaction: CouplePostInteraction) {
-      for (const [userId, profile] of cache) {
-        if (!profile.feed_posts?.some((post) => post.id === postId)) continue;
-        cache.set(userId, {
+      updateSessionDataByPrefix<UserProfileBundle>('profile:', profile => {
+        if (!profile.feed_posts?.some((post) => post.id === postId)) return profile;
+        return {
           ...profile,
           feed_posts: profile.feed_posts.map((post) => post.id === postId ? {
             ...post,
@@ -50,12 +47,12 @@ export function createProfileService(api: ApiClient) {
               interaction,
             ],
           } : post),
-        });
-      }
+        };
+      });
     },
 
     invalidate(userId: string) {
-      cache.delete(userId);
+      clearSessionDataByPrefix(key(userId));
     }
   };
 }

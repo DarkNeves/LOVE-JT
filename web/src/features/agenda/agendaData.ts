@@ -10,8 +10,8 @@ export interface AgendaDataWindow {
   key: string;
 }
 
-export function agendaEventCacheKey(roomId: string, userId: string) {
-  return `agenda:${roomId}:${userId}`;
+export function agendaEventCacheKey(roomId: string, userId: string, windowKey?: string) {
+  return `agenda:${roomId}:${userId}${windowKey ? `:primary:${windowKey}` : ''}`;
 }
 
 export function createAgendaPrimaryDataWindow(referenceTime = new Date()): AgendaDataWindow {
@@ -38,7 +38,7 @@ export function loadAgendaEventDataset(
   force = false
 ) {
   return loadSessionData(
-    agendaEventCacheKey(roomId, userId),
+    agendaEventCacheKey(roomId, userId, window.key),
     () => calendar.listUpcoming(roomId, userId, {
       from: window.start.toISOString(),
       to: window.end.toISOString(),

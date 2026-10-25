@@ -11,7 +11,10 @@ function load(file, dependencies = {}, globals = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, Date, URLSearchParams, ...globals, require(name) {
+  vm.runInNewContext(code, { exports, Date, URLSearchParams, EventTarget,
+    CustomEvent: globalThis.CustomEvent ?? class extends Event {
+      constructor(type, init = {}) { super(type); this.detail = init.detail; }
+    }, ...globals, require(name) {
     assert.ok(name in dependencies, `Unexpected import: ${name}`);
     return dependencies[name];
   } }, { filename: file });
@@ -171,6 +174,8 @@ function sheetFixture({ categoryFailure = false, viewport, finePointer = false, 
     callback(node);
     const children = Array.isArray(node.props.children) ? node.props.children.flat() : [node.props.children];
     children.forEach((child) => visit(child, callback));
+    visit(node.props.header, callback);
+    visit(node.props.footer, callback);
   }
   function render() {
     let attempts = 0;
@@ -348,8 +353,9 @@ async function main() {
   };
   const mobile = sheetFixture({ viewport }); await mobile.flush();
   assert.equal(mobile.style().marginBottom, 0);
-  assert.equal(mobile.field('0,00').props['data-dialog-initial-focus'], '');
-  assert.equal(mobile.field('0,00').props.autoFocus, true);
+  assert.equal(mobile.field('0,00').props['data-dialog-initial-focus'], undefined);
+  assert.equal(mobile.field('0,00').props.autoFocus, false);
+  assert.equal(mobile.find(node => node.props['aria-label'] === 'Fechar nova movimentação').props['data-dialog-initial-focus'], '');
   assert.equal(mobile.field('0,00').props.inputMode, 'decimal');
   const neutral = sheetFixture({ autoFocusAmount: false }); await neutral.flush();
   assert.equal(neutral.field('0,00').props.autoFocus, false);
@@ -358,7 +364,7 @@ async function main() {
   // Actual shared viewport/keyboard behavior is exercised in finance-round-ui-checks.
   mobile.unmount(); assert.equal(listeners.size, 0);
   const desktop = sheetFixture({ finePointer: true }); await desktop.flush();
-  assert.equal(desktop.field('0,00').props['data-dialog-initial-focus'], '');
+  assert.equal(desktop.field('0,00').props['data-dialog-initial-focus'], undefined);
   desktop.unmount();
   console.log('Finance entry: integer BRL, dates, API contract, categories, scopes, duplicate submit, error retention and success passed.');
 }

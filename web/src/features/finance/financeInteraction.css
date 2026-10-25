@@ -27,3 +27,22 @@
 @media (max-width: 340px) { .finance-movement-list .finance-transaction__amount { max-width: 126px; font-size: .7rem; } }
 .finance-movements-all { display: block; width: 100%; min-height: 44px; margin-top: var(--space-6); background: transparent; color: var(--control-foreground); font-size: 12px; cursor: pointer; }
 .finance-movements-period { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; text-transform: capitalize; }
+.finance-movement--reversed .finance-transaction__details > strong,
+.finance-movement--reversed .finance-transaction__amount { text-decoration: line-through; text-decoration-thickness: .08em; text-decoration-color: currentColor; }
+.finance-movement--reversed .finance-transaction__details > strong { color: var(--text-muted); }
+.finance-movement-status { color: var(--text-muted); font-weight: var(--font-weight-semibold); }
+.finance-movement-sort { flex: 0 0 auto; min-width: 44px; min-height: 44px; }
+.finance-movement-sort-options { display: grid; gap: var(--space-8); }
+.finance-movement-sort-options > button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); min-height: 50px; padding: var(--space-12); border-radius: var(--radius-control); background: var(--surface-muted); color: var(--text-strong); text-align: left; cursor: pointer; }
+.finance-movement-sort-options > button[aria-checked='true'] { background: var(--color-primary-soft); color: var(--control-foreground); box-shadow: inset 0 0 0 1px var(--color-primary); }
+.finance-movement-sort-options > button:focus-visible, .finance-movement-sort:focus-visible { outline: 2px solid var(--control-foreground); outline-offset: 2px; }
+.finance-category-sheet { will-change: transform; }
+.bottom-sheet.bottom-sheet--fixed-header.finance-transaction-sheet { height: calc(100dvh - 40px); }
+.bottom-sheet.bottom-sheet--fixed-header.finance-transaction-sheet > .bottom-sheet__body { flex: 1 1 0; padding-bottom: var(--space-12); }
+.finance-entry-type { padding: 0 var(--finance-sheet-inline) var(--space-12); }
+.finance-transaction-sheet > .bottom-sheet__footer { flex: 0 0 auto; padding: var(--space-12) var(--finance-sheet-inline) var(--finance-sheet-bottom-padding, max(20px, calc(env(safe-area-inset-bottom) + 16px))); border-top: 1px solid var(--border-soft); background: var(--surface-strong); }
+.finance-transaction-sheet > .bottom-sheet__footer .finance-entry-form__footer { padding: 0; margin: 0; }
+.finance-credit-sheet__header { gap: var(--space-4); }
+.finance-credit-invoice-heading > span { min-width: 0; overflow-wrap: anywhere; }
+.bottom-sheet.bottom-sheet--handle-drag > .bottom-sheet__header > :is(.finance-credit-sheet__header, .finance-transaction-sheet__header) { padding-top: 0; }
+.finance-transaction-sheet > .bottom-sheet__header { min-height: 0; max-height: 45%; overflow-y: auto; flex-shrink: 1; }

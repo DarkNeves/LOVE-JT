@@ -76,6 +76,10 @@ Registre **executado nesta versão**, **informado pelo usuário**, **histórico*
 | Remoção | Corrigir claims ativos e manter contexto útil no changelog |
 | Só documentação | Nota de manutenção README/CHANGELOG e guias alterados |
 
+## Validação de cache e retorno ao app
+
+Para mudanças de cache, revisar chaves (usuário/sala/escopo/período), TTL, invalidação por mutação/Realtime, erro 401/403, geração de contexto e respostas tardias. Verificar primeiro acesso, retorno breve/longo, reconexão, logout/login da mesma conta e troca de conta/sala. A rodada de [cache e fatura](love-jt-cache-performance-and-card-sheet.md) foi limitada a fonte/diff: build, typecheck, scripts e Android/PWA aguardam execução autorizada pelo usuário; não herdar PASS históricos. Não gerar dados financeiros reais para medir performance automaticamente.
+
 ## Entrega Git
 
 Autorização é específica para a tarefa; não herde a de `92dda43`. Verifique upstream/remoto, faça fetch normal quando autorizado, compare históricos e pare se houver trabalho remoto a integrar. Não faça merge/rebase/reset/force-push automaticamente.

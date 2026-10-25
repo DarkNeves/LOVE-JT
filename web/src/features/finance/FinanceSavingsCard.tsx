@@ -79,7 +79,7 @@ export function FinanceSavingsCard({ roomId, month, snapshot, available, error, 
       <Button type="button" variant="secondary" className="button--compact" disabled={!ready} onClick={() => open('deposit')}>Guardar dinheiro</Button>
       {error ? <p className="form-error" role="alert">{error} <button type="button" onClick={onRetry}>Tentar novamente</button></p> : null}
     </section>
-    <BottomSheet isOpen={mode !== null} onClose={close} ariaLabel={title} className="finance-savings-sheet">
+    <BottomSheet isOpen={mode !== null} onClose={close} dismissDisabled={saving} ariaLabel={title} className="finance-savings-sheet">
       <span className="memory-options-sheet__handle" aria-hidden="true" />
       <motion.div initial={false} animate={{ height: contentHeight ?? 'auto' }} style={{ overflow: 'hidden' }}
         transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}>

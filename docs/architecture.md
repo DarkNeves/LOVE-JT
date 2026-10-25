@@ -37,6 +37,10 @@ As caixas de hospedagem registram o modelo relatado nos históricos. Não há co
 
 Cache de sessão em `utils/sessionDataCache.ts` evita leituras repetidas e é acompanhado por Realtime/refresh nos consumidores. Stores financeiros têm escopos/revisões próprios. Cache do navegador ou localStorage não substitui a autoridade do banco.
 
+Na rodada local de [cache/desempenho](love-jt-cache-performance-and-card-sheet.md), esse cache passa a ter frescor de 30s, retenção consultável de 15min e LRU de até 96 entradas concluídas; requests pendentes não são expulsos para produzir duplicatas. Perfil usa esse mesmo mecanismo, e feed de perfil preserva cache de serviço próprio, limitado a 32 páginas, frescor de 5min e retenção de 15min. GETs JSON idênticos simultâneos são deduplicados no `ApiClient` por URL e credencial exata; não há cache de respostas concluídas nessa camada nem retry de escrita.
+
+Serviços são recriados na mudança de conta. Auth limpa o cache na saída/troca de identidade; bootstrap invalida sessão/feed e avança uma geração quando sala/membros mudam. Essa geração também integra o contexto do registry de crédito. A árvore privada do Router usa chave de conta/sala/membros, sem remontagem por edições ordinárias de perfil ou retorno entre abas. Bootstrap coalesce refreshs concorrentes, lê perfil/sala em paralelo no caminho sem cleanup pendente e mantém a validação remota de membership. Dados privados não foram persistidos: reload completo continua exigindo leituras autorizadas. [Política e limites](security-and-privacy.md).
+
 ## Rotas e apresentação
 
 [`AppRouter`](../web/src/router/AppRouter.tsx) contém rotas de autenticação/onboarding e `/app/home`, `/app/memories`, `/app/agenda`, `/app/finance`, `/app/profile`, `/app/note`, `/app/monthly-goal`, além de criação, feeds e subpáginas de Configurações.

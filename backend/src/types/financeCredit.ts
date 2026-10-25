@@ -64,6 +64,8 @@ export interface ListCreditPurchasesInput {
 }
 export interface FinanceCreditPurchasePage { purchases: FinanceCreditPurchase[]; next_offset: number | null; }
 export interface CreditAnalyticInstallment extends CreditInvoicePurchase {
+  /** Owner-visible persisted relationship, never derived from analytical month. */
+  invoice_id?: string;
   invoice_competence_date?: string;
   card_id: string | null; owner_user_id: string; competence_date: string;
   recurring_rule_id?: string | null;
@@ -109,6 +111,7 @@ export interface CreditSettlementResult {
 }
 export interface CreditInvoicePage { invoices: CreditInvoiceBalance[]; next_offset: number | null; }
 export interface CreditInvoiceDetails {
+  analytic_months?: string[];
   breakdown: { paid_cents: string; credit_cents: string; refunded_cents: string };
   invoice: CreditInvoiceBalance; purchases: CreditInvoicePurchase[]; next_offset: number | null; available_cash_cents: string;
 }

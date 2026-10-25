@@ -33,7 +33,7 @@ import type { MonthlyGoal } from '../../types/domain';
 import { formatDateOnly, localDateInputValue } from '../../utils/date';
 import { markHomeActivity } from '../../utils/homeActivity';
 import { mapWithConcurrency } from '../../utils/limitedConcurrency';
-import { clearSessionDataByPrefix, loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
+import { clearSessionDataByPrefix, isSessionDataAccessDenied, loadSessionData, readSessionData, writeSessionData } from '../../utils/sessionDataCache';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 
 interface DraftPhoto {
@@ -148,7 +148,7 @@ export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { rout
   const { room, userId } = useSessionBootstrap();
   const monthlyGoalCacheKey = `monthly-goal:${room?.room_id ?? ''}:${userId ?? ''}`;
   const cachedGoal = readSessionData<MonthlyGoal | null>(monthlyGoalCacheKey);
-  const hadCachedGoalRef = useRef(cachedGoal.hit);
+  const readVersion = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const completionDateButtonRef = useRef<HTMLButtonElement>(null);
   const photosRef = useRef<DraftPhoto[]>([]);
@@ -200,20 +200,24 @@ export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { rout
   photosRef.current = photos;
   const load = useCallback(async (force = false) => {
     if (!room?.room_id) return;
+    const version = ++readVersion.current;
     try {
       const [current, previous] = await Promise.all([
         loadSessionData(monthlyGoalCacheKey, () => monthlyGoals.getCurrent(room.room_id), force),
-        monthlyGoals.getHistory(room.room_id)
+        loadSessionData(`monthly-goal-history:${room.room_id}:${userId}`, () => monthlyGoals.getHistory(room.room_id), force)
       ]);
+      if (version !== readVersion.current) return;
       setGoal(current);
       setHistory(previous);
       setStatus('ready');
-    } catch {
+    } catch (reason) {
+      if (version !== readVersion.current) return;
+      if (isSessionDataAccessDenied(reason)) { setGoal(null); setHistory([]); setStatus('error'); return; }
       if (!readSessionData<MonthlyGoal | null>(monthlyGoalCacheKey).hit) setStatus('error');
     }
-  }, [monthlyGoalCacheKey, monthlyGoals, room?.room_id]);
+  }, [monthlyGoalCacheKey, monthlyGoals, room?.room_id, userId]);
 
-  useEffect(() => { void load(hadCachedGoalRef.current); }, [load]);
+  useEffect(() => { void load(); return () => { readVersion.current++; }; }, [load]);
   useEffect(() => {
     if (!room?.room_id) return;
     return subscribeToRoomChanges({
