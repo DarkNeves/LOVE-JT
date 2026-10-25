@@ -379,7 +379,7 @@ Fonte: `web/src/components/common/BottomSheet.tsx`. Obrigatórias:
 Opcionais: `children`, `className?: string`, `backdropClassName?: string`,
 `style?: CSSProperties`, `header?: ReactNode`, `footer?: ReactNode`, `onExitComplete?: () => void`,
 `swipeToDismiss?: boolean` (true), `dismissDisabled?: boolean` (false),
-`motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary' | 'selection'`
+`motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary' | 'selection' | 'credit-selection'`
 (default). Sem prop size. Arraste é restrito à alça, conforme contrato abaixo.
 
 ```tsx
@@ -413,6 +413,26 @@ Na rodada de [oito melhorias de Finanças/UI](love-jt-eight-finance-ux-improveme
 com fade do backdrop, duração de 260/240ms da superfície e zero em reduced motion.
 Os demais presets conservam seus valores. Não substitui o gerenciamento de
 viewport nem deve ser aplicado indiscriminadamente a outros sheets.
+
+Na correção posterior de [animação móvel](love-jt-mobile-selector-animation-performance.md),
+`selection`, `credit-selection` e `finance-summary` passam a animar o transform
+completo (`translate3d`), mantendo os percursos/tempos/curvas. O `y` anterior
+usava MainThreadAnimation no Framer Motion 11.18.2 inspecionado; `transform` e
+opacity podem usar WAAPI quando suportado. Isso não garante GPU/FPS por si só.
+O contêiner fixo mantém opacidade 1; um scrim irmão do painel recebe o fade,
+cor do backdrop e indicação `will-change`. O painel conserva seu próprio fade,
+sombra e promoção local. Não há recorte novo, timers ou controlador de presença
+adicional. Somente a animação reduzida mantém duração zero.
+
+`FinanceCreditSheet` aceita `credit-selection` para Ordenar, Cartão e Parcelas,
+com os mesmos 100% de deslocamento, durações e curvas de `credit`. Resumo mantém
+`finance-summary` e sua altura estável. Categorias conserva `selection`/48px e
+as opções memorizadas. Outros presets permanecem no caminho anterior. A alça
+procura o scrim no backdrop próprio e sincroniza sua cor; sem scrim usa o alvo
+antigo. Seu `translate` individual continua separado do transform do Framer.
+Foco/Back, scroll lock, viewport e safe areas não foram reescritos. Validar
+abertura/saída, interrupção e arraste em Android/PWA/desktop antes de afirmar
+que o engasgo foi resolvido.
 
 `useDialogFocus` verifica primeiro o controle marcado com
 `data-dialog-initial-focus`; somente no fallback enumera os demais controles.

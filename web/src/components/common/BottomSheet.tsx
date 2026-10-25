@@ -19,7 +19,7 @@ interface BottomSheetProps extends PropsWithChildren {
   ariaLabel: string;
   className?: string;
   backdropClassName?: string;
-  motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary' | 'selection';
+  motionPreset?: 'default' | 'profile' | 'quick-create' | 'finance' | 'credit' | 'finance-summary' | 'selection' | 'credit-selection';
   onExitComplete?: () => void;
   style?: CSSProperties;
   backdropStyle?: CSSProperties;
@@ -54,9 +54,13 @@ export function BottomSheet({
   const isQuickCreateMotion = motionPreset === 'quick-create';
   const isProfileMotion = motionPreset === 'profile';
   const isSelectionMotion = motionPreset === 'selection';
-  const isCreditMotion = motionPreset === 'credit' || motionPreset === 'finance-summary';
+  const isSelectorMotion = isSelectionMotion || motionPreset === 'credit-selection' || motionPreset === 'finance-summary';
+  const isCreditMotion = motionPreset === 'credit' || motionPreset === 'finance-summary' || motionPreset === 'credit-selection';
   const isFinanceMotion = motionPreset === 'finance' || isCreditMotion;
   const iosFinance = isFinanceMotion && motionPreset !== 'finance-summary' && isIOSDevice();
+  const backdropEnterDuration = isCreditMotion ? 0.26 : isQuickCreateMotion ? 0.18 : isProfileMotion ? 0.28 : 0.2;
+  const backdropExitDuration = isCreditMotion ? 0.24 : isQuickCreateMotion ? 0.26 : isProfileMotion ? 0.38 : 0.2;
+  const selectorOpacity = isCreditMotion ? 0.96 : 0;
   const requestClose = () => { if (!dismissDisabled) onClose(); };
   useDialogFocus(sheetRef, isOpen, requestClose);
 
@@ -69,27 +73,33 @@ export function BottomSheet({
       {isOpen ? (
         <motion.div
           ref={backdropRef}
-          className={`bottom-sheet-backdrop ${backdropClassName}`.trim()}
+          className={`bottom-sheet-backdrop${isSelectorMotion ? ' bottom-sheet-backdrop--selector' : ''} ${backdropClassName}`.trim()}
           style={backdropStyle}
           onMouseDown={closeFromBackdrop}
           custom={Boolean(reduceMotion)}
           variants={{
             open: (reduced: boolean) => ({
               opacity: 1,
-              transition: { duration: reduced ? 0 : isCreditMotion ? 0.26 : isQuickCreateMotion ? 0.18 : isProfileMotion ? 0.28 : 0.2, ease: 'easeOut' }
+              transition: { duration: reduced ? 0 : backdropEnterDuration, ease: 'easeOut' }
             }),
             closed: (reduced: boolean) => ({
-              opacity: isCreditMotion ? 0.96 : 0,
-              transition: { duration: reduced ? 0 : isCreditMotion ? 0.24 : isQuickCreateMotion ? 0.26 : isProfileMotion ? 0.38 : 0.2, ease: 'easeOut' }
+              opacity: isSelectorMotion ? 1 : isCreditMotion ? 0.96 : 0,
+              transition: { duration: reduced ? 0 : backdropExitDuration, ease: 'easeOut' }
             })
           }}
-          initial={reduceMotion ? false : { opacity: isCreditMotion ? 0.96 : 0 }}
+          initial={reduceMotion || isSelectorMotion ? false : { opacity: isCreditMotion ? 0.96 : 0 }}
           animate="open"
           exit="closed"
         >
+          {isSelectorMotion ? <motion.div className="bottom-sheet__scrim" aria-hidden="true"
+            initial={reduceMotion ? false : { opacity: selectorOpacity }} animate="open" exit="closed" custom={Boolean(reduceMotion)}
+            variants={{
+              open: (reduced: boolean) => ({ opacity: 1, transition: { duration: reduced ? 0 : backdropEnterDuration, ease: 'easeOut' } }),
+              closed: (reduced: boolean) => ({ opacity: selectorOpacity, transition: { duration: reduced ? 0 : backdropExitDuration, ease: 'easeOut' } }),
+            }} /> : null}
           <motion.section
             ref={sheetRef}
-            className={`bottom-sheet${header || footer ? ' bottom-sheet--fixed-header' : ''}${swipeToDismiss ? ' bottom-sheet--handle-drag' : ''} ${className}`.trim()}
+            className={`bottom-sheet${header || footer ? ' bottom-sheet--fixed-header' : ''}${swipeToDismiss ? ' bottom-sheet--handle-drag' : ''}${isSelectorMotion ? ' bottom-sheet--selector' : ''} ${className}`.trim()}
             style={style}
             role="dialog"
             aria-modal="true"
@@ -98,20 +108,27 @@ export function BottomSheet({
             custom={Boolean(reduceMotion)}
             variants={{
               open: (reduced: boolean) => ({
-                y: 0,
+                // In Motion 11, a complete transform can use WAAPI; y alone uses
+                // MainThreadAnimation even when CSS will-change is present.
+                ...(isSelectorMotion ? { transform: 'translate3d(0, 0, 0)' } : { y: 0 }),
                 opacity: 1,
-                transition: { duration: reduced ? 0 : iosFinance ? 0.3 : isCreditMotion ? 0.26 : isProfileMotion ? 0.36 : 0.26, ease: iosFinance ? [0.24, 0.68, 0.22, 1] : isCreditMotion ? [0.22, 1, 0.36, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : isFinanceMotion ? [0.22, 0.65, 0.3, 1] : [0.24, 0.72, 0.22, 1] }
+                transition: { duration: reduced ? 0 : iosFinance ? 0.3 : isCreditMotion ? 0.26 : isProfileMotion ? 0.36 : 0.26, ease: iosFinance ? [0.24, 0.68, 0.22, 1] : isCreditMotion ? [0.22, 1, 0.36, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : isFinanceMotion ? [0.22, 0.65, 0.3, 1] : [0.24, 0.72, 0.22, 1],
+                  ...(isSelectorMotion ? { opacity: { duration: reduced ? 0 : backdropEnterDuration, ease: 'easeOut' as const } } : {}) }
               }),
               closed: (reduced: boolean) => ({
-                y: reduced ? 0 : isSelectionMotion ? 48 : isQuickCreateMotion ? 52 : '100%',
-                opacity: isSelectionMotion ? 1 : isCreditMotion ? 0.96 : isQuickCreateMotion ? 0 : isProfileMotion ? 0.86 : 0.72,
+                ...(isSelectorMotion ? { transform: `translate3d(0, ${reduced ? '0px' : isSelectionMotion ? '48px' : '100%'}, 0)` }
+                  : { y: reduced ? 0 : isQuickCreateMotion ? 52 : '100%' }),
+                opacity: isSelectorMotion ? selectorOpacity : isCreditMotion ? 0.96 : isQuickCreateMotion ? 0 : isProfileMotion ? 0.86 : 0.72,
                 transition: {
                   duration: reduced ? 0 : isCreditMotion ? 0.24 : isQuickCreateMotion ? 0.21 : isProfileMotion ? 0.4 : 0.24,
-                  ease: isQuickCreateMotion ? [0.4, 0, 1, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : [0.22, 1, 0.36, 1]
+                  ease: isQuickCreateMotion ? [0.4, 0, 1, 1] : isProfileMotion ? [0.16, 1, 0.3, 1] : [0.22, 1, 0.36, 1],
+                  ...(isSelectorMotion ? { opacity: { duration: reduced ? 0 : backdropExitDuration, ease: 'easeOut' as const } } : {})
                 }
               })
             }}
-            initial={reduceMotion ? false : { y: isSelectionMotion ? 48 : isQuickCreateMotion ? 68 : '100%', opacity: isSelectionMotion ? 1 : isCreditMotion ? 0.96 : 0.72 }}
+            initial={reduceMotion ? false : isSelectorMotion
+              ? { transform: `translate3d(0, ${isSelectionMotion ? '48px' : '100%'}, 0)`, opacity: selectorOpacity }
+              : { y: isQuickCreateMotion ? 68 : '100%', opacity: isCreditMotion ? 0.96 : 0.72 }}
             animate="open"
             exit="closed"
           >

@@ -42,6 +42,8 @@ O encerramento DS foi `COMPLETE WITH DOCUMENTED LIMITATIONS`. A Stage 8 do DS n�
 
 ## Finanças: ADRs e relatórios de evolução
 
+- [Animação móvel de categorias e filtros](love-jt-mobile-selector-animation-performance.md): correção localizada do caminho de animação/composição, inventário e profiling pendente no Android.
+
 - [Cache, desempenho e detalhe de fatura](love-jt-cache-performance-and-card-sheet.md): inventário transversal, reutilização em memória, fronteiras de autenticação, decisão de persistência e sheet estável; validação de execução pendente.
 
 - [Rótulos de movimentos e carregamento de cartões](love-jt-movement-labels-credit-card-loading.md): regra visual de escopo, reutilização do store por sessão/sala/membership, atualização e limites de autorização; validação estática e roteiro Android/PWA pendente.

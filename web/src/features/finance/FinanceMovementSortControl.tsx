@@ -21,7 +21,7 @@ export function FinanceMovementSortControl({ value, onChange }: {
       aria-label={`Ordenar movimentações: ${selected.label}`} title={`Ordenar: ${selected.label}`} onClick={() => setOpen(true)}>
       <ArrowDownWideNarrow size={19} aria-hidden="true" />
     </button>
-    <FinanceCreditSheet isOpen={open} title="Ordenar movimentações" onClose={() => setOpen(false)}>
+    <FinanceCreditSheet isOpen={open} title="Ordenar movimentações" motionPreset="credit-selection" onClose={() => setOpen(false)}>
       <div className="finance-movement-sort-options" role="radiogroup" aria-label="Ordem das movimentações" onKeyDown={handleRadioGroupKeyDown}>
         {OPTIONS.map(option => <button key={option.id} type="button" role="radio" aria-checked={value === option.id}
           tabIndex={value === option.id ? 0 : -1} data-dialog-initial-focus={value === option.id ? '' : undefined}

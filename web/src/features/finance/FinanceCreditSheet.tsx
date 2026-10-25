@@ -8,7 +8,7 @@ export function FinanceCreditSheet({ isOpen, title, ariaLabel = title, onClose, 
   isOpen: boolean; title: string; ariaLabel?: string; onClose: () => void; closeLabel?: string;
   onBack?: () => void; backLabel?: string; busy?: boolean; action?: ReactNode; fixedContent?: ReactNode; roomy?: boolean; stableHeight?: boolean; className?: string;
   onExitComplete?: () => void;
-  motionPreset?: 'credit' | 'finance-summary';
+  motionPreset?: 'credit' | 'finance-summary' | 'credit-selection';
 }>) {
   const viewport = useCreditSheetViewport(isOpen);
   return <BottomSheet isOpen={isOpen} onClose={() => { if (!busy) onClose(); }} dismissDisabled={busy} ariaLabel={ariaLabel} motionPreset={motionPreset} onExitComplete={onExitComplete}

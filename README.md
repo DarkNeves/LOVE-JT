@@ -12,6 +12,8 @@ A rodada local de [oito melhorias de Finanças/UI](docs/love-jt-eight-finance-ux
 
 ## Comece por aqui
 
+Correção de [animação dos seletores móveis](docs/love-jt-mobile-selector-animation-performance.md): categorias, ordenação, cartões/parcelas e resumo com filtros usam transform completo elegível à animação nativa e backdrop em camada independente. Na preparação da entrega autorizada, typecheck e build web foram executados com sucesso, com PWA gerada; npm audit retornou zero vulnerabilidades. Percursos, tempos, teclado e alça permanecem. Fluidez Android e deployment ainda exigem confirmação.
+
 Entrega consolidada das melhorias abaixo inclui a projeção de vínculo de fatura no backend e as correções finais de tipagem do cache/Memórias. Na preparação do commit, o usuário informou typecheck e build web aprovados após os ajustes; nenhum código foi alterado nesta preparação. Validação Android/PWA e deployments continuam sem confirmação. Os relatórios preservam a evidência estática das respectivas rodadas.
 
 A rodada de [cache, desempenho e detalhe de fatura](docs/love-jt-cache-performance-and-card-sheet.md) estabiliza o sheet de fatura e melhora o reaproveitamento em memória, a deduplicação de GETs e o bootstrap. Dados privados continuam sem persistência entre reinícios completos; shell estático e aparência mantêm os mecanismos existentes. Revisão exclusivamente estática, com perfil de rede e testes Android/PWA pendentes.

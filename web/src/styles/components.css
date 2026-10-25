@@ -506,6 +506,9 @@
 
 .bottom-sheet-backdrop { position: fixed; z-index: 1400; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-top: max(40px, env(safe-area-inset-top)); background: var(--backdrop); backdrop-filter: blur(var(--overlay-backdrop-blur)); -webkit-backdrop-filter: blur(var(--overlay-backdrop-blur)); }
 .bottom-sheet { position: relative; width: min(100%, 560px); max-height: calc(100dvh - 40px); overflow-y: auto; border-radius: var(--radius-xl) var(--radius-xl) 0 0; box-shadow: var(--shadow-modal); }
+.bottom-sheet-backdrop.bottom-sheet-backdrop--selector { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.bottom-sheet__scrim { position: absolute; z-index: 0; inset: 0; background: var(--backdrop); pointer-events: none; will-change: opacity; }
+.bottom-sheet.bottom-sheet--selector { z-index: 1; will-change: transform, opacity; }
 .bottom-sheet.bottom-sheet--fixed-header { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .bottom-sheet__header { position: relative; z-index: 2; flex: 0 0 auto; background: inherit; }
 .bottom-sheet__body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 16px 100px; }

@@ -10,7 +10,7 @@ import { FinanceCreditSheet } from './FinanceCreditSheet';
 export function FinanceCreditCardPicker({ isOpen, cards, selectedId, onSelect, onClose }: {
   isOpen: boolean; cards: FinanceCreditCard[]; selectedId: string; onSelect: (id: string) => void; onClose: () => void;
 }) {
-  return <FinanceCreditSheet isOpen={isOpen} title="Selecionar cartão" onClose={onClose} closeLabel="Fechar seleção de cartão">
+  return <FinanceCreditSheet isOpen={isOpen} title="Selecionar cartão" motionPreset="credit-selection" onClose={onClose} closeLabel="Fechar seleção de cartão">
     <div className="finance-credit-picker" role="radiogroup" aria-label="Cartões disponíveis" onKeyDown={handleRadioGroupKeyDown}>
       {cards.map(card => <button key={card.id} type="button" className="finance-credit-picker__card" role="radio" aria-checked={card.id === selectedId} data-card-id={card.id}
         tabIndex={selectedId ? card.id === selectedId ? 0 : -1 : 0} aria-label={`${card.name}, ${creditIssuer(card.issuer_code).name}`}
@@ -32,7 +32,7 @@ export function FinanceCreditInstallmentPicker({ isOpen, value, onSelect, onClos
     if (!/^\d{1,3}$/.test(custom) || count < 13 || count > 120) { setError('Escolha de 13 a 120 parcelas.'); return; }
     onSelect(count);
   };
-  return <FinanceCreditSheet isOpen={isOpen} title="Selecionar parcelas" onClose={onClose} closeLabel="Fechar seleção de parcelas">
+  return <FinanceCreditSheet isOpen={isOpen} title="Selecionar parcelas" motionPreset="credit-selection" onClose={onClose} closeLabel="Fechar seleção de parcelas">
     <div className="finance-credit-picker__installments" role="radiogroup" aria-label="Quantidade de parcelas" onKeyDown={handleRadioGroupKeyDown}>
       {Array.from({ length: 12 }, (_, index) => index + 1).map(count => <button type="button" role="radio" key={count} aria-checked={count === value}
         tabIndex={value <= 12 ? count === value ? 0 : -1 : count === 1 ? 0 : -1} onClick={() => onSelect(count)}>{count}x{count === value ? <Check size={14} aria-hidden="true" /> : null}</button>)}

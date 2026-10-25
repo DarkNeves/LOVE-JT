@@ -58,7 +58,8 @@ export function SheetDragHandle({ panelRef, openRef, onClose, disabled = false }
     cancelAnimationFrame(frame.current);
     if (pose.current) reset(pose.current, false);
     suppressClick.current = false;
-    const backdrop = panel.closest<HTMLElement>('.bottom-sheet-backdrop');
+    const wrapper = panel.closest<HTMLElement>('.bottom-sheet-backdrop');
+    const backdrop = wrapper?.querySelector<HTMLElement>('.bottom-sheet__scrim') ?? wrapper;
     gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY,
       height: panel.getBoundingClientRect().height, offset: 0, stackVersion: dialogStackVersion(),
       lastY: event.clientY, lastAt: performance.now(), velocity: 0, panel, backdrop,

@@ -17,6 +17,8 @@ Registro em português. Versão do pacote web não implica release: o aplicativo
 
 ### Corrigido
 
+- Animação dos seletores: presets `selection`, novo `credit-selection` e `finance-summary` usam transform completo em vez do `y` executado pela thread principal no Framer Motion 11 instalado. Scrim com fade independente evita animar a opacidade do contêiner que engloba o painel. Preservados percursos, durações, curvas, sombras, viewport e reduced motion; alça ajusta o scrim quando presente. Mudança restrita aos consumidores inventariados, sem alterar carteira/carrossel, cálculos ou dados. Fluidez Android/PWA ainda não medida.
+
 - Tipagem final do cache: retorno/request `Promise<T>`, callback com retorno `T` e guardas explícitas da entrada existente eliminam a inferência circular e o acesso possivelmente indefinido. Memórias explicita `CouplePost[]`, preservando a busca por ID e a estratégia do cache.
 
 - Detalhe de fatura usa altura do viewport independente de Compras, Próximas faturas, Recorrentes e Histórico. Resumo fica separado da região rolável, com contingência de scroll superior para telas baixas/fonte ampliada; preservados alça, ações, motion e carrossel.
@@ -46,6 +48,8 @@ Registro em português. Versão do pacote web não implica release: o aplicativo
 - Seletores de dia de Perfil, onboarding, Memórias, Meta do mês, Agenda e compra no crédito compartilham apresentação BottomSheet no móvel e popover ancorado no desktop. Calendários de navegação por período e regras financeiras/recorrentes permanecem especializados.
 
 ### Documentação
+
+- [Animação móvel de categorias e filtros](docs/love-jt-mobile-selector-animation-performance.md): inventário, evidência no motor instalado, limites das tentativas anteriores, composição e roteiro de profiling. Após a implementação estática, a preparação da entrega autorizada executou typecheck e build web com sucesso (Vite 6.4.5/PWA gerada), npm audit com zero vulnerabilidades e `git diff --check` sem erros. Avisos não bloqueantes de chunk grande e importação estática/dinâmica permanecem; Android/Chrome/PWA, profiling e deployments ainda não foram confirmados.
 
 - Preparação da entrega consolidada: usuário informou `npm run typecheck` e `npm run build` web aprovados, com Vite 6.4.5/PWA gerada, e último npm audit sem vulnerabilidades. Evidência informada, não executada pelo agente; nesta preparação houve somente revisão Git/fonte e ajustes documentais. Android/PWA, build isolado do backend e deployments permanecem sem nova confirmação. A API de vínculo de fatura faz parte da mesma entrega Git e deve acompanhar a web na publicação dos serviços.
 
