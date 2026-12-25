@@ -98,7 +98,7 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
     : '';
 
   const acceptRoomContext = useCallback((room: Room | null) => {
-    const next = JSON.stringify([userId, room?.room_id, room?.user_1, room?.user_2, room?.filled, room?.single_member_access]);
+    const next = JSON.stringify([userId, room?.room_id, room?.user_1, room?.user_2, room?.filled, room?.single_member_access, room?.invite_closed]);
     if (roomContextRef.current === next) return false;
     roomContextRef.current = next;
     invalidateReads();
@@ -146,7 +146,7 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
           clearPendingRoomCleanup(userId);
         }
 
-        const result = roomRequest ? await roomRequest : { room: await rooms.getForUser(userId) };
+        const result = roomRequest ? await roomRequest : { room: await withBootstrapTimeout(rooms.getForUser(userId)) };
         if (requestId !== requestIdRef.current) return;
         if ('error' in result) throw result.error;
         const room = result.room;

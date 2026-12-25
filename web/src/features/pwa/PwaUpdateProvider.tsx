@@ -10,6 +10,7 @@ import {
   useState
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 import { useDialogFocus } from '../../components/common/useDialogFocus';
 import { LoveLoadingExperience } from '../../components/common/LoveLoadingExperience';
 import type { AppBuildManifest } from '../../config/appVersion';
@@ -31,6 +32,7 @@ interface PwaUpdateValue {
 const PwaUpdateContext = createContext<PwaUpdateValue | null>(null);
 
 export function PwaUpdateProvider({ children }: PropsWithChildren) {
+  const { pathname } = useLocation();
   const overlayRef = useRef<HTMLDivElement>(null);
   const applyingUpdateRef = useRef(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(import.meta.env.PROD);
@@ -81,7 +83,8 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
     setHomeReady
   }), [checkForUpdate, isCheckingUpdate]);
 
-  const showNotice = homeReady && Boolean(pendingBuild) && !noticeDismissed && !isApplyingUpdate;
+  const canOfferUpdate = homeReady || pathname === '/onboarding/pair';
+  const showNotice = canOfferUpdate && Boolean(pendingBuild) && !noticeDismissed && !isApplyingUpdate;
 
   return (
     <PwaUpdateContext.Provider value={value}>

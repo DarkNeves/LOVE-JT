@@ -216,11 +216,12 @@ export function AppRouter() {
   const [isWakeExiting, setIsWakeExiting] = useState(false);
   const [homePrepared, setHomePrepared] = useState(false);
   const reduceMotion = useReducedMotion();
+  const expectedRoom = room?.single_member_access === true || room?.invite_closed === true;
   const redirectsToHome = status === 'ready' && (pathname === '/' || pathname === '/loading'
     || pathname === '/app' || pathname.startsWith('/onboarding/') || isAuthPath(pathname));
   const isRedirecting = pathname !== '/reset-password' && (redirectsToHome
     || (status === 'needs-profile' && pathname !== '/onboarding/profile')
-    || (status === 'needs-room' && pathname !== '/onboarding/pair'));
+    || (status === 'needs-room' && !expectedRoom && pathname !== '/onboarding/pair'));
   const destinationReady = !isBootstrapLoading && !isRedirecting
     && (pathname !== '/app/home' || status !== 'ready' || homePrepared);
   const bootVisible = isBootstrapLoading || showWakeExperience;
@@ -313,6 +314,9 @@ export function AppRouter() {
     if (pathname === '/reset-password') return <PasswordRecoveryPage />;
     if (status === 'loading') return null;
     if (status === 'error') return <BootstrapErrorScreen />;
+    if (status === 'needs-room' && expectedRoom) {
+      return <BootstrapErrorScreen message="Não foi possível confirmar o acesso ao seu espaço. Tente novamente." />;
+    }
 
     if (status === 'needs-profile' && pathname !== '/onboarding/profile') {
       return <Navigate to="/onboarding/profile" replace />;
@@ -320,14 +324,7 @@ export function AppRouter() {
     if (status === 'needs-room' && pathname !== '/onboarding/pair') {
       return <Navigate to="/onboarding/pair" replace />;
     }
-    if (
-      status === 'ready' &&
-      (pathname === '/' ||
-        pathname === '/loading' ||
-        pathname === '/app' ||
-        pathname.startsWith('/onboarding/') ||
-        isAuthPath(pathname))
-    ) {
+    if (redirectsToHome) {
       return <Navigate to="/app/home" replace />;
     }
 

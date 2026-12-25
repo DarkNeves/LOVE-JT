@@ -19,6 +19,8 @@ Registro em português. Versão do pacote web não implica release: o aplicativo
 
 ### Corrigido
 
+- A entrada reservada abre a Home para membro de sala ativa mesmo sem parceiro. A consulta de sala distingue ausência de registros de uma consulta inconsistente, e o pareamento pode oferecer a atualização da PWA antes da Home.
+
 - Animação dos seletores: presets `selection`, novo `credit-selection` e `finance-summary` usam transform completo em vez do `y` executado pela thread principal no Framer Motion 11 instalado. Scrim com fade independente evita animar a opacidade do contêiner que engloba o painel. Preservados percursos, durações, curvas, sombras, viewport e reduced motion; alça ajusta o scrim quando presente. Mudança restrita aos consumidores inventariados, sem alterar carteira/carrossel, cálculos ou dados. Fluidez Android/PWA ainda não medida.
 
 - Tipagem final do cache: retorno/request `Promise<T>`, callback com retorno `T` e guardas explícitas da entrada existente eliminam a inferência circular e o acesso possivelmente indefinido. Memórias explicita `CouplePost[]`, preservando a busca por ID e a estratégia do cache.

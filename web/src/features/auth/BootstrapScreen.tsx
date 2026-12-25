@@ -9,7 +9,7 @@ export function BootstrapScreen({ phase, isExiting = false }: { phase: LoveBootP
   return <LoveLoadingExperience phase={phase} isExiting={isExiting} />;
 }
 
-export function BootstrapErrorScreen() {
+export function BootstrapErrorScreen({ message }: { message?: string } = {}) {
   const { error, refresh } = useSessionBootstrap();
   const { signOut } = useSupabaseAuth();
   return (
@@ -17,7 +17,7 @@ export function BootstrapErrorScreen() {
       <Brand />
       <ErrorState
         title="O Love JT não conseguiu iniciar"
-        message={error ?? 'Tente novamente em instantes.'}
+        message={message ?? error ?? 'Tente novamente em instantes.'}
         onRetry={() => void refresh()}
       />
       <Button variant="ghost" type="button" onClick={() => void signOut()}>

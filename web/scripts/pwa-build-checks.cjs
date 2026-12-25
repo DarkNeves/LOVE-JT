@@ -122,15 +122,18 @@ async function checks() {
   const providerFixture = fixture();
   const effects = [];
   const stateWrites = [];
+  let pathname = '/onboarding/pair';
+  let pendingBuild = null;
   const react = {
     createContext: () => ({ Provider: 'provider' }),
-    useState: (value) => [typeof value === 'function' ? value() : value, (next) => stateWrites.push(next)],
+    useState: (value) => [typeof value === 'function' ? value() : value === null ? pendingBuild : value, (next) => stateWrites.push(next)],
     useRef: (current) => ({ current }), useEffect: (effect) => effects.push(effect),
     useCallback: (callback) => callback, useMemo: (callback) => callback()
   };
   const jsx = (type, props) => ({ type, props });
   const provider = load('src/features/pwa/PwaUpdateProvider.tsx', {}, {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react-router-dom': { useLocation: () => ({ pathname }) },
     'react-dom': { createPortal: (node) => node }, 'lucide-react': { Heart: 'heart', RefreshCw: 'refresh' },
     '../../components/common/useDialogFocus': { useDialogFocus: () => {} },
     '../../components/common/LoveLoadingExperience': { LoveLoadingExperience: 'loading-experience' },
@@ -150,6 +153,11 @@ async function checks() {
   await flush();
   assert.equal(stateWrites.length, writesAfterBoot, 'background worker events cannot reveal a mid-session notice');
   cleanupSecondMount();
+  pendingBuild = { version: '0.8.0', buildId: PUBLISHED };
+  const getUpdateNotice = () => provider.PwaUpdateProvider({ children: null }).props.children[1];
+  assert.equal(getUpdateNotice().type, 'aside', 'a document stuck at pairing can install the update before Home');
+  pathname = '/app/finance';
+  assert.equal(getUpdateNotice(), null, 'another route still waits until Home is ready');
 
   for (const mode of ['success', 'installing', 'no-sw']) {
     const context = fixture(mode);

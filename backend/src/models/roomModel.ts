@@ -80,21 +80,13 @@ export async function fetchRoom(user_id: string) {
     .from("room")
     .select("room_id, user_1, user_2, filled, relationship_start_date, single_member_access, invite_closed")
     .or(`user_1.eq.${user_id},user_2.eq.${user_id}`)
-    .single();
+    .maybeSingle();
 
   if (error) {
     console.error("room_fetch_failed", safeErrorMetadata(error));
-    if (error.code === "PGRST116") {
-      console.log("❌ No room found for user:", user_id);
-      return null;
-    }
     throw error;
   }
 
-  if (!data) {
-    console.log("❌ No data returned from database for user:", user_id);
-    return null;
-  }
   return data;
 }
 

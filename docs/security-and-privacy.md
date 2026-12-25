@@ -27,6 +27,8 @@ Veja a migration `202609160001_secure_core_tables_rls.sql` e as específicas ant
 
 `20261225042353_retained_room_access.sql` permite ao administrador manter uma sala existente com um único membro. A sala preservada mantém o ID e exige membership mesmo para consultar o convite. Seu código antigo não autoriza entrada e a sala fica fora da limpeza de salas temporárias. O padrão continua sendo o pareamento e a marcação requer uma ação administrativa separada após conferir as dependências.
 
+No bootstrap, um membro autenticado pode abrir uma sala já ativa mesmo sem parceiro. A consulta de sala usa RLS e exige que a identidade da sessão corresponda ao usuário da rota. Ausência de vínculo e falha de consulta são estados diferentes. Uma sala preservada com vínculo inconsistente mostra um erro de acesso recuperável em vez de oferecer a criação de outra sala.
+
 ## Agenda e notificações: limites reais
 
 O SQL de domínio da Agenda restringe update das colunas de propriedade/associação e contém constraints `NOT VALID`; estas não comprovam validade de todas as linhas antigas. A proteção do frontend não substitui grants/RLS.
