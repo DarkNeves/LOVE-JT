@@ -10,6 +10,8 @@ O frontend atual usa Supabase Auth por e-mail/senha, recuperação e sessão per
 
 `backend/src/middleware/auth.ts` valida Bearer com `getUser`, deriva `req.user`, instala cliente autenticado em contexto por requisição e rejeita sessão inválida. O proxy em `backend/utils/supabase.ts` preserva a identidade para RLS/RPC. Service role é separado e server-side; bypass de RLS exige escopo e verificação explícitos.
 
+O acesso reservado exige `app_metadata.love_jt_private_access = true` na conta verificada pelo Supabase Auth. HTTP e Socket.IO aplicam a mesma regra aos seus fluxos autenticados. A tela pública de encerramento oferece a entrada reservada e mantém a recuperação de senha. A conta deve ser identificada e habilitada administrativamente antes da publicação. Esse controle complementa as permissões do banco e as fronteiras de membership.
+
 | Dado | Fronteira a preservar |
 | --- | --- |
 | Sala, Memórias, Recado, metas | Membership do casal; ações podem ter restrições adicionais por autor/operador |
@@ -22,6 +24,8 @@ O frontend atual usa Supabase Auth por e-mail/senha, recuperação e sessão per
 | Subscription push | Usuário derivado da sessão; endpoint/chaves nunca devem ser publicados |
 
 Veja a migration `202609160001_secure_core_tables_rls.sql` e as específicas antes de mudar políticas. Helpers de membership e policies podem ter dependências recursivas: não os substitua sem rastrear consumidores. O schema vivo, grants e avisos do Advisor continuam pendentes de conferência remota.
+
+`20261225042353_retained_room_access.sql` permite ao administrador manter uma sala existente com um único membro. A sala preservada mantém o ID e exige membership mesmo para consultar o convite. Seu código antigo não autoriza entrada e a sala fica fora da limpeza de salas temporárias. O padrão continua sendo o pareamento e a marcação requer uma ação administrativa separada após conferir as dependências.
 
 ## Agenda e notificações: limites reais
 
@@ -44,6 +48,8 @@ Não foi acrescentada persistência de perfil, sala, recado, eventos, metas, reg
 ## Mídia e Socket.IO
 
 Memórias usa sign → upload Cloudinary → complete, com asset gerenciado e ownership. Não aceite exclusão por URL arbitrária ou assuma que uma URL Cloudinary prova propriedade. O serviço verifica membership, uploader, estado e vínculo, e confirma o recurso antes de marcá-lo pronto. Outros uploads genéricos têm contrato distinto. [Produto/mídia](modules/product.md).
+
+A migration `20261225042438_memory_single_confirmation.sql` retira o acesso direto de exclusão de publicações e reserva a operação ao backend. A autorização deriva da sessão e do vínculo com a sala. O Cloudinary recebe somente identificadores verificados a partir dos registros armazenados. A remoção da conta interrompe o acesso ao aplicativo conforme o vínculo e a revogação de sessão. As URLs públicas de mídia anteriormente obtidas têm um ciclo de acesso próprio.
 
 `backend/src/socket.ts` contém validação de identidade/token e associação a salas para eventos Socket.IO. Isso não prova equivalência entre todas as rotas legadas; audite cada consumer. Não envie dados pessoais financeiros por broadcast de sala.
 

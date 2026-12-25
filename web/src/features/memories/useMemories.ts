@@ -74,16 +74,6 @@ export function useMemories(requestedPostId?: string) {
     }
   }, [cacheKey, monthlyGoalCacheKey, monthlyGoals, posts, requestedPostId, room?.room_id, userId]);
 
-  const applyDeleteRequest = useCallback((request: NonNullable<CouplePost['delete_request']>) => {
-    setItems((current) => {
-      const next = current.map((post) => post.id === request.post_id
-        ? { ...post, delete_request: request.status === 'pending' ? request : null }
-        : post);
-      writeSessionData(cacheKey, next);
-      return next;
-    });
-  }, [cacheKey]);
-
   const removePost = useCallback((postId: string) => {
     if (room?.room_id && userId) clearSessionDataByPrefix(`memory-detail:${room.room_id}:${userId}:${postId}`);
     setItems((current) => {
@@ -114,13 +104,11 @@ export function useMemories(requestedPostId?: string) {
       posts: true,
       monthlyGoals: true,
       postDeletes: true,
-      deleteRequests: true,
       onPostsChanged: () => void load(true, true),
       onMonthlyGoalsChanged: () => void load(true, true),
-      onPostDeleted: removePost,
-      onDeleteRequestChanged: applyDeleteRequest
+      onPostDeleted: removePost
     });
-  }, [applyDeleteRequest, load, removePost, room?.room_id]);
+  }, [load, removePost, room?.room_id]);
 
   useEffect(() => {
     const refreshOnFocus = () => { if (document.visibilityState === 'visible') void load(false, true); };
@@ -256,16 +244,18 @@ export function useMemories(requestedPostId?: string) {
     return saved;
   }, [monthlyGoalCacheKey, monthlyGoals, room?.room_id, userId]);
 
-  const requestDeletion = useCallback(async (postId: string) => {
-    const request = await posts.requestDeletion(postId);
-    applyDeleteRequest(request);
-  }, [applyDeleteRequest, posts]);
-
-  const respondToDeletion = useCallback(async (requestId: string, decision: 'approve' | 'reject') => {
-    const result = await posts.respondToDeletion(requestId, decision);
-    if (result.status === 'approved') removePost(result.post_id);
-    else applyDeleteRequest(result);
-  }, [applyDeleteRequest, posts, removePost]);
+  const deleteMemory = useCallback(async (post: CouplePost, photo?: { id: string | null; url: string }) => {
+    const result = await posts.deleteMemory(post.id, photo);
+    if (result.post_deleted) removePost(post.id);
+    else {
+      profiles.invalidate(post.author_user_id);
+      if (room?.room_id && userId) {
+        clearSessionDataByPrefix(`memory-detail:${room.room_id}:${userId}:${post.id}`);
+        clearSessionDataByPrefix(`home-posts:${room.room_id}:${userId}`);
+      }
+    }
+    await load(true, true);
+  }, [load, posts, profiles, removePost, room?.room_id, userId]);
 
   return {
     items,
@@ -278,7 +268,6 @@ export function useMemories(requestedPostId?: string) {
     setMonthlyGoalInteraction,
     updateMonthlyGoalPhotos,
     deleteMonthlyGoal,
-    requestDeletion,
-    respondToDeletion
+    deleteMemory
   };
 }

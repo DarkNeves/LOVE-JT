@@ -113,7 +113,7 @@ export async function deleteRoom(
     const isTemporarySoloRoom =
       (room.user_1 === authenticatedUserId && room.user_2 == null) ||
       (room.user_2 === authenticatedUserId && room.user_1 == null);
-    if (!isTemporarySoloRoom) {
+    if (!isTemporarySoloRoom || room.invite_closed) {
       res.status(409).json({ error: "Only an unpaired temporary room can be deleted" });
       return;
     }
@@ -159,6 +159,8 @@ export async function fetchRoom(
         user_1: room.user_1,
         user_2: room.user_2,
         filled: room.filled,
+        single_member_access: room.single_member_access,
+        invite_closed: room.invite_closed,
         relationship_start_date: room.relationship_start_date,
       },
     });

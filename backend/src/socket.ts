@@ -1,5 +1,6 @@
 import { Server, Socket } from 'socket.io';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { hasPrivateProjectAccess, projectClosed } from './domain/projectAccess';
 import * as chatService from './services/chatService';
 import {
   createAuthenticatedSupabaseClient,
@@ -130,6 +131,7 @@ export default function socketHandler(io: Server) {
 
     const { data, error } = await supabaseAuth.auth.getUser(token);
     if (error || !data.user) return next(new Error('Sessão inválida ou expirada.'));
+    if (!hasPrivateProjectAccess(data.user)) return next(new Error(projectClosed.error));
 
     const authenticatedSocket = socket as AuthenticatedSocket;
     authenticatedSocket.data.userId = data.user.id;

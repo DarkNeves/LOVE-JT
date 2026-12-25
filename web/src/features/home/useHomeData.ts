@@ -221,13 +221,15 @@ export function useHomeData() {
       name: 'love-jt-home',
       roomId: room.room_id,
       posts: true,
+      postDeletes: true,
       notes: true,
       events: true,
       monthlyGoals: true,
       onPostsChanged: (change) => {
-        markHomeActivity(room.room_id, 'memories', change.occurredAt);
+        if (change.eventType === 'INSERT') markHomeActivity(room.room_id, 'memories', change.occurredAt);
         void loadPosts(true);
       },
+      onPostDeleted: () => void loadPosts(true),
       onNotesChanged: (change) => {
         if (change.eventType !== 'DELETE') markHomeActivity(room.room_id, 'note', change.occurredAt);
         void loadNote(true);

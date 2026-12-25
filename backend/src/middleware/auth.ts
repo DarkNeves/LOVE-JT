@@ -7,6 +7,7 @@ import {
   supabaseAuth
 } from '../../utils/supabase';
 import { safeErrorMetadata } from '../utils/safeLog';
+import { hasPrivateProjectAccess, projectClosed } from '../domain/projectAccess';
 
 interface AuthenticatedFields {
   user?: {
@@ -42,6 +43,10 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
     const { data, error } = await supabaseAuth.auth.getUser(token);
     if (error || !data.user) {
       res.status(401).json({ error: 'Sessão inválida ou expirada.' });
+      return;
+    }
+    if (!hasPrivateProjectAccess(data.user)) {
+      res.status(403).json(projectClosed);
       return;
     }
 

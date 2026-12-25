@@ -6,6 +6,7 @@ import { Brand } from '../../components/common/Brand';
 import { Button } from '../../components/common/Button';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { supabase } from '../../services/supabase';
+import { privateEntryPath } from './privateEntryPath';
 import { useSupabaseAuth } from './SupabaseAuthProvider';
 
 export function PasswordRecoveryPage() {
@@ -32,7 +33,7 @@ export function PasswordRecoveryPage() {
       setEmailSent(false);
       setPassword('');
       setPasswordConfirmation('');
-      navigate('/login', { replace: true });
+      navigate(privateEntryPath, { replace: true });
     } catch {
       setError('Não foi possível voltar para a entrada. Tente novamente.');
     } finally {

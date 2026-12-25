@@ -12,6 +12,8 @@ A rodada local de [oito melhorias de Finanças/UI](docs/love-jt-eight-finance-ux
 
 ## Comece por aqui
 
+O encerramento do acesso público foi preparado com entrada reservada para a conta autorizada. A publicação depende da conferência das dependências de produção e da verificação da conta no Supabase Auth. [Sequência de publicação](docs/deployment.md).
+
 Correção de [animação dos seletores móveis](docs/love-jt-mobile-selector-animation-performance.md): categorias, ordenação, cartões/parcelas e resumo com filtros usam transform completo elegível à animação nativa e backdrop em camada independente. Na preparação da entrega autorizada, typecheck e build web foram executados com sucesso, com PWA gerada; npm audit retornou zero vulnerabilidades. Percursos, tempos, teclado e alça permanecem. Fluidez Android e deployment ainda exigem confirmação.
 
 Entrega consolidada das melhorias abaixo inclui a projeção de vínculo de fatura no backend e as correções finais de tipagem do cache/Memórias. Na preparação do commit, o usuário informou typecheck e build web aprovados após os ajustes; nenhum código foi alterado nesta preparação. Validação Android/PWA e deployments continuam sem confirmação. Os relatórios preservam a evidência estática das respectivas rodadas.
@@ -37,7 +39,7 @@ A rodada de [cinco melhorias de Finanças e BottomSheets](docs/love-jt-five-fina
 | --- | --- | --- |
 | Home | Dois cards de relacionamento em carrossel, duração, informações do casal, Resumo inteligente, Memórias recentes, Agenda, Recado e Meta do mês. Avatar próprio abre o Perfil oficial. | [Produto](docs/modules/product.md) |
 | Perfil/Configurações | Perfil próprio e do parceiro, foto/capa, bio, feed de publicações, edição própria, informações do casal e aparência. | [Produto](docs/modules/product.md) |
-| Memórias | Até dez fotos por publicação, enquadramento/corte por foto antes de publicar, layouts/proporções, feed, galeria, visualizadores com gestos, curtidas, favoritos, pedidos de exclusão e Share Studio. Não há endpoint geral de edição de publicação existente. | [Produto e mídia](docs/modules/product.md) |
+| Memórias | Até dez fotos por publicação, enquadramento/corte antes de publicar, layouts, feed, galeria, visualizadores, curtidas, favoritos, exclusão com confirmação individual e Share Studio. A nova exclusão depende da migration e da publicação da web e da API. | [Produto e mídia](docs/modules/product.md) |
 | Recado compartilhado | Título, descrição, cores, salvamento manual, Realtime e notificação do parceiro. Sucesso retorna à Home; erro conserva o rascunho. | [Produto](docs/modules/product.md), [notificações](docs/modules/notifications.md) |
 | Agenda | Mês, Semana, Dia e Lista; eventos pessoais/do casal, categorias, status, dia inteiro, datas/horas, recorrência e detalhes. Pelo `+`, “Planejar um momento” usa BottomSheet. | [Agenda](docs/modules/agenda.md) |
 | Finanças | Meu/Nós, entradas/saídas, Crédito/Débito pelo `+`, cartões pessoais, parcelas, faturas, pagamentos, estornos, recorrências, Programados/Pagos, resumo, categorias e Contas anotadas por mês. | [Finanças](docs/modules/finance.md) |

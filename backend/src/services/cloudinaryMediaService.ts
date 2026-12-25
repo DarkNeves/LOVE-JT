@@ -154,3 +154,43 @@ export async function destroyDetachedOwnedAsset(assetId: string, userId: string)
   }
   await cloudinaryMediaModel.markDeleted([asset.id]);
 }
+
+export interface MemoryDeletionAsset {
+  asset_id: string | null;
+  url: string;
+  public_id: string | null;
+  resource_type: cloudinaryMediaModel.CloudinaryMediaAsset["resource_type"] | null;
+  verified: boolean;
+}
+
+export async function destroyMemoryAssets(assets: MemoryDeletionAsset[]) {
+  const targets = new Map<string, NonNullable<MemoryDeletionAsset["resource_type"]>>();
+  for (const asset of assets) {
+    const url = new URL(asset.url);
+    if (asset.asset_id === null && asset.public_id === null && url.hostname !== "res.cloudinary.com") continue;
+    configureCloudinary();
+    if (asset.asset_id !== null) {
+      if (!asset.verified || !asset.public_id || !asset.resource_type) {
+        throw new CloudinaryMediaError(409, "Não foi possível verificar o vínculo da imagem.");
+      }
+      targets.set(asset.public_id, asset.resource_type);
+      continue;
+    }
+    const match = url.pathname.match(/^\/([^/]+)\/image\/upload\/v\d+\/(.+)\.[a-z0-9]+$/i);
+    if (
+      url.hostname !== "res.cloudinary.com" || !match || match[1] !== cloudinary.config().cloud_name
+      || !asset.public_id || decodeURIComponent(match[2]) !== asset.public_id
+    ) {
+      throw new CloudinaryMediaError(409, "Não foi possível verificar a imagem antiga no Cloudinary.");
+    }
+    targets.set(asset.public_id, "image");
+  }
+
+  const results = await Promise.allSettled([...targets].map(async ([publicId, resourceType]) => {
+    const response = await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, invalidate: true });
+    return response.result === "ok" || response.result === "not found";
+  }));
+  if (results.some((result) => result.status === "rejected" || !result.value)) {
+    throw new CloudinaryMediaError(502, "O Cloudinary não confirmou a exclusão. Tente novamente.");
+  }
+}

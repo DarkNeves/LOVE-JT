@@ -260,55 +260,28 @@ export async function updatePostInteraction(
   }
 }
 
-export async function requestPostDeletion(
+export async function deleteMemory(
   req: Request<{ postId: string }>,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const currentUserId = (req as AuthenticatedRequest).user?.id;
-    const postId = req.params.postId?.trim();
-    if (!currentUserId) {
+    const actor = (req as AuthenticatedRequest).user?.id;
+    const postId = req.params.postId;
+    const body = isRequestRecord(req.body) ? req.body : {};
+    const photo = body.photo;
+    if (!actor) {
       res.status(401).json({ error: "Authentication is required" });
       return;
     }
-    if (!postId) {
-      res.status(400).json({ error: "A post ID is required" });
+    if (!uuidPattern.test(postId) || body.confirmed !== true || (photo !== undefined && (
+      !isRequestRecord(photo) || (photo.id !== null && (typeof photo.id !== "string" || !uuidPattern.test(photo.id)))
+      || typeof photo.url !== "string" || photo.url.length > 4096 || !photo.url.startsWith("https://")
+    ))) {
+      res.status(400).json({ error: "A valid memory and explicit confirmation are required" });
       return;
     }
-    const request = await postsService.requestPostDeletion(postId, currentUserId);
-    res.status(201).json({ data: request });
-  } catch (error) {
-    if (error instanceof postsService.PostDeleteError) {
-      res.status(error.status).json({ error: error.message });
-      return;
-    }
-    next(error);
-  }
-}
-
-export async function respondToPostDeletion(
-  req: Request<{ requestId: string }>,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const currentUserId = (req as AuthenticatedRequest).user?.id;
-    const requestId = req.params.requestId?.trim();
-    const decision = req.body.decision;
-    if (!currentUserId) {
-      res.status(401).json({ error: "Authentication is required" });
-      return;
-    }
-    if (!requestId || !["approve", "reject"].includes(decision)) {
-      res.status(400).json({ error: "A request ID and valid decision are required" });
-      return;
-    }
-    const result = await postsService.respondToPostDeletion(
-      requestId,
-      currentUserId,
-      decision as "approve" | "reject"
-    );
+    const result = await postsService.deleteMemory(postId, actor, photo as { id: string | null; url: string } | undefined);
     res.status(200).json({ data: result });
   } catch (error) {
     if (error instanceof postsService.PostDeleteError) {

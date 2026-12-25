@@ -6,6 +6,8 @@ Registro em português. Versão do pacote web não implica release: o aplicativo
 
 ### Adicionado
 
+- Tela pública de encerramento com entrada reservada e validação da conta autorizada na API e no Socket.IO.
+
 - BottomSheets compartilham arraste pela alça, retorno em gesto insuficiente e fechamento pelo callback existente. Menu `+` reutiliza o mesmo controle sem alterar a coordenação de rotas; há opt-out e bloqueio de fechamento por operação em andamento.
 - Detalhes de fatura oferecem botão de informação ao lado do menu e Fechar, com explicação dinâmica em sheet separado.
 
@@ -44,6 +46,8 @@ Registro em português. Versão do pacote web não implica release: o aplicativo
 - Cards claros da Home e publicações do feed ganham limite neutro mais definido; ações `+` da Home usam a cor principal e seu contraste associado. A revisão posterior neutraliza também superfícies, textos, sombras e overlays antigos; perdas/erros usam vermelho semântico e fallbacks locais seguem o acento ativo. Presets Rosa/Vinho, cores escolhidas e estados semânticos são preservados.
 
 ### Alterado
+
+- Memórias permite a um membro ativo confirmar a exclusão de uma foto ou da publicação inteira. O backend verifica os vínculos, remove do Cloudinary os arquivos exclusivos e conclui a exclusão dos registros. Acesso individual a uma sala preservada pode ser preparado administrativamente sem reutilizar seu convite. Exige migrations e publicação coordenada.
 
 - Seletores de dia de Perfil, onboarding, Memórias, Meta do mês, Agenda e compra no crédito compartilham apresentação BottomSheet no móvel e popover ancorado no desktop. Calendários de navegação por período e regras financeiras/recorrentes permanecem especializados.
 

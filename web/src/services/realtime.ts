@@ -1,6 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
-import type { CouplePostDeleteRequest, Room } from '../types/domain';
+import type { Room } from '../types/domain';
 import { supabase } from './supabase';
 
 interface RoomSubscriptionOptions {
@@ -8,14 +8,12 @@ interface RoomSubscriptionOptions {
   roomId: string;
   posts?: boolean;
   postDeletes?: boolean;
-  deleteRequests?: boolean;
   notes?: boolean;
   events?: boolean;
   monthlyGoals?: boolean;
   room?: boolean;
   onPostsChanged?: (change: RoomChangeEvent) => void;
   onPostDeleted?: (postId: string) => void;
-  onDeleteRequestChanged?: (request: CouplePostDeleteRequest) => void;
   onNotesChanged?: (change: RoomChangeEvent) => void;
   onEventsChanged?: (change: RoomChangeEvent) => void;
   onMonthlyGoalsChanged?: (change: RoomChangeEvent) => void;
@@ -38,6 +36,11 @@ export function subscribeToRoomChanges(options: RoomSubscriptionOptions) {
       { event: 'INSERT', schema: 'public', table: 'couple_posts', filter: `room_id=eq.${options.roomId}` },
       (payload) => options.onPostsChanged?.({ eventType: payload.eventType, occurredAt: Date.now() })
     );
+    channel = channel.on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'couple_posts', filter: `room_id=eq.${options.roomId}` },
+      (payload) => options.onPostsChanged?.({ eventType: payload.eventType, occurredAt: Date.now() })
+    );
   }
   if (options.postDeletes) {
     channel = channel.on(
@@ -46,16 +49,6 @@ export function subscribeToRoomChanges(options: RoomSubscriptionOptions) {
       (payload) => {
         const postId = (payload.old as { id?: string }).id;
         if (postId) options.onPostDeleted?.(postId);
-      }
-    );
-  }
-  if (options.deleteRequests) {
-    channel = channel.on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'couple_post_delete_requests', filter: `room_id=eq.${options.roomId}` },
-      (payload) => {
-        const request = payload.new as unknown as CouplePostDeleteRequest;
-        if (request?.id) options.onDeleteRequestChanged?.(request);
       }
     );
   }

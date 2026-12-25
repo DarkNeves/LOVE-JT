@@ -90,65 +90,23 @@ export async function updatePostInteraction(input: {
   return postsModel.upsertPostInteraction(input);
 }
 
-export async function requestPostDeletion(postId: string, requestedBy: string) {
-  const post = await postsModel.getPostById(postId);
-  const room = await assertRoomMember(post.room_id, requestedBy);
-  const otherMember = room.user_1 === requestedBy ? room.user_2 : room.user_1;
-  if (!otherMember) throw new PostDeleteError(409, "This memory has no other member available to approve deletion");
+export async function deleteMemory(postId: string, actor: string, photo?: postsModel.MemoryPhotoDeletion) {
   try {
-    return await postsModel.createDeleteRequest({
-      post_id: post.id,
-      room_id: post.room_id,
-      requested_by: requestedBy,
-    });
-  } catch (error: any) {
-    if (error?.code === "23505") throw new PostDeleteError(409, "A deletion request is already pending");
-    throw error;
-  }
-}
-
-export async function respondToPostDeletion(
-  requestId: string,
-  respondedBy: string,
-  decision: "approve" | "reject"
-) {
-  const request = await postsModel.getDeleteRequest(requestId);
-  if (request.status !== "pending") throw new PostDeleteError(409, "This deletion request is no longer pending");
-  if (request.requested_by === respondedBy) throw new PostDeleteError(403, "The requester cannot respond to their own request");
-
-  const post = await postsModel.getPostById(request.post_id);
-  if (post.room_id !== request.room_id) throw new PostDeleteError(409, "Deletion request does not match this memory");
-  await assertRoomMember(post.room_id, respondedBy);
-
-  if (decision === "reject") {
-    try {
-      return await postsModel.rejectDeleteRequest(request.id, respondedBy);
-    } catch (error: any) {
-      if (error?.code === "PGRST116") throw new PostDeleteError(409, "This deletion request is no longer pending");
-      throw error;
-    }
-  }
-
-  try {
-    await postsModel.approveDeleteRequest(request.id, respondedBy);
-  } catch (error: any) {
-    if (error?.code === "PGRST116") throw new PostDeleteError(409, "This deletion request is no longer pending");
-    throw error;
-  }
-
-  try {
-    await cloudinaryMediaService.destroyAttachedAssets({
-      room_id: post.room_id,
-      owner_type: "post",
-      owner_record_id: post.id,
-    });
-    await postsModel.deletePost(post.id);
-  } catch (error) {
-    await postsModel.reopenApprovedDeleteRequest(request.id, respondedBy).catch(() => undefined);
+    const operation: { id: string; assets: cloudinaryMediaService.MemoryDeletionAsset[] } =
+      await postsModel.processMemoryDeletion(postId, actor, photo);
+    await cloudinaryMediaService.destroyMemoryAssets(operation.assets);
+    const result: { post_id: string; post_deleted: boolean } =
+      await postsModel.processMemoryDeletion(postId, actor, photo, operation.id);
+    return result;
+  } catch (error: unknown) {
     if (error instanceof cloudinaryMediaService.CloudinaryMediaError) {
       throw new PostDeleteError(error.status, error.message);
     }
+    if (typeof error === "object" && error !== null && "code" in error) {
+      if (error.code === "P0002") throw new PostDeleteError(404, "Memória ou foto indisponível.");
+      if (error.code === "55000") throw new PostDeleteError(409, "A memória foi alterada ou tem uma exclusão pendente. Atualize e tente de novo.");
+      if (error.code === "22023") throw new PostDeleteError(400, "Identificação da foto inválida.");
+    }
     throw error;
   }
-  return { post_id: post.id, status: "approved" as const };
 }

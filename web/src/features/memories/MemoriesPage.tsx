@@ -15,6 +15,7 @@ import type { AppUser, CouplePost, MonthlyGoal } from '../../types/domain';
 import { memoryFeedImageVariant, postMediaItems } from '../../utils/memoryDisplay';
 import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { PartnerProfileSheet } from '../profile/PartnerProfileSheet';
+import { MemoryDeleteControls } from './MemoryDeleteControls';
 import { ConquestPhotoEditor, type ConquestPhotoUpdate } from './ConquestPhotoEditor';
 import { useMemories } from './useMemories';
 import { MemoryCardVisual } from './MemoryCardVisual';
@@ -95,18 +96,16 @@ function galleryPhotosForPosts(posts: CouplePost[]): GalleryPhoto[] {
     });
 }
 
-function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterName, priority = false, onOpen, onShare, onInteraction, onRequestDeletion, onRespondDeletion, onOpenAuthor }: {
+function MemoryCard({ post, authorName, authorPhoto, currentUserId, priority = false, onOpen, onShare, onInteraction, onDelete, onOpenAuthor }: {
   post: CouplePost;
   authorName: string;
   authorPhoto?: string | null;
   currentUserId?: string | null;
-  requesterName: string;
   priority?: boolean;
   onOpen: (photoIndex: number, source?: string) => void;
   onShare: () => void;
   onInteraction: (postId: string, liked: boolean, favorited: boolean) => void;
-  onRequestDeletion: () => Promise<void>;
-  onRespondDeletion: (decision: 'approve' | 'reject') => Promise<void>;
+  onDelete: () => Promise<void>;
   onOpenAuthor?: () => void;
 }) {
   const { cloudinary } = useAppServices();
@@ -130,19 +129,11 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
         onShare={onShare}
         moreExpanded={menuOpen}
         onMore={() => { setDownloadError(null); setMenuOpen(true); }}
-        footerExtra={deletionOpen || post.delete_request?.status === 'pending' ? (
-            <div className="memory-card__delete">
-              <MemoryDeleteControls
-                post={post}
-                currentUserId={currentUserId}
-                requesterName={requesterName}
-                onRequest={onRequestDeletion}
-                onRespond={onRespondDeletion}
-                startConfirming={deletionOpen}
-                onDismiss={() => setDeletionOpen(false)}
-              />
-            </div>
-          ) : null}
+        footerExtra={deletionOpen ? (
+          <div className="memory-card__delete">
+            <MemoryDeleteControls onDelete={onDelete} onDismiss={() => setDeletionOpen(false)} />
+          </div>
+        ) : null}
       />
       <BottomSheet isOpen={menuOpen} onClose={() => setMenuOpen(false)} ariaLabel="Opções da memória" className="memory-options-sheet">
           <span className="memory-options-sheet__handle" aria-hidden="true" />
@@ -162,82 +153,12 @@ function MemoryCard({ post, authorName, authorPhoto, currentUserId, requesterNam
               <span><Download size={19} /></span><div><strong>{isDownloading ? 'Baixando…' : 'Baixar'}</strong><small>{photoCount > 1 ? `Todas as ${photoCount} fotos em boa qualidade` : 'Imagem em boa qualidade'}</small></div>
             </button>
             <button className="is-destructive" type="button" onClick={() => { setMenuOpen(false); setDeletionOpen(true); }}>
-              <span><Trash2 size={19} /></span><div><strong>Apagar</strong><small>Solicita a aprovação do seu amor</small></div>
+              <span><Trash2 size={19} /></span><div><strong>Apagar memória</strong><small>Exclui a publicação e todas as fotos</small></div>
             </button>
           </div>
           {downloadError ? <p className="memory-options-sheet__error" role="alert">{downloadError}</p> : null}
       </BottomSheet>
     </TapCard>
-  );
-}
-
-function MemoryDeleteControls({ post, currentUserId, requesterName, onRequest, onRespond, startConfirming = false, onDismiss }: {
-  post: CouplePost;
-  currentUserId?: string | null;
-  requesterName: string;
-  onRequest: () => Promise<void>;
-  onRespond: (decision: 'approve' | 'reject') => Promise<void>;
-  startConfirming?: boolean;
-  onDismiss?: () => void;
-}) {
-  const [confirming, setConfirming] = useState(startConfirming);
-  const [isWorking, setIsWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const request = post.delete_request;
-
-  const run = async (action: () => Promise<void>) => {
-    setIsWorking(true);
-    setError(null);
-    try {
-      await action();
-      setConfirming(false);
-      onDismiss?.();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Não foi possível atualizar a solicitação.');
-    } finally {
-      setIsWorking(false);
-    }
-  };
-
-  if (request?.status === 'pending' && request.requested_by === currentUserId) {
-    return (
-      <div className="memory-delete-status" role="status">
-        <strong>Solicitação de exclusão enviada.</strong>
-        <span>Aguardando a outra pessoa confirmar.</span>
-      </div>
-    );
-  }
-
-  if (request?.status === 'pending') {
-    return (
-      <div className="memory-delete-decision">
-        <p><strong>{requesterName}</strong> quer apagar esta memória.</p>
-        {error ? <span role="alert">{error}</span> : null}
-        <div>
-          <button type="button" disabled={isWorking} onClick={() => void run(() => onRespond('reject'))}>Manter memória</button>
-          <button className="is-destructive" type="button" disabled={isWorking} onClick={() => void run(() => onRespond('approve'))}>Apagar</button>
-        </div>
-      </div>
-    );
-  }
-
-  if (confirming) {
-    return (
-      <div className="memory-delete-confirm">
-        <p>A exclusão só acontecerá se a outra pessoa também aprovar.</p>
-        {error ? <span role="alert">{error}</span> : null}
-        <div>
-          <button type="button" disabled={isWorking} onClick={() => { setConfirming(false); onDismiss?.(); }}>Cancelar</button>
-          <button className="is-destructive" type="button" disabled={isWorking} onClick={() => void run(onRequest)}>Enviar solicitação</button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <button className="memory-delete-trigger" type="button" onClick={() => setConfirming(true)}>
-      <Trash2 size={16} /> Apagar memória
-    </button>
   );
 }
 
@@ -383,20 +304,19 @@ async function downloadGoalImages(goal: MonthlyGoal, fallbackImageUrl: string | 
   );
 }
 
-function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onShare, onInteraction, onRequest, onRespond }: {
+function MemoryViewerActions({ post, imageUrl, currentUserId, onShare, onInteraction, onDelete, onDeletePhoto }: {
   post: CouplePost;
   imageUrl: string;
   currentUserId?: string | null;
-  requesterName: string;
   onShare: () => void;
   onInteraction: (liked: boolean, favorited: boolean) => void;
-  onRequest: () => Promise<void>;
-  onRespond: (decision: 'approve' | 'reject') => Promise<void>;
+  onDelete: () => Promise<void>;
+  onDeletePhoto?: () => Promise<void>;
 }) {
   const { cloudinary } = useAppServices();
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [deletionOpen, setDeletionOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<'options' | 'memory' | 'photo' | null>(null);
   const interaction = post.interactions?.find((item) => item.user_id === currentUserId);
   const liked = interaction?.liked ?? false;
   const favorited = interaction?.favorited ?? false;
@@ -421,17 +341,22 @@ function MemoryViewerActions({ post, imageUrl, currentUserId, requesterName, onS
         <button type="button" className={favorited ? 'is-active' : ''} aria-label={favorited ? 'Remover dos favoritos' : 'Favoritar'} title={favorited ? 'Remover dos favoritos' : 'Favoritar'} aria-pressed={favorited} onClick={() => onInteraction(liked, !favorited)}><Bookmark size={16} fill={favorited ? 'currentColor' : 'none'} /></button>
         <button type="button" aria-label="Compartilhar" title="Compartilhar" onClick={onShare}><Send size={16} strokeWidth={1.9} /></button>
         <button type="button" aria-label={isDownloading ? 'Baixando imagens' : photoCount > 1 ? 'Baixar todas as fotos' : 'Baixar imagem'} title={isDownloading ? 'Baixando imagens' : photoCount > 1 ? 'Baixar todas as fotos' : 'Baixar imagem'} disabled={isDownloading} onClick={() => void downloadOriginal()}><Download size={16} /></button>
-        <button type="button" className="is-destructive" aria-label="Apagar memória" title="Apagar memória" onClick={() => setDeletionOpen(true)}><Trash2 size={16} /></button>
+        <button type="button" className="is-destructive" aria-label="Apagar memória" title="Apagar memória" onClick={() => setDeleteTarget(onDeletePhoto ? 'options' : 'memory')}><Trash2 size={16} /></button>
       </div>
-      {deletionOpen || post.delete_request?.status === 'pending' ? (
+      {deleteTarget === 'options' ? (
+        <div className="memory-delete-decision">
+          <div>
+            <button type="button" onClick={() => setDeleteTarget(null)}>Cancelar</button>
+            <button type="button" onClick={() => setDeleteTarget('photo')}>Apagar esta foto</button>
+            <button type="button" onClick={() => setDeleteTarget('memory')}>Apagar memória</button>
+          </div>
+        </div>
+      ) : deleteTarget ? (
         <MemoryDeleteControls
-          post={post}
-          currentUserId={currentUserId}
-          requesterName={requesterName}
-          onRequest={onRequest}
-          onRespond={onRespond}
-          startConfirming={deletionOpen}
-          onDismiss={() => setDeletionOpen(false)}
+          key={deleteTarget}
+          photoOnly={deleteTarget === 'photo'}
+          onDelete={deleteTarget === 'photo' && onDeletePhoto ? onDeletePhoto : onDelete}
+          onDismiss={() => setDeleteTarget(null)}
         />
       ) : null}
       {downloadError ? <p className="memory-download-error" role="alert">{downloadError}</p> : null}
@@ -654,6 +579,12 @@ export function MemoriesPage() {
     () => new Set(galleryPhotos.slice(0, iosDevice ? 8 : 4).map((photo) => photo.id)),
     [galleryPhotos, iosDevice]
   );
+  const feedViewerPost = feedViewerPhoto?.kind === 'memoria'
+    ? memories.items.find((post) => postMediaItems(post).some((photo) => photo.id === feedViewerPhoto.id))
+    : undefined;
+  const feedViewerMedia = feedViewerPost ? postMediaItems(feedViewerPost) : [];
+  const feedPhotoToDelete = feedViewerMedia.find((photo) => photo.id === feedViewerPhoto?.id);
+
   const activeViewerPhotos = viewerPhotos;
   const selectedPhotoIndex = activeViewerPhotos.findIndex((photo) => photo.id === selectedPhotoId);
   const selectedPhoto = selectedPhotoIndex >= 0 ? activeViewerPhotos[selectedPhotoIndex] : null;
@@ -662,6 +593,7 @@ export function MemoriesPage() {
     ? activeViewerPhotos[selectedPhotoIndex + 1]
     : null;
   const selected = memories.items.find((post) => post.id === selectedPhoto?.postId) ?? null;
+  const photoToDelete = selected && selectedPhoto ? postMediaItems(selected).find((photo) => photo.id === selectedPhoto.id) : undefined;
   const selectedGoal = memories.monthlyGoals.find((item) => item.id === selectedPhoto?.goalId) ?? null;
   const editingGoal = memories.monthlyGoals.find((item) => item.id === editingGoalId) ?? null;
   const feedEntries = useMemo(() => [
@@ -855,7 +787,6 @@ export function MemoriesPage() {
                       authorPhoto={author.photo}
                       currentUserId={userId}
                       priority={index === 0}
-                      requesterName={authors.get(post.delete_request?.requested_by)?.name ?? 'Seu amor'}
                       onOpen={(photoIndex, source) => {
                         const media = postMediaItems(post)[photoIndex];
                         if (media) openFeedViewer({
@@ -866,8 +797,7 @@ export function MemoriesPage() {
                       }}
                       onShare={() => openPostShareStudio(post)}
                       onInteraction={(postId, liked, favorited) => void memories.setInteraction(postId, liked, favorited)}
-                      onRequestDeletion={() => memories.requestDeletion(post.id)}
-                      onRespondDeletion={(decision) => memories.respondToDeletion(post.delete_request!.id, decision)}
+                      onDelete={() => memories.deleteMemory(post)}
                       onOpenAuthor={authorProfile ? () => setProfileSheetUser(authorProfile) : undefined}
                     /></div>
                   );
@@ -899,6 +829,13 @@ export function MemoriesPage() {
           isOpen={isFeedViewerOpen}
           onClose={closeFeedViewer}
           onExitComplete={clearFeedViewer}
+          onDeletePhoto={feedViewerPost && feedPhotoToDelete && feedViewerMedia.length > 1 ? async () => {
+            await memories.deleteMemory(feedViewerPost, {
+              id: feedPhotoToDelete.order === 0 ? null : feedPhotoToDelete.id,
+              url: feedPhotoToDelete.url
+            });
+            closeFeedViewer();
+          } : undefined}
         />
         <PhotoViewer
           isOpen={!sharePost && !shareGoal && !editingGoal && Boolean(selected || selectedGoal)}
@@ -922,15 +859,20 @@ export function MemoriesPage() {
           onClose={() => setSelectedPhotoId(null)}
           actions={selected ? (
             <MemoryViewerActions
-              key={selected.id}
+              key={selectedPhoto?.id ?? selected.id}
               post={selected}
               imageUrl={selectedPhoto?.imageUrl ?? selected.media_url}
               currentUserId={userId}
-              requesterName={authors.get(selected.delete_request?.requested_by)?.name ?? 'Seu amor'}
               onShare={() => openPostShareStudio(selected)}
               onInteraction={(liked, favorited) => void memories.setInteraction(selected.id, liked, favorited)}
-              onRequest={() => memories.requestDeletion(selected.id)}
-              onRespond={(decision) => memories.respondToDeletion(selected.delete_request!.id, decision)}
+              onDelete={() => memories.deleteMemory(selected)}
+              onDeletePhoto={photoToDelete && postMediaItems(selected).length > 1 ? async () => {
+                await memories.deleteMemory(selected, {
+                  id: photoToDelete.order === 0 ? null : photoToDelete.id,
+                  url: photoToDelete.url
+                });
+                setSelectedPhotoId(null);
+              } : undefined}
             />
           ) : selectedGoal ? <MonthlyGoalViewerActions key={selectedGoal.id} goal={selectedGoal} imageUrl={selectedPhoto?.imageUrl ?? selectedGoal.completion_photos[0]?.media_url ?? ''} currentUserId={userId} onShare={() => openGoalShareStudio(selectedGoal)} onInteraction={(liked, favorited) => void memories.setMonthlyGoalInteraction(selectedGoal.id, liked, favorited)} onDelete={async () => { await memories.deleteMonthlyGoal(selectedGoal.id); setSelectedPhotoId(null); }} /> : null}
         />

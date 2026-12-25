@@ -10,9 +10,11 @@ import { AgendaPage } from '../features/agenda/AgendaPage';
 import { FinancePage } from '../features/finance/FinancePage';
 import { BootstrapErrorScreen, BootstrapScreen } from '../features/auth/BootstrapScreen';
 import { AuthPage } from '../features/auth/AuthPage';
+import { ClosedProjectPage } from '../features/auth/ClosedProjectPage';
 import { PairingPage } from '../features/auth/PairingPage';
 import { PasswordRecoveryPage } from '../features/auth/PasswordRecoveryPage';
 import { ProfileOnboardingPage } from '../features/auth/ProfileOnboardingPage';
+import { privateEntryPath } from '../features/auth/privateEntryPath';
 import { useSessionBootstrap } from '../features/auth/SessionBootstrapProvider';
 import { CreateTogetherPage } from '../features/create/CreateTogetherPage';
 import { HomePage } from '../features/home/HomePage';
@@ -29,6 +31,7 @@ import { CreationRouteOverlay, creationOverlayMode } from './CreationRouteOverla
 
 function isAuthPath(pathname: string) {
   return (
+    pathname === privateEntryPath ||
     pathname.startsWith('/login') ||
     pathname.startsWith('/signup') ||
     pathname === '/forgot-password' ||
@@ -216,7 +219,6 @@ export function AppRouter() {
   const redirectsToHome = status === 'ready' && (pathname === '/' || pathname === '/loading'
     || pathname === '/app' || pathname.startsWith('/onboarding/') || isAuthPath(pathname));
   const isRedirecting = pathname !== '/reset-password' && (redirectsToHome
-    || (status === 'signed-out' && !isAuthPath(pathname))
     || (status === 'needs-profile' && pathname !== '/onboarding/profile')
     || (status === 'needs-room' && pathname !== '/onboarding/pair'));
   const destinationReady = !isBootstrapLoading && !isRedirecting
@@ -303,13 +305,15 @@ export function AppRouter() {
 
   const routeContent = (() => {
     if (authStatus === 'loading' || status === 'auth-loading') return null;
+    if (status === 'closed') return <ClosedProjectPage hasSession />;
+    if (status === 'signed-out' && pathname !== privateEntryPath
+      && pathname !== '/forgot-password' && pathname !== '/reset-password') {
+      return <ClosedProjectPage hasSession={false} />;
+    }
     if (pathname === '/reset-password') return <PasswordRecoveryPage />;
     if (status === 'loading') return null;
     if (status === 'error') return <BootstrapErrorScreen />;
 
-    if (status === 'signed-out' && !isAuthPath(pathname)) {
-      return <Navigate to="/login" replace state={{ from: pathname }} />;
-    }
     if (status === 'needs-profile' && pathname !== '/onboarding/profile') {
       return <Navigate to="/onboarding/profile" replace />;
     }
@@ -335,11 +339,9 @@ export function AppRouter() {
           inert={surfaceCovered ? true : undefined}
         >
           <Routes location={userProfileOverlay?.backgroundLocation ?? routeOverlay?.backgroundLocation ?? creationBackground ?? location}>
-            <Route path="/login/*" element={<AuthPage mode="sign-in" />} />
-            <Route path="/signup/*" element={<AuthPage mode="sign-up" />} />
+            <Route path={privateEntryPath} element={<AuthPage />} />
             <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
             <Route path="/reset-password" element={<PasswordRecoveryPage />} />
-            <Route path="/verify-email" element={<Navigate to="/signup" replace />} />
             <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
             <Route path="/onboarding/pair" element={<PairingPage />} />
 

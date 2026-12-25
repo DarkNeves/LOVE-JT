@@ -1,4 +1,4 @@
-import type { CouplePost, CouplePostDeleteRequest, CouplePostInteraction, CreatePostInput } from '../types/domain';
+import type { CouplePost, CouplePostInteraction, CreatePostInput } from '../types/domain';
 import type { ApiClient, ApiEnvelope } from './http';
 import { isSessionDataAccessDenied } from '../utils/sessionDataCache';
 
@@ -195,18 +195,10 @@ export function createPostService(api: ApiClient) {
       return result.data;
     },
 
-    async requestDeletion(postId: string) {
-      const result = await api.post<ApiEnvelope<CouplePostDeleteRequest>>(
-        `/posts/${encodeURIComponent(postId)}/delete-requests`
-      );
-      invalidateProfileFeedCache();
-      return result.data;
-    },
-
-    async respondToDeletion(requestId: string, decision: 'approve' | 'reject') {
-      const result = await api.patch<ApiEnvelope<CouplePostDeleteRequest | { post_id: string; status: 'approved' }>>(
-        `/posts/delete-requests/${encodeURIComponent(requestId)}`,
-        { decision }
+    async deleteMemory(postId: string, photo?: { id: string | null; url: string }) {
+      const result = await api.request<ApiEnvelope<{ post_id: string; post_deleted: boolean }>>(
+        `/posts/${encodeURIComponent(postId)}`,
+        { method: 'DELETE', body: JSON.stringify({ confirmed: true, photo }) }
       );
       invalidateProfileFeedCache();
       return result.data;

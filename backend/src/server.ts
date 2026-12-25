@@ -75,6 +75,11 @@ app.use(cors(corsOptions));
 app.use(express.json({ limit: "20mb" })); // For JSON payloads
 app.use(express.urlencoded({ limit: "20mb", extended: true }));
 
+app.get("/project-access", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ access: "reserved", buildId: process.env.RENDER_GIT_COMMIT ?? null });
+});
+
 // Route mounting (OAuth routes don't need authentication)
 app.use("/spotify", SpotifyRouter);
 

@@ -64,6 +64,7 @@ export async function deleteRoom(attrs: {
     .from("room")
     .delete()
     .eq("room_id", attrs.room_id)
+    .eq("invite_closed", false)
     .or(
       `and(user_1.eq.${attrs.user_id},user_2.is.null),and(user_2.eq.${attrs.user_id},user_1.is.null)`
     )
@@ -77,7 +78,7 @@ export async function deleteRoom(attrs: {
 export async function fetchRoom(user_id: string) {
   const { data, error } = await supabase
     .from("room")
-    .select("room_id, user_1, user_2, filled, relationship_start_date")
+    .select("room_id, user_1, user_2, filled, relationship_start_date, single_member_access, invite_closed")
     .or(`user_1.eq.${user_id},user_2.eq.${user_id}`)
     .single();
 
@@ -124,7 +125,7 @@ export async function updateRelationshipStartDate(
     .from("room")
     .update({ relationship_start_date })
     .eq("room_id", room_id)
-    .select("room_id, user_1, user_2, filled, relationship_start_date")
+    .select("room_id, user_1, user_2, filled, relationship_start_date, single_member_access, invite_closed")
     .single();
 
   if (error) throw error;

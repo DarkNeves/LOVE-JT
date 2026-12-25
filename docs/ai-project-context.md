@@ -46,6 +46,7 @@ Os nomes de fonte sem caminho completo referem-se aos diretórios mapeados na [a
 3. Sala do casal é uma fronteira; eventos pessoais, cartões e anotações possuem fronteiras adicionais de owner/payer. Membership não dá acesso ao cartão privado do parceiro.
 4. `services/realtime.ts` cria canais por nome/sala e remove no cleanup. Nomes não são decoração: apresentações concorrentes precisam de ownership independente.
 5. Atualização de frontend e cache não autoriza escrita/ownership. Policies/RPCs e validators continuam necessários.
+6. A entrada reservada aplica um marcador administrativo do Supabase Auth em HTTP e Socket.IO. Visitantes e sessões sem acesso veem a tela de encerramento. Consulte a sequência de [publicação](deployment.md) antes de ativar a mudança.
 
 Veja [mapa de APIs](architecture.md) e [segurança](security-and-privacy.md), inclusive o limite atual do worker administrativo de Agenda.
 
@@ -57,6 +58,7 @@ Veja [mapa de APIs](architecture.md) e [segurança](security-and-privacy.md), in
 - **Agenda:** preserve timezone/data civil/instante, status, identidade de ocorrência, limites de expansão e coluna de propriedade imutável no update comum.
 - **Meta:** resultado oficial vem da RPC, não da animação. Conclusão tem um vínculo canônico de evento no SQL; não duplique no cliente.
 - **Mídia:** URL não prova propriedade. Memórias gerenciadas tem protocolo sign/upload/complete e asset ID; exclusão requer verificação de vínculo/owner.
+- **Exclusão de Memórias:** confirmação explícita de um membro ativo, com preparação persistida, limpeza Cloudinary e remoção final dos registros. Pedidos anteriores de dupla aprovação não podem disparar exclusões. Acesso individual à sala preservada usa marcação administrativa, mantém o ID e bloqueia o ingresso por convite antigo. [Produto](modules/product.md) · [Segurança](security-and-privacy.md).
 - **Recado:** persistência é autoritativa; falha de push não desfaz save. Navegue à Home somente após sucesso manual, sem perder draft em erro.
 
 Detalhes e exceções ficam nos guias, sem copiar cálculos para componentes ou inventar novas regras no texto.

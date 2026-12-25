@@ -1,4 +1,4 @@
-import supabase from "../../utils/supabase";
+import supabase, { getServiceRoleSupabaseClient } from "../../utils/supabase";
 
 export interface CouplePost {
   id: string;
@@ -19,7 +19,6 @@ export interface CouplePost {
   created_at: string;
   updated_at: string;
   interactions: CouplePostInteraction[];
-  delete_request: CouplePostDeleteRequest | null;
 }
 
 export type MemoryLayout = "single" | "split" | "stacked" | "feature" | "hero-pair" | "balanced" | "grid" | "mosaic";
@@ -45,7 +44,7 @@ export interface NewPostMedia {
   frame_zoom: number;
 }
 
-type CreatedPostRow = Omit<CouplePost, "media" | "interactions" | "delete_request">;
+type CreatedPostRow = Omit<CouplePost, "media" | "interactions">;
 
 const memoryAspectRatios = ["1:1", "3:4", "4:3", "9:16", "16:9"] as const;
 const memoryLayouts = ["single", "split", "stacked", "feature", "hero-pair", "balanced", "grid", "mosaic"] as const;
@@ -94,17 +93,6 @@ export interface CouplePostInteraction {
   updated_at: string;
 }
 
-export interface CouplePostDeleteRequest {
-  id: string;
-  post_id: string;
-  room_id: string;
-  requested_by: string;
-  status: "pending" | "approved" | "rejected";
-  responded_by: string | null;
-  created_at: string;
-  responded_at: string | null;
-}
-
 export interface ProfileFeedPage {
   items: CouplePost[];
   offset: number;
@@ -118,16 +106,11 @@ async function hydratePosts(posts: CreatedPostRow[]): Promise<CouplePost[]> {
   if (posts.length === 0) return [];
 
   const postIds = posts.map((post) => post.id);
-  const [interactionsResult, deleteRequestsResult, mediaResult] = await Promise.all([
+  const [interactionsResult, mediaResult] = await Promise.all([
     supabase
       .from("couple_post_interactions")
       .select("post_id, user_id, liked, favorited, updated_at")
       .in("post_id", postIds),
-    supabase
-      .from("couple_post_delete_requests")
-      .select("id, post_id, room_id, requested_by, status, responded_by, created_at, responded_at")
-      .in("post_id", postIds)
-      .eq("status", "pending"),
     supabase
       .from("couple_post_media")
       .select(mediaFields)
@@ -136,7 +119,6 @@ async function hydratePosts(posts: CreatedPostRow[]): Promise<CouplePost[]> {
   ]);
 
   if (interactionsResult.error) throw interactionsResult.error;
-  if (deleteRequestsResult.error) throw deleteRequestsResult.error;
   if (mediaResult.error) throw mediaResult.error;
   const interactionsByPost = new Map<string, CouplePostInteraction[]>();
   for (const interaction of (interactionsResult.data ?? []) as CouplePostInteraction[]) {
@@ -155,8 +137,6 @@ async function hydratePosts(posts: CreatedPostRow[]): Promise<CouplePost[]> {
     ...post,
     interactions: interactionsByPost.get(post.id) ?? [],
     media: mediaByPost.get(post.id) ?? [],
-    delete_request: ((deleteRequestsResult.data ?? []) as CouplePostDeleteRequest[])
-      .find((request) => request.post_id === post.id) ?? null,
   }));
 }
 
@@ -330,7 +310,6 @@ export async function insertPost(attrs: {
     updated_at: data.updated_at,
     media: media ?? [],
     interactions: [],
-    delete_request: null,
   };
 }
 
@@ -342,7 +321,7 @@ export async function getPostById(postId: string): Promise<CouplePost> {
 
   if (postResult.error) throw postResult.error;
   if (mediaResult.error) throw mediaResult.error;
-  return { ...postResult.data, media: mediaResult.data ?? [], interactions: [], delete_request: null } as CouplePost;
+  return { ...postResult.data, media: mediaResult.data ?? [], interactions: [] } as CouplePost;
 }
 
 export async function upsertPostInteraction(attrs: {
@@ -361,65 +340,24 @@ export async function upsertPostInteraction(attrs: {
   return data as CouplePostInteraction;
 }
 
-export async function createDeleteRequest(attrs: {
-  post_id: string;
-  room_id: string;
-  requested_by: string;
-}): Promise<CouplePostDeleteRequest> {
-  const { data, error } = await supabase
-    .from("couple_post_delete_requests")
-    .insert(attrs)
-    .select("id, post_id, room_id, requested_by, status, responded_by, created_at, responded_at")
-    .single();
-  if (error) throw error;
-  return data as CouplePostDeleteRequest;
+export interface MemoryPhotoDeletion {
+  id: string | null;
+  url: string;
 }
 
-export async function getDeleteRequest(requestId: string): Promise<CouplePostDeleteRequest> {
-  const { data, error } = await supabase
-    .from("couple_post_delete_requests")
-    .select("id, post_id, room_id, requested_by, status, responded_by, created_at, responded_at")
-    .eq("id", requestId)
-    .single();
+export async function processMemoryDeletion(
+  postId: string,
+  actor: string,
+  photo?: MemoryPhotoDeletion,
+  operationId?: string
+) {
+  const { data, error } = await getServiceRoleSupabaseClient().rpc("process_couple_post_deletion", {
+    p_post_id: postId,
+    p_actor: actor,
+    p_photo_id: photo?.id ?? null,
+    p_photo_url: photo?.url ?? null,
+    p_operation_id: operationId ?? null,
+  });
   if (error) throw error;
-  return data as CouplePostDeleteRequest;
-}
-
-export async function rejectDeleteRequest(requestId: string, respondedBy: string) {
-  const { data, error } = await supabase
-    .from("couple_post_delete_requests")
-    .update({ status: "rejected", responded_by: respondedBy, responded_at: new Date().toISOString() })
-    .eq("id", requestId)
-    .eq("status", "pending")
-    .select("id, post_id, room_id, requested_by, status, responded_by, created_at, responded_at")
-    .single();
-  if (error) throw error;
-  return data as CouplePostDeleteRequest;
-}
-
-export async function approveDeleteRequest(requestId: string, respondedBy: string) {
-  const { data, error } = await supabase
-    .from("couple_post_delete_requests")
-    .update({ status: "approved", responded_by: respondedBy, responded_at: new Date().toISOString() })
-    .eq("id", requestId)
-    .eq("status", "pending")
-    .select("id, post_id, room_id, requested_by, status, responded_by, created_at, responded_at")
-    .single();
-  if (error) throw error;
-  return data as CouplePostDeleteRequest;
-}
-
-export async function reopenApprovedDeleteRequest(requestId: string, respondedBy: string) {
-  const { error } = await supabase
-    .from("couple_post_delete_requests")
-    .update({ status: "pending", responded_by: null, responded_at: null })
-    .eq("id", requestId)
-    .eq("status", "approved")
-    .eq("responded_by", respondedBy);
-  if (error) throw error;
-}
-
-export async function deletePost(postId: string) {
-  const { error } = await supabase.from("couple_posts").delete().eq("id", postId);
-  if (error) throw error;
+  return data;
 }

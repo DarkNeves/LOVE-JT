@@ -174,6 +174,8 @@ export interface Room {
   user_1: string | null;
   user_2?: string | null;
   filled: boolean;
+  single_member_access?: boolean;
+  invite_closed?: boolean;
   relationship_start_date?: string | null;
   created_at?: string;
 }
@@ -197,7 +199,6 @@ export interface CouplePost {
   created_at: string;
   updated_at: string;
   interactions?: CouplePostInteraction[];
-  delete_request?: CouplePostDeleteRequest | null;
 }
 
 export type MemoryAspectRatio = '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
@@ -222,17 +223,6 @@ export interface CouplePostInteraction {
   liked: boolean;
   favorited: boolean;
   updated_at: string;
-}
-
-export interface CouplePostDeleteRequest {
-  id: string;
-  post_id: string;
-  room_id: string;
-  requested_by: string;
-  status: 'pending' | 'approved' | 'rejected';
-  responded_by: string | null;
-  created_at: string;
-  responded_at: string | null;
 }
 
 export interface CoupleNote {

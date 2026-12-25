@@ -24,9 +24,17 @@ No editor próprio, Trocar capa e Remover capa ficam juntos no canto superior da
 
 [`MemoryComposerPage`](../../web/src/features/memories/MemoryComposerPage.tsx) cria publicações com até dez imagens. `MemoryMediaLayout` e `utils/memoryDisplay.ts` preservam ordem, layout e enquadramento. Proporções: `1:1`, `3:4`, `4:3`, `9:16`, `16:9`; compatibilidade de layout depende da quantidade de fotos.
 
-Existe ajuste individual de enquadramento/corte no compositor, com foto selecionada, zoom/posição e salvar/cancelar. Não equivale a uma API geral de edição posterior de publicações. `postsRoutes` contém listagem, criação, interações e pedidos/respostas de exclusão, sem PATCH genérico de publicação. Evite documentar “editar qualquer memória” sem novo contrato.
+Existe ajuste individual de enquadramento/corte no compositor, com foto selecionada, zoom/posição e salvar/cancelar. A API expõe listagem, criação, interações e exclusão, com regras próprias para cada operação.
 
-Feed/galeria e visualizadores usam `MemoriesPage`, `MemoryCardVisual`, `MemoryPhotoViewer`, `GalleryPhotoViewer`, hooks de buffer/swipe/gestos e ações de mídia. Curtidas e favoritos são por usuário; exclusão usa o processo autorizado do backend, não remoção direta pelo URL.
+Feed/galeria e visualizadores usam `MemoriesPage`, `MemoryCardVisual`, `MemoryPhotoViewer`, `GalleryPhotoViewer`, hooks de buffer/swipe/gestos e ações de mídia. Curtidas e favoritos são por usuário.
+
+### Exclusão com confirmação individual
+
+`DELETE /posts/:postId` exige sessão válida, membership ativo e confirmação explícita. Um membro pode excluir a publicação inteira pelo menu da memória ou a foto selecionada no visualizador quando há outras fotos. A exclusão da última foto exige confirmar a exclusão da publicação. Se a foto de capa for removida, a próxima assume a capa com seu enquadramento e o layout é ajustado à quantidade restante.
+
+A API usa um registro de operação por publicação. Confere o vínculo das imagens, solicita a remoção no Cloudinary com invalidação do CDN e só então conclui a exclusão dos registros. Uma nova tentativa da mesma ação retoma a operação se houver falha intermediária. Arquivos ainda referenciados por outros registros são preservados. Mídia antiga é elegível quando a URL armazenada e o identificador correspondem à conta Cloudinary configurada. Pedidos antigos não iniciam exclusões.
+
+As alterações dependem das migrations de acesso individual e confirmação única. A política de exclusão de conquistas da Meta do mês continua descrita em sua própria seção.
 
 `MemoryShareStudio`/`memoryShareArtwork` permitem compor exportação, proporção/templates, opções de legenda/data e download/share conforme capacidade do navegador. Saída animada/presença deve limpar seleção no momento correto. Preserve qualidade, framing, imagem já disponível, iOS/WebKit e descarte de recursos; não recrie viewers para cada tela.
 

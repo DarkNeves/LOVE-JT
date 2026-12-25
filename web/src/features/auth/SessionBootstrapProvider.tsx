@@ -14,7 +14,7 @@ import { subscribeToRoomChanges } from '../../services/realtime';
 import {
   clearPendingRoomCleanup,
   getPartnerId,
-  isValidPairedRoom,
+  canAccessRoom,
   readPendingRoomCleanup
 } from '../../services/rooms';
 import type { AppUser, Room } from '../../types/domain';
@@ -25,6 +25,7 @@ import { useSupabaseAuth } from './SupabaseAuthProvider';
 export type BootstrapStatus =
   | 'auth-loading'
   | 'signed-out'
+  | 'closed'
   | 'loading'
   | 'needs-profile'
   | 'needs-room'
@@ -97,7 +98,7 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
     : '';
 
   const acceptRoomContext = useCallback((room: Room | null) => {
-    const next = JSON.stringify([userId, room?.room_id, room?.user_1, room?.user_2, room?.filled]);
+    const next = JSON.stringify([userId, room?.room_id, room?.user_1, room?.user_2, room?.filled, room?.single_member_access]);
     if (roomContextRef.current === next) return false;
     roomContextRef.current = next;
     invalidateReads();
@@ -150,7 +151,7 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
         if ('error' in result) throw result.error;
         const room = result.room;
         const contextChanged = acceptRoomContext(room);
-        if (!isValidPairedRoom(room, userId)) {
+        if (!canAccessRoom(room, userId)) {
           resolvedServicesRef.current = users;
           setIsInitialBootstrap(false);
           setState({ status: 'needs-room', user: appUser, room, partner: null, error: null });
@@ -170,7 +171,9 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
           acceptRoomContext(null);
           resolvedServicesRef.current = users;
           setIsInitialBootstrap(false);
-          setState({ status: 'error', user: null, room: null, partner: null, error: error.message });
+          const closed = error.status === 403 && typeof error.details === 'object'
+            && error.details !== null && 'code' in error.details && error.details.code === 'PROJECT_CLOSED';
+          setState({ status: closed ? 'closed' : 'error', user: null, room: null, partner: null, error: closed ? null : error.message });
           return;
         }
         if (options?.silent) return;
@@ -205,7 +208,7 @@ export function SessionBootstrapProvider({ children }: PropsWithChildren) {
     requestIdRef.current += 1;
     const contextChanged = acceptRoomContext(room);
     setState((current) => {
-      if (current.status === 'ready' && userId && !isValidPairedRoom(room, userId)) {
+      if (current.status === 'ready' && userId && !canAccessRoom(room, userId)) {
         return { ...current, status: 'needs-room', room, partner: null };
       }
       return { ...current, room, ...(contextChanged ? { status: 'loading' as const, partner: null } : {}) };

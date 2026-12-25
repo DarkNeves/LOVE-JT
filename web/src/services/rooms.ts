@@ -1,10 +1,11 @@
 import type { Room } from '../types/domain';
 import { ApiError, type ApiClient, type ApiEnvelope } from './http';
 
-export function isValidPairedRoom(room: Room | null | undefined, userId: string): room is Room {
+export function canAccessRoom(room: Room | null | undefined, userId: string): room is Room {
   if (!room?.room_id?.trim() || room.filled !== true) return false;
   const members = [room.user_1, room.user_2].filter((member): member is string => Boolean(member));
-  return members.length === 2 && members.includes(userId);
+  const expectedMembers = room.single_member_access === true ? 1 : 2;
+  return members.length === expectedMembers && members.includes(userId);
 }
 
 export function getPartnerId(room: Room, userId: string) {

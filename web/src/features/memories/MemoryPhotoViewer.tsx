@@ -1,9 +1,10 @@
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion';
-import { Download, Send, X } from 'lucide-react';
+import { Download, Send, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useDialogFocus } from '../../components/common/useDialogFocus';
+import { MemoryDeleteControls } from './MemoryDeleteControls';
 import { useMemoryPhotoActions } from './useMemoryPhotoActions';
 import { useMemoryViewerGestures } from './useMemoryViewerGestures';
 
@@ -17,9 +18,10 @@ export interface MemoryViewerPhoto {
   position: number;
 }
 
-function MemoryPhotoViewerPanel({ photo, onClose }: {
+function MemoryPhotoViewerPanel({ photo, onClose, onDeletePhoto }: {
   photo: MemoryViewerPhoto;
   onClose: () => void;
+  onDeletePhoto?: () => Promise<void>;
 }) {
   const isPresent = useIsPresent();
   const reduceMotion = useReducedMotion();
@@ -27,6 +29,7 @@ function MemoryPhotoViewerPanel({ photo, onClose }: {
   const viewportRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [imageFailed, setImageFailed] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { action, feedback, runAction } = useMemoryPhotoActions(photo, isPresent);
 
   useDialogFocus(panelRef, true, onClose, false);
@@ -88,21 +91,31 @@ function MemoryPhotoViewerPanel({ photo, onClose }: {
           <button type="button" aria-label="Compartilhar foto aberta" disabled={Boolean(action) || !isPresent} onClick={() => void runAction('share')}>
             <Send size={18} /><span>{action === 'share' ? 'Preparando…' : 'Compartilhar'}</span>
           </button>
+          {onDeletePhoto ? (
+            <button type="button" aria-label="Apagar esta foto" disabled={Boolean(action) || !isPresent}
+              onClick={() => setConfirmingDelete(true)}>
+              <Trash2 size={18} /><span>Apagar</span>
+            </button>
+          ) : null}
         </div>
+        {confirmingDelete && onDeletePhoto && isPresent ? (
+          <MemoryDeleteControls photoOnly onDelete={onDeletePhoto} onDismiss={() => setConfirmingDelete(false)} />
+        ) : null}
       </footer>
     </motion.div>
   );
 }
 
-export function MemoryPhotoViewer({ photo, isOpen, onClose, onExitComplete }: {
+export function MemoryPhotoViewer({ photo, isOpen, onClose, onExitComplete, onDeletePhoto }: {
   photo: MemoryViewerPhoto | null;
   isOpen: boolean;
   onClose: () => void;
+  onDeletePhoto?: () => Promise<void>;
   onExitComplete: () => void;
 }) {
   return createPortal(
     <AnimatePresence onExitComplete={onExitComplete}>
-      {photo && isOpen ? <MemoryPhotoViewerPanel key={photo.id} photo={photo} onClose={onClose} /> : null}
+      {photo && isOpen ? <MemoryPhotoViewerPanel key={photo.id} photo={photo} onClose={onClose} onDeletePhoto={onDeletePhoto} /> : null}
     </AnimatePresence>,
     document.body,
   );

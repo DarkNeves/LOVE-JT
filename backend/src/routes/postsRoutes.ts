@@ -4,8 +4,7 @@ import {
   createPost,
   fetchProfileFeed,
   fetchPosts,
-  requestPostDeletion,
-  respondToPostDeletion,
+  deleteMemory,
   updatePostInteraction,
 } from "../controllers/postsController";
 
@@ -15,7 +14,6 @@ router.get("/profile-feed", fetchProfileFeed);
 router.get("/", fetchPosts);
 router.post("/", createPost);
 router.put("/:postId/interactions", updatePostInteraction);
-router.post("/:postId/delete-requests", requestPostDeletion);
-router.patch("/delete-requests/:requestId", respondToPostDeletion);
+router.delete("/:postId", deleteMemory);
 
 export default router;

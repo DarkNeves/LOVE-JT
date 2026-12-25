@@ -37,6 +37,8 @@ O boot testa conectividade e colunas de `users` com cliente administrativo antes
 
 Mudanças de contrato podem exigir coordenar API, web e DB. Evite publicar consumidor de coluna/RPC nova antes da existência do contrato remoto.
 
+Para publicar o encerramento do acesso público e preservar uma sala existente, confirme no catálogo de produção as referências e ações de exclusão de `auth.users`, `public.users` e da sala. Confirme a conta remanescente pelo vínculo e confira a contagem de publicações. Atribua `app_metadata.love_jt_private_access = true` somente à conta autorizada e verifique a leitura do marcador antes de publicar a API. Publique as migrations de sala e Memórias antes do código que usa o novo contrato. O endpoint público `/project-access` informa a política de acesso publicada e o identificador de build do Render quando disponível. Antes de desvincular contas, verifique a entrada reservada e o aviso de encerramento. A desvinculação e revogação de sessões têm seu próprio procedimento administrativo. A ativação das migrations não apaga fotos nem publicações.
+
 ## Banco, seeds e funções
 
 Push de Git não executa SQL nem publica Edge Functions. Não há inventário remoto verificado nesta tarefa; migrations locais não equivalem a migrations aplicadas. Os históricos divergem, inclusive sobre Agenda e a confirmação financeira `202610120003`; não reutilize um status antigo como estado atual.

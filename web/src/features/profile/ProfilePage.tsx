@@ -441,13 +441,18 @@ export function ProfilePage({ view, onRequestClose }: { view: ProfileSettingsVie
             <button className="partner-card" type="button" onClick={() => setProfileSheetTarget('partner')}><Avatar src={partner?.photo_url} name={partner?.username} size="lg" /><div><small>Conectado com</small><strong>{partner?.username ?? 'Seu amor'}</strong></div><span className="status-pill"><i /> Conectados</span></button>
             <dl className="info-list">
               <div><dt>Começaram em</dt><dd>{formatDateOnly(room?.relationship_start_date) ?? 'Ainda não informado'}</dd></div>
-              <div><dt>Código do espaço</dt><dd><code>{room?.room_id ?? '—'}</code>{room?.room_id ? <button type="button" onClick={() => void copyRoomCode()} aria-label="Copiar código do espaço">{copied ? <Check size={16} /> : <Clipboard size={16} />}</button> : null}</dd></div>
+              {room?.invite_closed ? <div><dt>Convites</dt><dd>Encerrados</dd></div> : (
+                <div><dt>Código do espaço</dt><dd><code>{room?.room_id ?? '—'}</code>{room?.room_id ? <button type="button" onClick={() => void copyRoomCode()} aria-label="Copiar código do espaço">{copied ? <Check size={16} /> : <Clipboard size={16} />}</button> : null}</dd></div>
+              )}
             </dl>
           </div>
         </section>
         <section className="settings-content-card settings-content-card--danger">
           <SettingsCardHeader icon={HeartHandshake} title="Conta" description={memberSince ? `No Love JT desde ${memberSince}.` : 'Sua conta Love JT.'} />
-          <div className="account-actions"><Button variant="secondary" icon={<LogOut size={17} />} onClick={() => void signOut()}>Sair da conta</Button><Button variant="danger" icon={<UsersRound size={17} />} isLoading={isPreparingLeave} onClick={() => void prepareLeave()}>Sair do espaço compartilhado</Button></div>
+          <div className="account-actions">
+            <Button variant="secondary" icon={<LogOut size={17} />} onClick={() => void signOut()}>Sair da conta</Button>
+            {!room?.single_member_access ? <Button variant="danger" icon={<UsersRound size={17} />} isLoading={isPreparingLeave} onClick={() => void prepareLeave()}>Sair do espaço compartilhado</Button> : null}
+          </div>
         </section>
         <Modal isOpen={leaveOpen} onClose={() => setLeaveOpen(false)} title="Sair do espaço de vocês?" description={leaveWillDeleteContent ? 'Você é a última pessoa neste espaço. Confirmar remove a sala, as memórias e o recado compartilhado dela.' : 'Sua conta será desconectada e voltará à etapa de conexão. O espaço compartilhado permanece com seu amor.'} size="sm" footer={<><Button variant="ghost" onClick={() => setLeaveOpen(false)} disabled={isLeaving}>Cancelar</Button><Button variant="danger" isLoading={isLeaving} onClick={() => void leaveSpace()}>Confirmar saída</Button></>}><p className="modal-warning">Confirme apenas se você realmente quer desconectar sua conta deste casal.</p></Modal>
         <PartnerProfileSheet user={partner} isOwnProfile={false} isOpen={profileSheetTarget === 'partner'} onClose={() => setProfileSheetTarget(null)} />
