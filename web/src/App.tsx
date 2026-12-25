@@ -1,6 +1,5 @@
 import { BrowserRouter } from 'react-router-dom';
 
-import { NetworkStatus } from './components/common/NetworkStatus';
 import { SessionBootstrapProvider } from './features/auth/SessionBootstrapProvider';
 import { AppServicesProvider } from './services/AppServicesProvider';
 import { LoveThemeProvider } from './theme/LoveThemeProvider';
@@ -14,19 +13,18 @@ export function App() {
   return (
     <BrowserRouter>
       <LoveThemeProvider>
-        <PwaUpdateProvider>
-          <PwaInstallProvider>
-            <SupabaseAuthProvider>
-              <AppServicesProvider>
-                <SessionBootstrapProvider>
+        <PwaInstallProvider>
+          <SupabaseAuthProvider>
+            <AppServicesProvider>
+              <SessionBootstrapProvider>
+                <PwaUpdateProvider>
                   <AppearanceAccountSync />
-                  <NetworkStatus />
                   <AppRouter />
-                </SessionBootstrapProvider>
-              </AppServicesProvider>
-            </SupabaseAuthProvider>
-          </PwaInstallProvider>
-        </PwaUpdateProvider>
+                </PwaUpdateProvider>
+              </SessionBootstrapProvider>
+            </AppServicesProvider>
+          </SupabaseAuthProvider>
+        </PwaInstallProvider>
       </LoveThemeProvider>
     </BrowserRouter>
   );

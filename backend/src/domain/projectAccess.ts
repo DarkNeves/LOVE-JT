@@ -1,8 +1,12 @@
+import { getServiceRoleSupabaseClient } from '../../utils/supabase';
+
 export const projectClosed = {
   code: 'PROJECT_CLOSED',
   error: 'Este projeto foi encerrado.'
 };
 
-export function hasPrivateProjectAccess(user: { app_metadata: Record<string, unknown> }) {
-  return user.app_metadata.love_jt_private_access === true;
+export async function hasPrivateProjectAccess(userId: string) {
+  const { data, error } = await getServiceRoleSupabaseClient().rpc('love_jt_is_owner', { p_user_id: userId });
+  if (error) throw error;
+  return data === true;
 }

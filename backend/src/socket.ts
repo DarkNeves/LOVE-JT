@@ -129,14 +129,19 @@ export default function socketHandler(io: Server) {
       : '';
     if (!token) return next(new Error('Autenticação necessária.'));
 
-    const { data, error } = await supabaseAuth.auth.getUser(token);
-    if (error || !data.user) return next(new Error('Sessão inválida ou expirada.'));
-    if (!hasPrivateProjectAccess(data.user)) return next(new Error(projectClosed.error));
+    try {
+      const { data, error } = await supabaseAuth.auth.getUser(token);
+      if (error || !data.user) return next(new Error('Sessão inválida ou expirada.'));
+      if (!await hasPrivateProjectAccess(data.user.id)) return next(new Error(projectClosed.error));
 
-    const authenticatedSocket = socket as AuthenticatedSocket;
-    authenticatedSocket.data.userId = data.user.id;
-    authenticatedSocket.data.supabase = createAuthenticatedSupabaseClient(token);
-    next();
+      const authenticatedSocket = socket as AuthenticatedSocket;
+      authenticatedSocket.data.userId = data.user.id;
+      authenticatedSocket.data.supabase = createAuthenticatedSupabaseClient(token);
+      next();
+    } catch (error) {
+      console.error('socket_authentication_failed', safeErrorMetadata(error));
+      next(new Error('Não foi possível validar a sessão.'));
+    }
   });
 
   io.on('connection', (socket: AuthenticatedSocket) => {

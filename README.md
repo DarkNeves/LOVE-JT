@@ -12,7 +12,7 @@ A rodada local de [oito melhorias de Finanças/UI](docs/love-jt-eight-finance-ux
 
 ## Comece por aqui
 
-O acesso público foi encerrado. A entrada reservada abre a Home quando a conta autenticada já pertence a uma sala ativa, inclusive com um único membro. A tela de pareamento também pode oferecer uma atualização da PWA. [Acesso e atualização](docs/modules/pwa.md).
+O acesso público apresenta a página de encerramento. A entrada reservada abre a Home para a conta autorizada quando ela já pertence à sua sala ativa, inclusive com um único membro. A publicação da nova proteção exige a migration de acesso e a configuração do Supabase Auth. [Sequência de publicação](docs/deployment.md).
 
 Correção de [animação dos seletores móveis](docs/love-jt-mobile-selector-animation-performance.md): categorias, ordenação, cartões/parcelas e resumo com filtros usam transform completo elegível à animação nativa e backdrop em camada independente. Na preparação da entrega autorizada, typecheck e build web foram executados com sucesso, com PWA gerada; npm audit retornou zero vulnerabilidades. Percursos, tempos, teclado e alça permanecem. Fluidez Android e deployment ainda exigem confirmação.
 

@@ -61,7 +61,7 @@ export function PasswordRecoveryPage() {
 
   const resetPassword = async (event: FormEvent) => {
     event.preventDefault();
-    if (!session || !password) return;
+    if (!isPasswordRecovery || !session || !password) return;
     if (password !== passwordConfirmation) {
       setError('As senhas não coincidem.');
       return;

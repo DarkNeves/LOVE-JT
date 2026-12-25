@@ -28,6 +28,8 @@ O provider resolve o snapshot na montagem de produção. Não há polling contí
 
 O aviso aparece quando há um build pendente e a Home está pronta ou a tela de pareamento está aberta. Isso permite atualizar uma versão que encaminhou o usuário para o pareamento antes de conseguir abrir a Home. “Depois” dispensa o aviso durante a vida do documento; não é preferência persistida definitiva. “Atualizar agora” abre overlay com controle de foco e impede submissões paralelas.
 
+A tela de encerramento deixa os controles de atualização fora da experiência de quem não tem autorização. O mesmo Service Worker continua registrado e a conta liberada mantém o fluxo de sessão, atualização e instalação.
+
 Uma versão instalada anterior a esse ajuste ainda segue a política antiga de aviso. Para liberar o worker em espera nessa versão, feche o aplicativo e as abas do Love JT e abra novamente. O fluxo usa a mesma instalação e mantém a sessão e os dados.
 
 ## Ativar e recarregar com segurança

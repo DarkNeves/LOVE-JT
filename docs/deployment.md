@@ -41,6 +41,17 @@ Para publicar o encerramento do acesso público e preservar uma sala existente, 
 
 ## Banco, seeds e funções
 
+### Publicar a página de encerramento e o acesso por ID
+
+1. Confirme a conta ativa marcada, o vínculo com a sala preservada e a ausência de um hook PostgREST preexistente. A migration `20261225051657_restrict_love_jt_to_owner.sql` fixa o ID e instala as proteções do banco sem regravar conta, sala ou conteúdo.
+2. Em **Authentication → General**, desative **Allow new users to sign up** e **Allow anonymous sign-ins**. Em **Auth Hooks**, habilite **Before User Created** com `love_jt_private.reject_new_account` e **Custom Access Token** com `love_jt_private.only_owner_access_token`. Preserve o provider de e-mail e a URL de recuperação já configurada.
+3. Confira que a sessão existente do titular continua consultando a API e que o Auth consegue renovar seu token. Valide a recusa de outro ID e de cadastros. Confira se o projeto já tem hooks configurados antes de alterar as opções.
+4. Publique a web, a API e a Edge Function `note-updates` depois da migration. Verifique a página pública sem sessão, a rota reservada, as rotas internas e a PWA.
+
+Os ajustes de Auth também podem ser aplicados pelo endpoint `PATCH /v1/projects/{ref}/config/auth`, com `disable_signup: true`, `external_anonymous_users_enabled: false`, os campos `hook_before_user_created_enabled` e `hook_custom_access_token_enabled` em `true` e os respectivos campos `_uri` no formato `pg-functions://postgres/love_jt_private/<função>`. [Configuração de Auth](https://supabase.com/docs/reference/api/v1-update-auth-service-config) · [Auth Hooks](https://supabase.com/docs/guides/auth/auth-hooks)
+
+### Procedimentos gerais
+
 Push de Git não executa SQL nem publica Edge Functions. Não há inventário remoto verificado nesta tarefa; migrations locais não equivalem a migrations aplicadas. Os históricos divergem, inclusive sobre Agenda e a confirmação financeira `202610120003`; não reutilize um status antigo como estado atual.
 
 Para disponibilizar a exclusão manual de metas, aplique somente `20261225042500_monthly_goal_deletion.sql` antes da publicação da API e da web. A migration cria o plano de exclusão e as permissões, sem apagar registros ou arquivos. O catálogo de produção consultado para esta entrega ainda não tem a coluna de vínculo da Agenda. A publicação da exclusão de metas não aplica a migration histórica da Agenda nem modifica os eventos existentes.

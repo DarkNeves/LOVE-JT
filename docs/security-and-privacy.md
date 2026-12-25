@@ -10,7 +10,9 @@ O frontend atual usa Supabase Auth por e-mail/senha, recuperação e sessão per
 
 `backend/src/middleware/auth.ts` valida Bearer com `getUser`, deriva `req.user`, instala cliente autenticado em contexto por requisição e rejeita sessão inválida. O proxy em `backend/utils/supabase.ts` preserva a identidade para RLS/RPC. Service role é separado e server-side; bypass de RLS exige escopo e verificação explícitos.
 
-O acesso reservado exige `app_metadata.love_jt_private_access = true` na conta verificada pelo Supabase Auth. HTTP e Socket.IO aplicam a mesma regra aos seus fluxos autenticados. A tela pública de encerramento oferece a entrada reservada e mantém a recuperação de senha. A conta deve ser identificada e habilitada administrativamente antes da publicação. Esse controle complementa as permissões do banco e as fronteiras de membership.
+O acesso reservado valida o ID retornado pelo Supabase Auth. A migration `20261225051657_restrict_love_jt_to_owner.sql` fixa uma única conta ativa na tabela privada a partir da marca administrativa anterior e da sala preservada. O ID fica no banco. HTTP, Socket.IO, download por ticket e a função de Recado usam a mesma verificação. O PostgREST verifica o ID antes de servir tabelas e RPCs, e políticas restritivas do banco somam a mesma checagem às permissões existentes de Realtime e Storage.
+
+A rota reservada mantém login, recuperação e sessão do titular. A página pública contém a marca e a mensagem de encerramento, sem controles de entrada. Para recusar cadastros e tokens de outras contas no Supabase Auth, habilite os hooks registrados pela migration e ajuste a configuração do projeto antes do deploy. O acesso a arquivos já conhecidos por URLs públicas de um CDN segue as regras do provedor de mídia.
 
 | Dado | Fronteira a preservar |
 | --- | --- |

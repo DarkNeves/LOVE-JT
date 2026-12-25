@@ -45,7 +45,7 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
       res.status(401).json({ error: 'Sessão inválida ou expirada.' });
       return;
     }
-    if (!hasPrivateProjectAccess(data.user)) {
+    if (!await hasPrivateProjectAccess(data.user.id)) {
       res.status(403).json(projectClosed);
       return;
     }

@@ -6,6 +6,8 @@ Registro em português. Versão do pacote web não implica release: o aplicativo
 
 ### Adicionado
 
+- Página pública de encerramento responsiva com a marca Love JT. A entrada permanece numa rota reservada. A API e o Supabase passam a conferir o ID fixado da conta autorizada, com bloqueio de cadastros nos hooks de Auth. Exige ativação coordenada antes do deploy.
+
 - Meta do mês permite excluir manualmente uma meta ou todas as metas da sala, com confirmação individual. A API remove no Cloudinary as fotos exclusivas confirmadas, preserva arquivos compartilhados e permite retomar a mesma exclusão após falha. Requer migration, API e web atualizadas.
 
 - Tela pública de encerramento com entrada reservada e validação da conta autorizada na API e no Socket.IO.

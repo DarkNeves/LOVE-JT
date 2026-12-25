@@ -206,11 +206,12 @@ actions.downloadImageCollection(['photo-a', 'photo-b'], '2026-10-05', 'memoria')
   assert.equal(createdBlobs.length, 4, 'Native download creates no original-image Blob');
 
   // Native ticket is scoped, signed, expires, and rechecks access before fetching.
-  let allowed = true, upstreamCalls = 0, now = Date.now();
+  let allowed = true, accountAllowed = true, upstreamCalls = 0, now = Date.now();
   class DownloadClock extends Date { static now() { return now; } }
   const photoId = '11111111-1111-4111-8111-111111111111';
   const media = load('../backend/src/services/mediaDownloadService.ts', {
     'node:crypto': require('node:crypto'),
+    '../domain/projectAccess': { async hasPrivateProjectAccess(user) { return accountAllowed && user === 'self'; } },
     '../models/mediaDownloadModel': { async findAccessibleImage(id, kind, user) {
       return allowed && id === photoId && kind === 'memoria' && user === 'self'
         ? 'https://res.cloudinary.com/test-cloud/image/upload/v1/photo.jpg' : null;
@@ -232,6 +233,10 @@ actions.downloadImageCollection(['photo-a', 'photo-b'], '2026-10-05', 'memoria')
   await assert.rejects(media.fetchDownload(ticket, new AbortController().signal));
   assert.equal(upstreamCalls, 0, 'Revoked membership prevents fetching');
   allowed = true;
+  accountAllowed = false;
+  await assert.rejects(media.fetchDownload(ticket, new AbortController().signal));
+  assert.equal(upstreamCalls, 0, 'A valid ticket does not bypass the owner allowlist');
+  accountAllowed = true;
   const downloaded = await media.fetchDownload(ticket, new AbortController().signal);
   assert.equal(downloaded.mime, 'image/jpeg');
   assert.match(downloaded.filename, /^[a-z0-9-]+\.jpg$/);

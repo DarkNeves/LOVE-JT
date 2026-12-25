@@ -45,6 +45,9 @@ Deno.serve(async (request) => {
   const { data: authData, error: authError } = await supabase.auth.getUser(userAccessToken);
   const actorUserId = authData.user?.id;
   if (authError || !actorUserId) return response(401, { error: "Unauthorized" });
+  const { data: ownerAccess, error: accessError } = await supabase.rpc("love_jt_is_owner", { p_user_id: actorUserId });
+  if (accessError) return response(503, { error: "Could not verify access" });
+  if (ownerAccess !== true) return response(403, { error: "Access denied" });
 
   const input = await request.json().catch(() => ({})) as NotePushRequest;
   if (!input.note_id || !input.room_id || !input.updated_at) {

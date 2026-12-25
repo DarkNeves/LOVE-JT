@@ -6,6 +6,7 @@ import { Brand } from '../../components/common/Brand';
 import { Button } from '../../components/common/Button';
 import { PageTransition } from '../../components/motion/LoveMotion';
 import { supabase } from '../../services/supabase';
+import { privateRecoveryPath } from './privateEntryPath';
 
 export function AuthPage() {
   const [email, setEmail] = useState('');
@@ -55,7 +56,7 @@ export function AuthPage() {
                 <span>Senha</span>
                 <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required />
               </label>
-              <Link className="auth-form-link" to="/forgot-password">Esqueci minha senha</Link>
+              <Link className="auth-form-link" to={privateRecoveryPath}>Esqueci minha senha</Link>
               {error ? <p className="form-error" role="alert">{error}</p> : null}
               <Button fullWidth type="submit" isLoading={isSubmitting}>Entrar</Button>
             </form>

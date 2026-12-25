@@ -46,7 +46,7 @@ Os nomes de fonte sem caminho completo referem-se aos diretórios mapeados na [a
 3. Sala do casal é uma fronteira; eventos pessoais, cartões e anotações possuem fronteiras adicionais de owner/payer. Membership não dá acesso ao cartão privado do parceiro.
 4. `services/realtime.ts` cria canais por nome/sala e remove no cleanup. Nomes não são decoração: apresentações concorrentes precisam de ownership independente.
 5. Atualização de frontend e cache não autoriza escrita/ownership. Policies/RPCs e validators continuam necessários.
-6. A entrada reservada aplica um marcador administrativo do Supabase Auth em HTTP e Socket.IO. Visitantes e sessões sem acesso veem a tela de encerramento. Consulte a sequência de [publicação](deployment.md) antes de ativar a mudança.
+6. A entrada reservada usa o ID da conta fixado no banco para HTTP, Socket.IO e Data API. A marca administrativa anterior só identifica a conta na migration. Visitantes e sessões sem autorização veem a página de encerramento, e os hooks do Auth restringem cadastro e emissão de tokens quando habilitados. Consulte a sequência de [publicação](deployment.md) antes de ativar a mudança.
 7. O bootstrap abre a Home para a conta autenticada que consta como membro de uma sala ativa. A sala pode ter um único membro. O pareamento atende salas temporárias e contas sem sala, e admite o aviso de atualização da PWA como saída de uma versão antiga.
 
 Veja [mapa de APIs](architecture.md) e [segurança](security-and-privacy.md), inclusive o limite atual do worker administrativo de Agenda.

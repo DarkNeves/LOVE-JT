@@ -3,6 +3,7 @@ import { useReducedMotion } from 'framer-motion';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AppShell } from '../layouts/AppShell';
+import { NetworkStatus } from '../components/common/NetworkStatus';
 import { BootPresentationContext } from '../components/common/BootPresentationContext';
 import { useRouteLayerFocus } from '../components/common/useDialogFocus';
 import { useAnimatedRouteBack } from '../components/common/useAnimatedRouteBack';
@@ -183,7 +184,7 @@ export function AppRouter() {
   const location = useLocation();
   const navigate = useNavigate();
   const { status, isInitialBootstrap, user, partner, room, userId } = useSessionBootstrap();
-  const { status: authStatus } = useSupabaseAuth();
+  const { status: authStatus, isPasswordRecovery } = useSupabaseAuth();
   const pathname = location.pathname;
   const creationOverlay = creationOverlayMode(location);
   const creationBackground = creationOverlay?.backgroundLocation;
@@ -210,18 +211,18 @@ export function AppRouter() {
     document.documentElement.classList.add('has-creation-route-overlay');
     return () => document.documentElement.classList.remove('has-creation-route-overlay');
   }, [Boolean(creationOverlay)]);
-  const isBootstrapLoading = authStatus === 'loading' || status === 'auth-loading'
-    || (status === 'loading' && pathname !== '/reset-password');
+  const isBootstrapLoading = authStatus === 'loading' || status === 'auth-loading' || status === 'loading';
   const [showWakeExperience, setShowWakeExperience] = useState(isBootstrapLoading);
   const [isWakeExiting, setIsWakeExiting] = useState(false);
   const [homePrepared, setHomePrepared] = useState(false);
   const reduceMotion = useReducedMotion();
   const expectedRoom = room?.single_member_access === true || room?.invite_closed === true;
-  const redirectsToHome = status === 'ready' && (pathname === '/' || pathname === '/loading'
+  const showPasswordReset = pathname === '/reset-password' && status === 'ready' && isPasswordRecovery;
+  const redirectsToHome = !showPasswordReset && status === 'ready' && (pathname === '/' || pathname === '/loading'
     || pathname === '/app' || pathname.startsWith('/onboarding/') || isAuthPath(pathname));
-  const isRedirecting = pathname !== '/reset-password' && (redirectsToHome
+  const isRedirecting = redirectsToHome
     || (status === 'needs-profile' && pathname !== '/onboarding/profile')
-    || (status === 'needs-room' && !expectedRoom && pathname !== '/onboarding/pair'));
+    || (status === 'needs-room' && !expectedRoom && pathname !== '/onboarding/pair');
   const destinationReady = !isBootstrapLoading && !isRedirecting
     && (pathname !== '/app/home' || status !== 'ready' || homePrepared);
   const bootVisible = isBootstrapLoading || showWakeExperience;
@@ -305,15 +306,14 @@ export function AppRouter() {
   }, [userProfileOverlayActive]);
 
   const routeContent = (() => {
-    if (authStatus === 'loading' || status === 'auth-loading') return null;
-    if (status === 'closed') return <ClosedProjectPage hasSession />;
-    if (status === 'signed-out' && pathname !== privateEntryPath
-      && pathname !== '/forgot-password' && pathname !== '/reset-password') {
-      return <ClosedProjectPage hasSession={false} />;
+    if (isBootstrapLoading) return null;
+    if (status === 'closed' || status === 'signed-out') {
+      if (pathname !== privateEntryPath) return <ClosedProjectPage />;
+      const recover = new URLSearchParams(location.search).get('modo') === 'recuperar';
+      return recover ? <PasswordRecoveryPage /> : <AuthPage />;
     }
-    if (pathname === '/reset-password') return <PasswordRecoveryPage />;
-    if (status === 'loading') return null;
-    if (status === 'error') return <BootstrapErrorScreen />;
+    if (showPasswordReset) return <PasswordRecoveryPage />;
+    if (status === 'error') return pathname === privateEntryPath || user ? <BootstrapErrorScreen /> : <ClosedProjectPage />;
     if (status === 'needs-room' && expectedRoom) {
       return <BootstrapErrorScreen message="Não foi possível confirmar o acesso ao seu espaço. Tente novamente." />;
     }
@@ -336,9 +336,6 @@ export function AppRouter() {
           inert={surfaceCovered ? true : undefined}
         >
           <Routes location={userProfileOverlay?.backgroundLocation ?? routeOverlay?.backgroundLocation ?? creationBackground ?? location}>
-            <Route path={privateEntryPath} element={<AuthPage />} />
-            <Route path="/forgot-password" element={<PasswordRecoveryPage />} />
-            <Route path="/reset-password" element={<PasswordRecoveryPage />} />
             <Route path="/onboarding/profile" element={<ProfileOnboardingPage />} />
             <Route path="/onboarding/pair" element={<PairingPage />} />
 
@@ -385,6 +382,7 @@ export function AppRouter() {
 
   return (
     <BootPresentationContext.Provider value={setHomePrepared}>
+      {status === 'ready' ? <NetworkStatus /> : null}
       <div key={JSON.stringify([userId, room?.room_id, room?.user_1, room?.user_2, room?.filled])}
         inert={bootVisible ? true : undefined} aria-hidden={bootVisible ? true : undefined}>
         {routeContent}

@@ -80,7 +80,6 @@ app.get("/project-access", (_req, res) => {
   res.json({ access: "reserved", buildId: process.env.RENDER_GIT_COMMIT ?? null });
 });
 
-// Route mounting (OAuth routes don't need authentication)
 app.use("/spotify", SpotifyRouter);
 
 // Apply auth middleware to protected routes

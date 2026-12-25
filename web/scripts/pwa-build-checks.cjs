@@ -123,6 +123,7 @@ async function checks() {
   const effects = [];
   const stateWrites = [];
   let pathname = '/onboarding/pair';
+  let status = 'needs-room';
   let pendingBuild = null;
   const react = {
     createContext: () => ({ Provider: 'provider' }),
@@ -134,6 +135,7 @@ async function checks() {
   const provider = load('src/features/pwa/PwaUpdateProvider.tsx', {}, {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-router-dom': { useLocation: () => ({ pathname }) },
+    '../auth/SessionBootstrapProvider': { useSessionBootstrap: () => ({ status, room: null }) },
     'react-dom': { createPortal: (node) => node }, 'lucide-react': { Heart: 'heart', RefreshCw: 'refresh' },
     '../../components/common/useDialogFocus': { useDialogFocus: () => {} },
     '../../components/common/LoveLoadingExperience': { LoveLoadingExperience: 'loading-experience' },
@@ -156,6 +158,9 @@ async function checks() {
   pendingBuild = { version: '0.8.0', buildId: PUBLISHED };
   const getUpdateNotice = () => provider.PwaUpdateProvider({ children: null }).props.children[1];
   assert.equal(getUpdateNotice().type, 'aside', 'a document stuck at pairing can install the update before Home');
+  status = 'closed';
+  assert.equal(getUpdateNotice(), null, 'the public page contains no install or update controls at a former onboarding URL');
+  status = 'needs-room';
   pathname = '/app/finance';
   assert.equal(getUpdateNotice(), null, 'another route still waits until Home is ready');
 

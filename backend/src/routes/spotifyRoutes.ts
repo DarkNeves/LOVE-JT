@@ -18,25 +18,22 @@ import { authMiddleware } from '../middleware/auth';
 
 const router = Router();
 
-// OAuth routes (no authentication required)
+router.use(authMiddleware);
+
 router.get('/auth/url', getAuthUrl);
 router.post('/auth/callback', exchangeCodeForToken);
 
-// Room-based track routes (require authentication)
-router.post('/room', authMiddleware, createRoomTrack);
-router.get('/room/:user_id', authMiddleware, getRoomTrack);
-router.put('/room/:user_id', authMiddleware, updateRoomTrack);
-router.delete('/room/:user_id', authMiddleware, deleteRoomTrack);
-router.delete('/room/delete/:room_id', authMiddleware, deleteRoomTrackByRoomId);
-
-// Search route (no authentication required)
+router.post('/room', createRoomTrack);
+router.get('/room/:user_id', getRoomTrack);
+router.put('/room/:user_id', updateRoomTrack);
+router.delete('/room/:user_id', deleteRoomTrack);
+router.delete('/room/delete/:room_id', deleteRoomTrackByRoomId);
 router.get('/search', searchTracks);
 
-// Playback control routes (require authentication)
-router.post('/play', authMiddleware, playTrack);
-router.post('/pause', authMiddleware, pausePlayback);
-router.post('/next', authMiddleware, skipToNext);
-router.post('/previous', authMiddleware, skipToPrevious);
-router.post('/volume', authMiddleware, setVolume);
+router.post('/play', playTrack);
+router.post('/pause', pausePlayback);
+router.post('/next', skipToNext);
+router.post('/previous', skipToPrevious);
+router.post('/volume', setVolume);
 
 export default router;

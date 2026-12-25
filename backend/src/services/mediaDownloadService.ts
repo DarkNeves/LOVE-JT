@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { findAccessibleImage } from "../models/mediaDownloadModel";
+import { hasPrivateProjectAccess } from "../domain/projectAccess";
 
 export class MediaDownloadError extends Error {
   constructor(readonly status: number, message = "Imagem não encontrada ou acesso não permitido.") { super(message); }
@@ -45,6 +46,7 @@ export function readDownloadTicket(value: string): Ticket {
 }
 export async function fetchDownload(value: string, signal: AbortSignal) {
   const ticket = readDownloadTicket(value);
+  if (!await hasPrivateProjectAccess(ticket.userId)) throw new MediaDownloadError(404);
   const source = await findAccessibleImage(ticket.photoId, ticket.kind, ticket.userId);
   if (!source) throw new MediaDownloadError(404);
   let response: globalThis.Response;

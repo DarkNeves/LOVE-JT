@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
+import { useSessionBootstrap } from '../auth/SessionBootstrapProvider';
 import { useDialogFocus } from '../../components/common/useDialogFocus';
 import { LoveLoadingExperience } from '../../components/common/LoveLoadingExperience';
 import type { AppBuildManifest } from '../../config/appVersion';
@@ -33,6 +34,7 @@ const PwaUpdateContext = createContext<PwaUpdateValue | null>(null);
 
 export function PwaUpdateProvider({ children }: PropsWithChildren) {
   const { pathname } = useLocation();
+  const { status, room } = useSessionBootstrap();
   const overlayRef = useRef<HTMLDivElement>(null);
   const applyingUpdateRef = useRef(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(import.meta.env.PROD);
@@ -83,7 +85,9 @@ export function PwaUpdateProvider({ children }: PropsWithChildren) {
     setHomeReady
   }), [checkForUpdate, isCheckingUpdate]);
 
-  const canOfferUpdate = homeReady || pathname === '/onboarding/pair';
+  const pairing = status === 'needs-room' && !room?.single_member_access && !room?.invite_closed
+    && pathname === '/onboarding/pair';
+  const canOfferUpdate = (homeReady && status === 'ready') || pairing;
   const showNotice = canOfferUpdate && Boolean(pendingBuild) && !noticeDismissed && !isApplyingUpdate;
 
   return (
