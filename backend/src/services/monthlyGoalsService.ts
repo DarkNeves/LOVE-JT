@@ -1,6 +1,7 @@
 import * as monthlyGoalsModel from "../models/monthlyGoalsModel";
 import * as roomModel from "../models/roomModel";
 import * as cloudinaryMediaService from "./cloudinaryMediaService";
+import { publishAvailabilityInvalidation } from "./availabilityInvalidation";
 
 async function assertRoomMember(roomId: string, userId: string) {
   const room = await roomModel.getRoomById(roomId);
@@ -113,29 +114,24 @@ export async function updateInteraction(input: {
   return monthlyGoalsModel.setInteraction(input);
 }
 
-export async function deleteGoal(roomId: string, goalId: string, userId: string) {
-  await assertRoomMember(roomId, userId);
-  const goal = await monthlyGoalsModel.getGoalById(goalId);
-  if (goal.room_id !== roomId) throw new MonthlyGoalDeleteError(404, "Meta não encontrada.");
-  if (goal.spun_by !== userId) {
-    throw new MonthlyGoalDeleteError(403, "Somente quem girou esta roleta pode excluir a meta.");
-  }
-
-  if (goal.completion_photos.length) {
-    try {
-      await cloudinaryMediaService.destroyAttachedAssets({
-        room_id: goal.room_id,
-        owner_type: "monthly_goal",
-        owner_record_id: goal.id,
-      });
-    } catch (error) {
-      if (error instanceof cloudinaryMediaService.CloudinaryMediaError) {
-        throw new MonthlyGoalDeleteError(error.status, error.message);
-      }
-      throw error;
+export async function deleteGoals(roomId: string, goalId: string | null, userId: string, requestId: string) {
+  const input = { roomId, goalId, userId, requestId };
+  try {
+    const operation = await monthlyGoalsModel.processDeletion(input);
+    await cloudinaryMediaService.destroyVerifiedAssets(operation.assets);
+    const result = await monthlyGoalsModel.processDeletion({ ...input, requestId: operation.id, finalize: true });
+    if (result.goal_ids.length) publishAvailabilityInvalidation(roomId);
+    return { goal_ids: result.goal_ids };
+  } catch (error) {
+    if (error instanceof cloudinaryMediaService.CloudinaryMediaError) {
+      throw new MonthlyGoalDeleteError(error.status, error.message);
     }
+    if (typeof error === "object" && error !== null && "code" in error) {
+      if (error.code === "42501") throw new MonthlyGoalDeleteError(403, "Você não tem acesso a esta sala.");
+      if (error.code === "P0002") throw new MonthlyGoalDeleteError(404, "Meta não encontrada.");
+      if (error.code === "55000") throw new MonthlyGoalDeleteError(409, "Conclua a exclusão pendente antes de iniciar outra.");
+      if (error.code === "22023") throw new MonthlyGoalDeleteError(400, "Operação de exclusão inválida.");
+    }
+    throw error;
   }
-
-  await monthlyGoalsModel.deleteGoal(goalId);
-  return { goal_id: goalId };
 }

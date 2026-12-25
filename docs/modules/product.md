@@ -58,9 +58,15 @@ Backend salva antes de notificar o parceiro; push falho não invalida persistên
 
 [`MonthlyGoalPage`](../../web/src/features/monthlyGoals/MonthlyGoalPage.tsx) e serviços/modelos `monthlyGoals` usam RPCs para opções, sorteio, conclusão, fotos, interações e exclusão. Uma meta oficial por sala/mês e o resultado persistido são a autoridade; a animação não sorteia um resultado diferente localmente.
 
-Até cinco opções, mínimo de duas para sorteio e conclusão com uma a dez fotos seguem contratos atuais. Histórico, reutilização de opções e estado de conclusão não devem copiar resultado/fotos de outro mês. A exclusão é restrita a quem realizou o sorteio, com validação no SQL, não só botão desabilitado.
+Até cinco opções, mínimo de duas para sorteio e conclusão com uma a dez fotos seguem contratos atuais. Histórico, reutilização de opções e estado de conclusão pertencem à meta de cada mês. A edição de fotos da conquista continua restrita a quem fez o sorteio.
 
 Conquistas participam de Memórias/Galeria. A migration `202610120008_monthly_goal_agenda_completion.sql` vincula um evento canônico da Agenda à conclusão, com unicidade e controle server-side. Não duplique esse evento no frontend; aplicação remota permanece sem confirmação nesta tarefa.
+
+### Exclusão de metas
+
+Em **Excluir metas**, um membro autorizado da sala pode selecionar uma meta atual ou arquivada, em qualquer estado, ou confirmar a exclusão de todas as metas. A API exige confirmação explícita e vínculo ativo com a sala. Conquistas em Memórias usam a mesma regra para exclusão individual.
+
+A migration `20261225042500_monthly_goal_deletion.sql` reserva a exclusão à API. Um plano persistido guarda as metas da operação e as fotos exclusivas verificadas. O backend solicita a exclusão no Cloudinary antes de remover os registros. Em ambientes com o vínculo automático da Agenda, o evento associado é removido pela própria relação do banco. Se houver falha, repetir a ação retoma o plano. Arquivos usados em outras metas, publicações ou perfis são preservados. A interface remove as metas assim que a API confirma a operação e atualiza as leituras relacionadas.
 
 ## Reutilização de leituras e retorno — rodada local
 

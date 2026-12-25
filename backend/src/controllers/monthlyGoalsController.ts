@@ -123,13 +123,19 @@ export async function updatePhotos(req: AuthenticatedRequest<{ roomId: string; g
   }
 }
 
-export async function remove(req: AuthenticatedRequest<{ roomId: string; goalId: string }>, res: Response, next: NextFunction) {
+export async function remove(req: AuthenticatedRequest<{ roomId: string; goalId?: string }>, res: Response, next: NextFunction) {
   try {
     const roomId = req.params.roomId?.trim();
     const goalId = req.params.goalId?.trim();
     const userId = req.user?.id;
-    if (!roomId || !userId || !goalId) { res.status(400).json({ error: "Meta inválida" }); return; }
-    res.status(200).json({ data: await monthlyGoalsService.deleteGoal(roomId, goalId, userId) });
+    const { confirmed, request_id: requestId } =
+      (req.body ?? {}) as { confirmed?: unknown; request_id?: unknown };
+    if (!roomId || !userId || (goalId !== undefined && !uuidPattern.test(goalId))
+      || confirmed !== true || typeof requestId !== "string" || !uuidPattern.test(requestId)) {
+      res.status(400).json({ error: "Confirme a exclusão das metas." });
+      return;
+    }
+    res.status(200).json({ data: await monthlyGoalsService.deleteGoals(roomId, goalId ?? null, userId, requestId) });
   } catch (error) {
     if (error instanceof monthlyGoalsService.MonthlyGoalDeleteError) {
       res.status(error.status).json({ error: error.message });

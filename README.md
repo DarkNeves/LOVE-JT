@@ -43,7 +43,7 @@ A rodada de [cinco melhorias de Finanças e BottomSheets](docs/love-jt-five-fina
 | Recado compartilhado | Título, descrição, cores, salvamento manual, Realtime e notificação do parceiro. Sucesso retorna à Home; erro conserva o rascunho. | [Produto](docs/modules/product.md), [notificações](docs/modules/notifications.md) |
 | Agenda | Mês, Semana, Dia e Lista; eventos pessoais/do casal, categorias, status, dia inteiro, datas/horas, recorrência e detalhes. Pelo `+`, “Planejar um momento” usa BottomSheet. | [Agenda](docs/modules/agenda.md) |
 | Finanças | Meu/Nós, entradas/saídas, Crédito/Débito pelo `+`, cartões pessoais, parcelas, faturas, pagamentos, estornos, recorrências, Programados/Pagos, resumo, categorias e Contas anotadas por mês. | [Finanças](docs/modules/finance.md) |
-| Meta do mês | Ideias, sorteio oficial persistido, histórico, conclusão com fotos e interações. Integração de conclusão com Agenda no SQL versionado. | [Produto](docs/modules/product.md) |
+| Meta do mês | Ideias, sorteio oficial, histórico, conclusão com fotos, interações e exclusão manual individual ou em lote por membro da sala. A exclusão requer a nova migration e a publicação da web e da API. | [Produto](docs/modules/product.md) |
 | Personalização | Claro, escuro, sistema, presets, cor principal customizada, superfícies/fundo, ajustes de cards e galeria. | [Design System](docs/design-system-usage-guide.md) |
 | PWA | Instalação conforme suporte do navegador, shell estático, atualização com confirmação e Web Push integrado ao Service Worker existente. Sem fila de escrita offline. | [PWA](docs/modules/pwa.md) |
 

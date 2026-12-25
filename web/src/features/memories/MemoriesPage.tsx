@@ -217,10 +217,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, 
   };
 
   const remove = async () => {
-    if (goal.spun_by !== currentUserId) {
-      setMenuError('Somente quem girou esta roleta pode excluir a meta.');
-      return;
-    }
+    if (isWorking) return;
     setIsWorking(true);
     setMenuError(null);
     try {
@@ -251,12 +248,11 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, 
           <header><span className="eyebrow">CONQUISTA DO MÊS</span><h2>{confirmingDelete ? 'Excluir conquista?' : 'Opções'}</h2></header>
           {confirmingDelete ? (
             <div className="memory-delete-decision">
-              <p>A meta e suas fotos serão removidas definitivamente.</p>
-              {goal.spun_by !== currentUserId ? <span role="alert">Somente quem girou esta roleta pode excluir a meta.</span> : null}
+              <p>A meta e suas fotos exclusivas serão removidas definitivamente.</p>
               {menuError ? <span role="alert">{menuError}</span> : null}
               <div>
                 <button type="button" disabled={isWorking} onClick={() => setConfirmingDelete(false)}>Cancelar</button>
-                <button className="is-destructive" type="button" disabled={isWorking || goal.spun_by !== currentUserId} onClick={() => void remove()}>Excluir</button>
+                <button className="is-destructive" type="button" disabled={isWorking} onClick={() => void remove()}>Excluir</button>
               </div>
             </div>
           ) : (
@@ -270,7 +266,7 @@ function MonthlyGoalMemoryCard({ goal, currentUserId, priority = false, onOpen, 
                 </button>
               ) : null}
               <button className="is-destructive" type="button" onClick={() => setConfirmingDelete(true)}>
-                <span><Trash2 size={19} /></span><div><strong>Apagar</strong><small>Respeita quem girou a roleta</small></div>
+                <span><Trash2 size={19} /></span><div><strong>Apagar</strong><small>Exclui a meta e as fotos exclusivas</small></div>
               </button>
             </div>
           )}
@@ -394,10 +390,7 @@ function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onShare, onIn
   };
 
   const remove = async () => {
-    if (goal.spun_by !== currentUserId) {
-      setError('Somente quem girou esta roleta pode excluir a meta.');
-      return;
-    }
+    if (isWorking) return;
     setIsWorking(true);
     setError(null);
     try { await onDelete(); } catch (reason) {
@@ -414,7 +407,7 @@ function MonthlyGoalViewerActions({ goal, imageUrl, currentUserId, onShare, onIn
         <button type="button" aria-label={isWorking ? 'Baixando imagens' : photoCount > 1 ? 'Baixar todas as fotos' : 'Baixar imagem'} title={isWorking ? 'Baixando imagens' : photoCount > 1 ? 'Baixar todas as fotos' : 'Baixar imagem'} disabled={isWorking} onClick={() => void download()}><Download size={16} /></button>
         <button type="button" className="is-destructive" aria-label="Apagar conquista" title="Apagar conquista" disabled={isWorking} onClick={() => { setError(null); setConfirming(true); }}><Trash2 size={16} /></button>
       </div>
-      {confirming ? <div className="monthly-goal-viewer-delete"><span>{goal.spun_by === currentUserId ? 'Excluir esta conquista definitivamente?' : 'Somente quem girou esta roleta pode excluir a meta.'}</span><div><button type="button" disabled={isWorking} onClick={() => setConfirming(false)}>Cancelar</button><button type="button" className="is-destructive" disabled={isWorking || goal.spun_by !== currentUserId} onClick={() => void remove()}>Excluir</button></div></div> : null}
+      {confirming ? <div className="monthly-goal-viewer-delete"><span>Excluir esta meta e suas fotos exclusivas definitivamente?</span><div><button type="button" disabled={isWorking} onClick={() => setConfirming(false)}>Cancelar</button><button type="button" className="is-destructive" disabled={isWorking} onClick={() => void remove()}>Excluir</button></div></div> : null}
       {error ? <p className="memory-download-error" role="alert">{error}</p> : null}
     </div>
   );

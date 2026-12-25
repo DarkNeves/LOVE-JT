@@ -1,4 +1,5 @@
-import supabase from "../../utils/supabase";
+import supabase, { getServiceRoleSupabaseClient } from "../../utils/supabase";
+import type { DeletionAsset } from "../services/cloudinaryMediaService";
 
 export interface MonthlyGoalPhoto {
   id: string;
@@ -159,9 +160,22 @@ export async function updatePhotos(input: {
   return getGoalById(input.goal_id);
 }
 
-export async function deleteGoal(goalId: string): Promise<void> {
-  const { error } = await supabase.rpc("delete_monthly_goal", { p_goal_id: goalId });
+export async function processDeletion(input: {
+  roomId: string;
+  userId: string;
+  goalId: string | null;
+  requestId: string | null;
+  finalize?: boolean;
+}) {
+  const { data, error } = await getServiceRoleSupabaseClient().rpc("process_monthly_goal_deletion", {
+    p_room_id: input.roomId,
+    p_actor: input.userId,
+    p_goal_id: input.goalId,
+    p_request_id: input.requestId,
+    p_finalize: input.finalize ?? false,
+  });
   if (error) throw error;
+  return data as { id: string; goal_ids: string[]; assets: DeletionAsset[] };
 }
 
 export async function setInteraction(input: {

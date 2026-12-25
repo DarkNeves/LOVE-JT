@@ -112,27 +112,6 @@ export async function completeUpload(assetId: string, userId: string) {
   return { asset_id: saved.id, url: saved.secure_url };
 }
 
-export async function destroyAttachedAssets(input: {
-  room_id: string;
-  owner_type: cloudinaryMediaModel.CloudinaryMediaOwnerType;
-  owner_record_id: string;
-}) {
-  const assets = await cloudinaryMediaModel.listAttachedAssets(input);
-  if (!assets.length) {
-    throw new CloudinaryMediaError(409, "Media ownership could not be verified");
-  }
-  configureCloudinary();
-
-  const destroyed = await Promise.all(assets.map((asset) => cloudinary.uploader.destroy(
-    asset.cloudinary_public_id,
-    { resource_type: asset.resource_type, invalidate: true }
-  )));
-  if (destroyed.some((result) => !["ok", "not found"].includes(result.result))) {
-    throw new CloudinaryMediaError(502, "Media storage did not confirm deletion");
-  }
-  await cloudinaryMediaModel.markDeleted(assets.map((asset) => asset.id));
-}
-
 export async function destroyDetachedOwnedAsset(assetId: string, userId: string) {
   const asset = await cloudinaryMediaModel.getAsset(assetId);
   if (
@@ -155,20 +134,17 @@ export async function destroyDetachedOwnedAsset(assetId: string, userId: string)
   await cloudinaryMediaModel.markDeleted([asset.id]);
 }
 
-export interface MemoryDeletionAsset {
+export interface DeletionAsset {
   asset_id: string | null;
-  url: string;
+  url: string | null;
   public_id: string | null;
   resource_type: cloudinaryMediaModel.CloudinaryMediaAsset["resource_type"] | null;
   verified: boolean;
 }
 
-export async function destroyMemoryAssets(assets: MemoryDeletionAsset[]) {
-  const targets = new Map<string, NonNullable<MemoryDeletionAsset["resource_type"]>>();
+export async function destroyVerifiedAssets(assets: DeletionAsset[]) {
+  const targets = new Map<string, NonNullable<DeletionAsset["resource_type"]>>();
   for (const asset of assets) {
-    const url = new URL(asset.url);
-    if (asset.asset_id === null && asset.public_id === null && url.hostname !== "res.cloudinary.com") continue;
-    configureCloudinary();
     if (asset.asset_id !== null) {
       if (!asset.verified || !asset.public_id || !asset.resource_type) {
         throw new CloudinaryMediaError(409, "Não foi possível verificar o vínculo da imagem.");
@@ -176,21 +152,29 @@ export async function destroyMemoryAssets(assets: MemoryDeletionAsset[]) {
       targets.set(asset.public_id, asset.resource_type);
       continue;
     }
-    const match = url.pathname.match(/^\/([^/]+)\/image\/upload\/v\d+\/(.+)\.[a-z0-9]+$/i);
+    const url = asset.url ? new URL(asset.url) : null;
+    if (!asset.public_id && url?.hostname !== "res.cloudinary.com") continue;
+    configureCloudinary();
+    const match = url?.pathname.match(/^\/([^/]+)\/image\/upload\/v\d+\/(.+)\.[a-z0-9]+$/i);
     if (
-      url.hostname !== "res.cloudinary.com" || !match || match[1] !== cloudinary.config().cloud_name
-      || !asset.public_id || decodeURIComponent(match[2]) !== asset.public_id
+      url?.hostname !== "res.cloudinary.com" || !match || match[1] !== cloudinary.config().cloud_name
+      || !asset.public_id || ![match[2], decodeURIComponent(match[2])].includes(asset.public_id)
     ) {
       throw new CloudinaryMediaError(409, "Não foi possível verificar a imagem antiga no Cloudinary.");
     }
-    targets.set(asset.public_id, "image");
+    targets.set(decodeURIComponent(match[2]), "image");
   }
 
-  const results = await Promise.allSettled([...targets].map(async ([publicId, resourceType]) => {
-    const response = await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, invalidate: true });
-    return response.result === "ok" || response.result === "not found";
-  }));
-  if (results.some((result) => result.status === "rejected" || !result.value)) {
-    throw new CloudinaryMediaError(502, "O Cloudinary não confirmou a exclusão. Tente novamente.");
+  if (!targets.size) return;
+  configureCloudinary();
+  const entries = [...targets];
+  for (let index = 0; index < entries.length; index += 8) {
+    const results = await Promise.allSettled(entries.slice(index, index + 8).map(async ([publicId, resourceType]) => {
+      const response = await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, invalidate: true });
+      return response.result === "ok" || response.result === "not found";
+    }));
+    if (results.some((result) => result.status === "rejected" || !result.value)) {
+      throw new CloudinaryMediaError(502, "O Cloudinary não confirmou a exclusão. Tente novamente.");
+    }
   }
 }

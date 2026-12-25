@@ -3,6 +3,7 @@ import type { ApiClient, ApiEnvelope } from './http';
 import { clearSessionDataByPrefix } from '../utils/sessionDataCache';
 
 export function createMonthlyGoalService(api: ApiClient) {
+  const deletionListeners = new Map<string, Set<(ids: ReadonlySet<string>) => void>>();
   const path = (roomId: string, suffix: string) => `/monthly-goals/${encodeURIComponent(roomId)}/${suffix}`;
   const invalidate = (roomId: string) => {
     for (const prefix of ['monthly-goal', 'monthly-goal-history', 'memory-monthly-goals']) {
@@ -10,7 +11,28 @@ export function createMonthlyGoalService(api: ApiClient) {
     }
   };
   const confirmed = <T,>(roomId: string, value: T) => { invalidate(roomId); return value; };
+  async function deleteGoals(roomId: string, goalId: string | null, requestId: string) {
+    const endpoint = `/monthly-goals/${encodeURIComponent(roomId)}`;
+    const result = await api.delete<ApiEnvelope<{ goal_ids: string[] }>>(
+      goalId ? path(roomId, encodeURIComponent(goalId)) : endpoint,
+      { confirmed: true, request_id: requestId }
+    );
+    invalidate(roomId);
+    clearSessionDataByPrefix(`agenda:${roomId}:`);
+    const ids = new Set(result.data.goal_ids);
+    for (const listener of deletionListeners.get(roomId) ?? []) listener(ids);
+    return result.data;
+  }
   return {
+    subscribeToDeletions(roomId: string, listener: (ids: ReadonlySet<string>) => void) {
+      const listeners = deletionListeners.get(roomId) ?? new Set();
+      listeners.add(listener);
+      deletionListeners.set(roomId, listeners);
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) deletionListeners.delete(roomId);
+      };
+    },
     async getCurrent(roomId: string) {
       return (await api.get<ApiEnvelope<MonthlyGoal | null>>(path(roomId, 'current'))).data;
     },
@@ -39,8 +61,11 @@ export function createMonthlyGoalService(api: ApiClient) {
         { photos }
       )).data);
     },
-    async delete(roomId: string, goalId: string) {
-      return confirmed(roomId, (await api.delete<ApiEnvelope<{ goal_id: string }>>(`/monthly-goals/${encodeURIComponent(roomId)}/${encodeURIComponent(goalId)}`)).data);
+    delete(roomId: string, goalId: string, requestId: string = crypto.randomUUID()) {
+      return deleteGoals(roomId, goalId, requestId);
+    },
+    deleteAll(roomId: string, requestId: string) {
+      return deleteGoals(roomId, null, requestId);
     },
     async updateInteraction(roomId: string, goalId: string, liked: boolean, favorited: boolean) {
       return confirmed(roomId, (await api.put<ApiEnvelope<MonthlyGoalInteraction>>(

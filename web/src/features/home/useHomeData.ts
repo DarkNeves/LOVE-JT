@@ -195,6 +195,20 @@ export function useHomeData() {
     await Promise.allSettled([loadPosts(), loadEvents(), loadNote(), loadMonthlyGoal()]);
   }, [loadEvents, loadMonthlyGoal, loadNote, loadPosts]);
 
+  useEffect(() => {
+    if (!room?.room_id) return;
+    return monthlyGoals.subscribeToDeletions(room.room_id, (ids) => {
+      versions.current.goal += 1;
+      setState((current) => ({
+        ...current,
+        monthlyGoal: current.monthlyGoal && ids.has(current.monthlyGoal.id) ? null : current.monthlyGoal,
+        events: current.events.filter((event) => !event.monthly_goal_id || !ids.has(event.monthly_goal_id))
+      }));
+      void loadMonthlyGoal(true);
+      void loadEvents(true);
+    });
+  }, [loadEvents, loadMonthlyGoal, monthlyGoals, room?.room_id]);
+
   const refresh = useCallback(async (silent = false) => {
     if (!silent) setState((current) => ({ ...current, isRefreshing: true }));
     await Promise.allSettled([

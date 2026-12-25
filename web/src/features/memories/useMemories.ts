@@ -98,6 +98,15 @@ export function useMemories(requestedPostId?: string) {
 
   useEffect(() => {
     if (!room?.room_id) return;
+    return monthlyGoals.subscribeToDeletions(room.room_id, (ids) => {
+      requestVersion.current += 1;
+      setMonthlyGoalItems((current) => current.filter((goal) => !ids.has(goal.id)));
+      void load(true, true);
+    });
+  }, [load, monthlyGoals, room?.room_id]);
+
+  useEffect(() => {
+    if (!room?.room_id) return;
     return subscribeToRoomChanges({
       name: 'love-jt-posts',
       roomId: room.room_id,
@@ -213,17 +222,7 @@ export function useMemories(requestedPostId?: string) {
   const deleteMonthlyGoal = useCallback(async (goalId: string) => {
     if (!room?.room_id) return;
     await monthlyGoals.delete(room.room_id, goalId);
-    setMonthlyGoalItems((current) => {
-      const next = current.filter((goal) => goal.id !== goalId);
-      writeSessionData(monthlyGoalCacheKey, next);
-      return next;
-    });
-    if (userId) {
-      const currentGoalKey = `monthly-goal:${room.room_id}:${userId}`;
-      const cachedCurrent = readSessionData<MonthlyGoal | null>(currentGoalKey);
-      if (cachedCurrent.hit && cachedCurrent.value?.id === goalId) writeSessionData(currentGoalKey, null);
-    }
-  }, [monthlyGoalCacheKey, monthlyGoals, room?.room_id, userId]);
+  }, [monthlyGoals, room?.room_id]);
 
   const updateMonthlyGoalPhotos = useCallback(async (goalId: string, photos: Array<{
     id?: string;

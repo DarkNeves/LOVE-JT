@@ -6,6 +6,8 @@ Registro em português. Versão do pacote web não implica release: o aplicativo
 
 ### Adicionado
 
+- Meta do mês permite excluir manualmente uma meta ou todas as metas da sala, com confirmação individual. A API remove no Cloudinary as fotos exclusivas confirmadas, preserva arquivos compartilhados e permite retomar a mesma exclusão após falha. Requer migration, API e web atualizadas.
+
 - Tela pública de encerramento com entrada reservada e validação da conta autorizada na API e no Socket.IO.
 
 - BottomSheets compartilham arraste pela alça, retorno em gesto insuficiente e fechamento pelo callback existente. Menu `+` reutiliza o mesmo controle sem alterar a coordenação de rotas; há opt-out e bloqueio de fechamento por operação em andamento.

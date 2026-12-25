@@ -43,6 +43,8 @@ Para publicar o encerramento do acesso público e preservar uma sala existente, 
 
 Push de Git não executa SQL nem publica Edge Functions. Não há inventário remoto verificado nesta tarefa; migrations locais não equivalem a migrations aplicadas. Os históricos divergem, inclusive sobre Agenda e a confirmação financeira `202610120003`; não reutilize um status antigo como estado atual.
 
+Para disponibilizar a exclusão manual de metas, aplique somente `20261225042500_monthly_goal_deletion.sql` antes da publicação da API e da web. A migration cria o plano de exclusão e as permissões, sem apagar registros ou arquivos. O catálogo de produção consultado para esta entrega ainda não tem a coluna de vínculo da Agenda. A publicação da exclusão de metas não aplica a migration histórica da Agenda nem modifica os eventos existentes.
+
 Para uma futura operação autorizada: identifique o projeto vinculado, confira o histórico remoto, revise o SQL exato e dependências, faça a verificação/dry-run pertinente e só aplique com autorização. Não edite SQL já aplicado para “sincronizar” ambientes e não execute reset de banco remoto. O seed Uber é opcional e sua aplicação não foi confirmada.
 
 As funções devem ser publicadas individualmente quando alteradas. `note-updates` valida a identidade real do editor; `agenda-reminders` valida `x-cron-secret`. Não troque a autenticação de uma pela outra. A configuração do gateway para esse header e os secrets do Vault/Edge precisam ser conferidos no ambiente autorizado.

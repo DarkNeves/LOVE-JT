@@ -92,9 +92,9 @@ export async function updatePostInteraction(input: {
 
 export async function deleteMemory(postId: string, actor: string, photo?: postsModel.MemoryPhotoDeletion) {
   try {
-    const operation: { id: string; assets: cloudinaryMediaService.MemoryDeletionAsset[] } =
+    const operation: { id: string; assets: cloudinaryMediaService.DeletionAsset[] } =
       await postsModel.processMemoryDeletion(postId, actor, photo);
-    await cloudinaryMediaService.destroyMemoryAssets(operation.assets);
+    await cloudinaryMediaService.destroyVerifiedAssets(operation.assets);
     const result: { post_id: string; post_deleted: boolean } =
       await postsModel.processMemoryDeletion(postId, actor, photo, operation.id);
     return result;

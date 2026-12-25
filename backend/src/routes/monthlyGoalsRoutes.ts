@@ -10,6 +10,7 @@ router.post("/:roomId/spin", spin);
 router.post("/:roomId/complete", complete);
 router.put("/:roomId/:goalId/photos", updatePhotos);
 router.put("/:roomId/:goalId/interactions", updateInteraction);
+router.delete("/:roomId", remove);
 router.delete("/:roomId/:goalId", remove);
 
 export default router;

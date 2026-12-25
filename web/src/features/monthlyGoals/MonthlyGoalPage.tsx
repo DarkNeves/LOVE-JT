@@ -178,9 +178,10 @@ export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { rout
   const [viewerGoal, setViewerGoal] = useState<MonthlyGoal | null>(null);
   const [viewerIndex, setViewerIndex] = useState(0);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteGoal, setDeleteGoal] = useState<MonthlyGoal | null>(null);
+  const [deleteSelection, setDeleteSelection] = useState<{ goal: MonthlyGoal | null; requestId: string } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
 
   useLayoutEffect(() => {
     if (routeOverlay) return;
@@ -218,6 +219,17 @@ export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { rout
   }, [monthlyGoalCacheKey, monthlyGoals, room?.room_id, userId]);
 
   useEffect(() => { void load(); return () => { readVersion.current++; }; }, [load]);
+  useEffect(() => {
+    if (!room?.room_id) return;
+    return monthlyGoals.subscribeToDeletions(room.room_id, (ids) => {
+      readVersion.current += 1;
+      setGoal((current) => current && ids.has(current.id) ? null : current);
+      setHistory((current) => current.filter((item) => !ids.has(item.id)));
+      setHistoryGoal((current) => current && ids.has(current.id) ? null : current);
+      setViewerGoal((current) => current && ids.has(current.id) ? null : current);
+      void load(true);
+    });
+  }, [load, monthlyGoals, room?.room_id]);
   useEffect(() => {
     if (!room?.room_id) return;
     return subscribeToRoomChanges({
@@ -411,28 +423,30 @@ export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { rout
   };
 
   const removeMonthlyGoal = async () => {
-    if (!room?.room_id || !deleteGoal || deleting) return;
-    if (deleteGoal.spun_by !== userId) {
-      setDeleteError('Somente quem girou esta roleta pode excluir a meta.');
-      return;
-    }
+    if (!room?.room_id || !deleteSelection || deletingRef.current) return;
+    deletingRef.current = true;
     setDeleting(true);
     setDeleteError(null);
     try {
-      await monthlyGoals.delete(room.room_id, deleteGoal.id);
-      clearSessionDataByPrefix(`agenda:${room.room_id}:`);
-      if (goal?.id === deleteGoal.id) setGoal(null);
-      if (goal?.id === deleteGoal.id) writeSessionData(monthlyGoalCacheKey, null);
-      setHistory((current) => current.filter((item) => item.id !== deleteGoal.id));
-      setDeleteGoal(null);
+      if (deleteSelection.goal) {
+        await monthlyGoals.delete(room.room_id, deleteSelection.goal.id, deleteSelection.requestId);
+      } else {
+        await monthlyGoals.deleteAll(room.room_id, deleteSelection.requestId);
+      }
       setDeleteOpen(false);
-      markHomeActivity(room.room_id, 'monthly-goal');
     } catch (reason) {
-      setDeleteError(reason instanceof Error ? reason.message : 'Não foi possível excluir esta meta.');
+      setDeleteError(reason instanceof Error ? reason.message : 'Não foi possível excluir as metas.');
     } finally {
+      deletingRef.current = false;
       setDeleting(false);
     }
   };
+  const chooseDeletion = (target: MonthlyGoal | null) => {
+    setDeleteError(null);
+    setDeleteSelection({ goal: target, requestId: crypto.randomUUID() });
+  };
+  const deleteGoal = deleteSelection?.goal;
+  const deletingAll = Boolean(deleteSelection && !deleteGoal);
 
   const openPhoto = (selectedGoal: MonthlyGoal, index: number) => {
     setViewerGoal(selectedGoal);
@@ -516,7 +530,7 @@ export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { rout
             </button>
           )) : <EmptyState compact icon={Target} title="A história começa este mês" description="As próximas metas ficarão guardadas aqui." />}
         </section>
-        {(goal || history.length) ? <button className="monthly-goal-delete-entry" type="button" onClick={() => { setDeleteError(null); setDeleteGoal(null); setDeleteOpen(true); }}><Trash2 /> Excluir uma meta</button> : null}
+        {(goal || history.length) ? <button className="monthly-goal-delete-entry" type="button" disabled={busy !== 'idle'} onClick={() => { setDeleteError(null); setDeleteSelection(null); setDeleteOpen(true); }}><Trash2 /> Excluir metas</button> : null}
       </div>
 
       {spinPhase !== 'idle' ? <MonthlyGoalSelectionOverlay options={spinOptions} selectedIndex={selectedIndex} phase={spinPhase} step={selectionStep} duration={selectionDuration} /> : null}
@@ -566,11 +580,37 @@ export function MonthlyGoalPage({ routeOverlay = false, onRequestClose }: { rout
       <Modal
         isOpen={deleteOpen}
         onClose={() => !deleting && setDeleteOpen(false)}
-        title={deleteGoal ? 'Excluir esta meta?' : 'Excluir uma meta'}
-        description={deleteGoal ? 'A meta e as fotos da conquista serão removidas definitivamente.' : 'Escolha uma meta atual ou anterior.'}
-        footer={deleteGoal ? <><Button variant="ghost" onClick={() => { setDeleteGoal(null); setDeleteError(null); }} disabled={deleting}>Voltar</Button><Button variant="danger" icon={<Trash2 />} onClick={() => void removeMonthlyGoal()} isLoading={deleting} disabled={deleteGoal.spun_by !== userId}>Excluir meta</Button></> : undefined}
+        title={deletingAll ? 'Excluir todas as metas?' : deleteGoal ? 'Excluir esta meta?' : 'Excluir metas'}
+        description={deleteSelection ? 'A exclusão é definitiva. Fotos usadas em outras publicações serão preservadas.' : 'Escolha a meta atual, uma meta anterior ou todo o histórico.'}
+        footer={deleteSelection ? <>
+          <Button variant="ghost" onClick={() => { setDeleteSelection(null); setDeleteError(null); }} disabled={deleting}>Cancelar</Button>
+          <Button variant="danger" icon={<Trash2 />} onClick={() => void removeMonthlyGoal()} isLoading={deleting}>
+            {deletingAll ? 'Excluir todas as metas' : 'Excluir meta'}
+          </Button>
+        </> : <Button variant="danger" icon={<Trash2 />} onClick={() => chooseDeletion(null)}>Excluir todas as metas</Button>}
       >
-        {deleteGoal ? <div className="monthly-goal-delete-confirm"><strong>{deleteGoal.chosen_option ?? 'Meta sem sorteio'}</strong><span>{monthLabel(deleteGoal.goal_month)} · {deleteGoal.completed_at ? 'Concluída' : 'Não concluída'}</span>{deleteError ? <p className="form-error" role="alert">{deleteError}</p> : null}</div> : <div className="monthly-goal-delete-list">{[...(goal ? [goal] : []), ...history].map((item) => <button key={item.id} type="button" onClick={() => { setDeleteGoal(item); setDeleteError(item.spun_by === userId ? null : 'Somente quem girou esta roleta pode excluir a meta.'); }}><span><strong>{monthLabel(item.goal_month)}</strong><small>{item.chosen_option ?? 'Sem sorteio registrado'}</small><em>{item.completed_at ? 'Concluída' : 'Não concluída'}</em></span><ChevronRight /></button>)}</div>}
+        {deleteSelection ? (
+          <div className="monthly-goal-delete-confirm">
+            {deleteGoal ? <>
+              <strong>{deleteGoal.chosen_option ?? 'Meta sem sorteio'}</strong>
+              <span>{monthLabel(deleteGoal.goal_month)}</span>
+            </> : <p>A meta atual e todas as metas anteriores desta sala serão removidas.</p>}
+            {deleteError ? <p className="form-error" role="alert">{deleteError}</p> : null}
+          </div>
+        ) : (
+          <div className="monthly-goal-delete-list">
+            {[...(goal ? [goal] : []), ...history].map((item) => (
+              <button key={item.id} type="button" onClick={() => chooseDeletion(item)}>
+                <span>
+                  <strong>{monthLabel(item.goal_month)}</strong>
+                  <small>{item.chosen_option ?? 'Sem sorteio registrado'}</small>
+                  <em>{item.id !== goal?.id ? 'Arquivada · ' : ''}{item.completed_at ? 'Concluída' : item.chosen_option ? 'Sorteada' : 'Pendente'}</em>
+                </span>
+                <ChevronRight />
+              </button>
+            ))}
+          </div>
+        )}
       </Modal>
 
       <Modal isOpen={Boolean(historyGoal)} onClose={() => setHistoryGoal(null)} title={historyGoal ? monthLabel(historyGoal.goal_month) : 'Meta anterior'} size="lg" backdropVariant="strong-blur" resetScrollOnOpen>

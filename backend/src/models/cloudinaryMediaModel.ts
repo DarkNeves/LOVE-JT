@@ -61,22 +61,6 @@ export async function markReady(assetId: string, secureUrl: string): Promise<Clo
   return data as CloudinaryMediaAsset | null;
 }
 
-export async function listAttachedAssets(input: {
-  room_id: string;
-  owner_type: CloudinaryMediaOwnerType;
-  owner_record_id: string;
-}): Promise<CloudinaryMediaAsset[]> {
-  const { data, error } = await getServiceRoleSupabaseClient()
-    .from("cloudinary_media_assets")
-    .select(fields)
-    .eq("room_id", input.room_id)
-    .eq("owner_type", input.owner_type)
-    .eq("owner_record_id", input.owner_record_id)
-    .eq("status", "attached");
-  if (error) throw error;
-  return (data ?? []) as CloudinaryMediaAsset[];
-}
-
 export async function markDeleted(assetIds: string[]): Promise<void> {
   if (!assetIds.length) return;
   const { error } = await getServiceRoleSupabaseClient()
